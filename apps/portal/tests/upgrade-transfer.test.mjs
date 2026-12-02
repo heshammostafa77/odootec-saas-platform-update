@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { presignS3 } from '../chart/app/backup-s3.mjs';
-import { transferJob, transferPrefix, transferSettings, upgradeTransfer } from '../chart/app/upgrade-transfer.mjs';
+import { contractSecretName, contractStatus, transferJob, transferPrefix, transferSettings, upgradeTransfer } from '../chart/app/upgrade-transfer.mjs';
 
 const rel = (version, edition = 'Enterprise') => ({ id: version.slice(0, 2) + '-' + edition.toLowerCase(), version, edition, image: 'registry.example/odoo@sha256:' + version.slice(0, 2).repeat(32) });
 const service = { enabled: true, namespace: 'odoo-upgrade', toolSha256: 'f'.repeat(64), image: 'registry.example/upgrade@sha256:' + 'b'.repeat(64), allowedProjects: ['sample'] };
 const storage = { enabled: true, endpoint: 'https://10.0.0.54:9000', allowedCIDR: '10.0.0.54/32', bucket: 'hmlab-postgres', prefix: 'portal-project-backups', caSecret: 'hmlab-rustfs' };
 const config = (extra = {}) => ({ provisioning: { odooImage: 'c', odooReleases: [rel('18.0'), rel('19.0'), rel('20.0')], backups: storage, upgradeService: { ...service, ...extra } } });
-const pilot = (data = {}) => ({ project: 'sample', record: { data: { name: 'sample', branch: 'PRD', provisioned: 'true', odooRelease: '18-enterprise', odooVersion: '18.0', odooEdition: 'Enterprise', ...data } } });
+const pilot = (data = {}) => ({ project: 'sample', record: { data: { name: 'sample', branch: 'PRD', provisioned: 'true', odooRelease: '18-enterprise', odooVersion: '18.0', odooEdition: 'Enterprise', odooUpgradeCodeAt: '2026-12-02T08:00:00Z', odooUpgradeCodeBy: 'owner', ...data } } });
 
 function harness({ jobs = [], extra = {}, backupList = [{ id: 'b1', status: 'completed' }] } = {}) {
   const calls = [], removed = [];
@@ -45,7 +45,8 @@ test('the Job is locked down: no service account, no retries, read-only root, co
   assert.deepEqual(container.securityContext, { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } });
   assert.equal(pod.template, undefined);
   assert.equal(job.spec.template.metadata.labels['hmlab.io/odoo-upgrade-transfer'], 'true');
-  assert.deepEqual(container.env.find(e => e.name === 'ODOO_CONTRACT').valueFrom, { secretKeyRef: { name: 'odoo-upgrade-contract', key: 'contract' } });
+  // The project's own Odoo subscription code, never a platform-wide one.
+  assert.deepEqual(container.env.find(e => e.name === 'ODOO_CONTRACT').valueFrom, { secretKeyRef: { name: 'odoo-upgrade-contract-sample', key: 'contract' } });
   assert.ok(!JSON.stringify(container.env).includes('ACCESS'), 'no storage keys reach the Job');
   assert.ok(pod.volumes.some(v => v.name === 'ca' && v.configMap.name === 'up-x-1-ca'));
   assert.equal(pod.imagePullSecrets, undefined);
@@ -69,6 +70,9 @@ test('the Job is locked down: no service account, no retries, read-only root, co
 test('only allowed projects may send data to Odoo, only to an offered newer version, one at a time', async () => {
   await assert.rejects(upgradeTransfer({ kubernetes: async () => ({ status: 200, data: { items: [] } }), config: config({ allowedProjects: [] }),
     backups: {}, store: { presign: () => '' } }).start(pilot(), { version: '19.0' }), e => e.status === 403);
+  await assert.rejects(harness().transfers.start(pilot({ odooUpgradeCodeAt: '' }), { version: '19.0' }), e => e.status === 409 && /Odoo subscription code/.test(e.message));
+  assert.equal(harness({ extra: { allowedProjects: ['*'] } }).transfers.allowed('another'), true);
+  assert.equal(harness().transfers.allowed('another'), false);
   await assert.rejects(harness().transfers.start(pilot(), { version: '17.0' }), e => e.status === 422);
   await assert.rejects(harness().transfers.start(pilot({ saasOrderId: 'o' }), { version: '19.0' }), /SaaS/);
   await assert.rejects(harness({ jobs: [{ metadata: { name: 'up-a', annotations: {} }, status: { active: 1 } }] }).transfers.start(pilot(), { version: '19.0' }), /already running/);
@@ -120,7 +124,11 @@ test('the chart limits the transfer namespace to DNS, backup storage and Odoo ho
   // Any public address only with publicEgress, and never private, CGNAT or link-local ranges.
   assert.match(chart, /\{\{- if \.publicEgress \}\}\n\s+- ipBlock: \{cidr: 0\.0\.0\.0\/0, except: \[10\.0\.0\.0\/8, 172\.16\.0\.0\/12, 192\.168\.0\.0\/16, 100\.64\.0\.0\/10, 169\.254\.0\.0\/16, 127\.0\.0\.0\/8\]\}/);
   assert.equal((chart.match(/0\.0\.0\.0\/0/g) || []).length, 1);
-  assert.doesNotMatch(chart, /secrets/);
+  // Projects' codes are write-only for the portal: no get, list or watch on Secrets.
+  assert.match(chart, /resources: \["secrets"\]\n\s+verbs: \["create", "update", "delete"\]/);
+  assert.equal((chart.match(/resources: \["secrets"\]/g) || []).length, 2, 'the Role and the code admission policy only');
+  assert.match(chart, /e\.valueFrom\.secretKeyRef\.name == 'odoo-upgrade-contract-' \+ object\.metadata\.labels\['hmlab\.io\/project'\]/);
+  assert.match(chart, /object\.metadata\.name == 'odoo-upgrade-contract-' \+ object\.metadata\.labels\['hmlab\.io\/project'\]/);
   const setup = readFileSync(new URL('../chart/templates/setup.yaml', import.meta.url), 'utf8');
   assert.match(setup, /upgrade-transfer\.mjs/);
 });
@@ -139,4 +147,56 @@ test('result names the stored tar.gz, its checksum and the dump inside, only for
   await assert.rejects(make([done], { ...report, file: '../x.zip' }).result(pilot(), id), /Odoo ZIP/);
   const old = 'up-' + Date.parse('2026-11-20T10:00:00Z').toString(36) + '-0000abcd';
   await assert.rejects(make([{ ...done, metadata: { ...done.metadata, name: old } }]).result(pilot(), old), /7 days/);
+});
+
+test('each project stores its own Odoo subscription code write-only, and the portal never reads it back', async () => {
+  assert.equal(contractSecretName('odoo18ee-test'), 'odoo-upgrade-contract-odoo18ee-test');
+  assert.throws(() => contractSecretName('../x'), /Invalid project/);
+  assert.deepEqual(contractStatus({ odooUpgradeCodeAt: '2026-12-02T08:00:00Z', odooUpgradeCodeBy: 'owner' }), { set: true, setAt: '2026-12-02T08:00:00Z', setBy: 'owner' });
+  assert.deepEqual(contractStatus({}), { set: false, setAt: '', setBy: '' });
+  const calls = [];
+  let exists = false, running = false;
+  const kubernetes = async (path, body, method = 'GET') => {
+    calls.push({ path, body, method });
+    if (method === 'PUT') return { status: exists ? 200 : 404 };
+    if (method === 'POST') { exists = true; return { status: 201 }; }
+    if (method === 'DELETE') return { status: exists ? 200 : 404 };
+    return { status: 200, data: { items: running ? [{ metadata: { name: 'up-a' }, status: { active: 1 } }] : [] } };
+  };
+  const transfers = upgradeTransfer({ kubernetes, config: config(), backups: {}, store: { presign: () => '' } });
+  await transfers.saveContract('sample', '  M2104ABCDEF  ');
+  assert.deepEqual(calls.map(c => [c.method, c.path]), [['PUT', '/api/v1/namespaces/odoo-upgrade/secrets/odoo-upgrade-contract-sample'],
+    ['POST', '/api/v1/namespaces/odoo-upgrade/secrets']]);
+  const secret = calls[1].body;
+  assert.deepEqual(secret.metadata.labels, { 'hmlab.io/odoo-upgrade-contract': 'true', 'hmlab.io/project': 'sample' });
+  assert.equal(Buffer.from(secret.data.contract, 'base64').toString(), 'M2104ABCDEF');
+  assert.equal(secret.type, 'Opaque');
+  calls.length = 0;
+  await transfers.saveContract('sample', 'M2104NEWCODE');
+  assert.deepEqual(calls.map(c => c.method), ['PUT'], 'a replaced code is overwritten without reading the old one');
+  // Every refusal names the problem, never the value.
+  await assert.rejects(transfers.saveContract('sample', 'bad code<>'), e => e.status === 400 && !e.message.includes('bad code'));
+  await assert.rejects(transfers.saveContract('sample', ''), e => e.status === 400);
+  assert.ok(!calls.some(c => c.method === 'GET' && c.path.includes('/secrets')), 'the portal never reads a code');
+  running = true;
+  await assert.rejects(transfers.removeContract('sample'), /running/);
+  await transfers.removeContract('sample', { force: true });
+  running = false;
+  await transfers.removeContract('sample');
+  assert.equal(calls.filter(c => c.method === 'DELETE').length, 2);
+  const listed = await upgradeTransfer({ kubernetes: async () => ({ status: 200, data: { items: [] } }), config: config(), backups: {},
+    store: { presign: () => '', keys: async () => [] } }).list(pilot());
+  assert.deepEqual(listed.contract, { set: true, setAt: '2026-12-02T08:00:00Z', setBy: 'owner' });
+});
+
+test('the portal route takes the code from the body only, audits without it, and project deletion removes it', () => {
+  const github = readFileSync(new URL('../chart/app/github.mjs', import.meta.url), 'utf8');
+  const route = github.slice(github.indexOf("path === '/api/project-upgrade-contract'"), github.indexOf("path === '/api/project-upgrade-import'"));
+  assert.match(route, /projectAdministrator/);
+  assert.match(route, /JSON\.parse\(raw\)\.code/);
+  assert.doesNotMatch(route, /searchParams\.get\('code'\)/);
+  assert.match(route, /odooUpgradeCodeAt: null/);
+  assert.match(github, /await cleanup\(pilot\);\n.*\n\s+if \(transfers\) await transfers\.removeContract\(pilot\.project, \{ force: true \}\);/);
+  const audit = readFileSync(new URL('../chart/app/project-audit.mjs', import.meta.url), 'utf8');
+  assert.match(audit, /Set Odoo subscription code/);
 });

@@ -44,8 +44,12 @@ test('test upgrade rows are parsed defensively and the form appears only where a
  const t=parseTransfers({enabled:true,allowed:true,transfers:[{id:'up-abc-1',status:'succeeded',target:'19.0',backup:'b1',size:5,file:'upgraded.dump',requestId:'secret'},{id:'../x'},{id:'up-z',status:'weird'}]});
  assert.deepEqual(t.transfers.map(x=>[x.id,x.status]),[['up-abc-1','succeeded'],['up-z','running']]);
  assert.equal(t.transfers[0].file,'upgraded.dump');assert.ok(!('requestId' in t.transfers[0]));
- assert.deepEqual(parseTransfers(undefined),{enabled:false,allowed:false,transfers:[],error:'',rehearsal:null});
- assert.match(readFileSync(new URL('../src/UpgradePanel.tsx',import.meta.url),'utf8'),/data\.transfer\.enabled&&data\.transfer\.allowed&&<SendTest/);
+ assert.deepEqual(parseTransfers(undefined),{enabled:false,allowed:false,contract:{set:false,setAt:'',setBy:''},transfers:[],error:'',rehearsal:null});
+ const panel=readFileSync(new URL('../src/UpgradePanel.tsx',import.meta.url),'utf8');
+ // Only with this project's own Odoo subscription code.
+ assert.match(panel,/offered=data\.transfer\.enabled&&data\.transfer\.allowed,ready=offered&&data\.transfer\.contract\.set/);
+ assert.match(panel,/\{ready&&<SendTest/);
+ assert.match(panel,/\{ready\?<ProductionUpgrade/);
 });
 
 import {loadUpgradedDatabase} from '../src/branch-actions.ts';
@@ -82,6 +86,26 @@ test('the Production upgrade is reviewed first, then starts only with the typed 
  const refusing=async()=>new Response(JSON.stringify({error:'Load a database upgraded by Odoo into upgrade-19-0 first.'}),{status:409,headers:{'content-type':'application/json'}});
  await assert.rejects(reviewProductionUpgrade('sample',refusing),/Load a database upgraded by Odoo/);
  const panel=readFileSync(new URL('../src/UpgradePanel.tsx',import.meta.url),'utf8');
- assert.match(panel,/data\.transfer\.enabled&&data\.transfer\.allowed\?<ProductionUpgrade/);
+ assert.match(panel,/\{ready\?<ProductionUpgrade/);
  assert.match(panel,/Type <code>\{project\.name\}<\/code> to upgrade Production/);
+});
+
+import {saveUpgradeCode} from '../src/branch-actions.ts';
+import {parseContract} from '../src/upgrade-data.ts';
+test('the project\'s Odoo subscription code is sent in the body only and never read back',async()=>{
+ const calls=[];
+ const fetcher=(answer)=>async(url,init)=>{calls.push({url:String(url),method:init.method,body:init.body,headers:new Headers(init.headers)});return new Response(JSON.stringify(answer),{status:200,headers:{'content-type':'application/json'}});};
+ const saved=await saveUpgradeCode('sample',' M2104ABCDEF ',fetcher({contract:{set:true,setAt:'2026-12-02T08:00:00Z',setBy:'owner',code:'M2104ABCDEF'}}));
+ assert.deepEqual(saved,{set:true,setAt:'2026-12-02T08:00:00Z',setBy:'owner'});
+ assert.equal(calls[0].method,'POST');assert.equal(calls[0].url,'/api/project-upgrade-contract?project=sample');
+ assert.doesNotMatch(calls[0].url,/M2104/);assert.equal(calls[0].body,JSON.stringify({code:'M2104ABCDEF'}));
+ assert.equal(calls[0].headers.get('X-HMLAB-Project'),'1');
+ await saveUpgradeCode('sample',null,fetcher({contract:{set:false}}));
+ assert.equal(calls[1].method,'DELETE');assert.equal(calls[1].body,undefined);
+ await assert.rejects(()=>saveUpgradeCode('sample','x y',fetcher({})),/6 to 128/);
+ await assert.rejects(()=>saveUpgradeCode('sample','M2104ABCDEF',fetcher({contract:{set:false}})),/could not be confirmed/);
+ assert.deepEqual(parseContract({set:'yes',code:'x'}),{set:false,setAt:'',setBy:''});
+ const panel=readFileSync(new URL('../src/UpgradePanel.tsx',import.meta.url),'utf8');
+ assert.match(panel,/type="password"/);
+ assert.doesNotMatch(panel,/platform's Odoo contract/);
 });

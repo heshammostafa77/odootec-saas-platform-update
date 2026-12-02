@@ -46,7 +46,7 @@ import { WorkerLimitError, cronThreadsOf, memoryLimitMiB, parseWorkerLimits, rea
 import { tenantUsers } from './tenant-users.mjs';
 import { tenantPassword } from './tenant-password.mjs';
 import { rehearsalGate, upgradeCandidates, upgradeReadiness } from './project-upgrade.mjs';
-import { upgradeTransfer } from './upgrade-transfer.mjs';
+import { contractStatus, upgradeTransfer } from './upgrade-transfer.mjs';
 import { backupStore } from './backup-s3.mjs';
 import { BranchReleaseError, stageRelease, branchReleases, branchVersion, choosableReleases, developmentRelease, mergeVersionCheck, withBranchRelease } from './branch-releases.mjs';
 import { SettingsError, branchDevelopmentSettings, effectiveDevelopmentSettings, projectDevelopmentDefaults, validateDevelopmentSettings, withBranchSettings } from './development-settings.mjs';
@@ -1900,6 +1900,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     for(const instance of await listDevelopmentInstances(kubernetes,pilot.workloadNamespace,pilot.project))await removeDevelopment(pilot,instance.branch);
     for(const stage of stages){await cleanup(stage);if(backups)await backups.removeExcept(stage.project,[]);}
     await cleanup(pilot);
+    // The project's own Odoo subscription code goes with it (upgrade-transfer.mjs).
+    if (transfers) await transfers.removeContract(pilot.project, { force: true });
     // A customer's repository stays theirs; only the portal's webhook is taken off it (best effort).
     if (record.data.githubAccount === 'user') {
       try { await removeRepositoryHook({ apiRequest, token: await userToken(Number(record.data.githubUserId)),
@@ -3474,6 +3476,47 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           { by: session.login, label: 'sending a test upgrade to Odoo' }, async () => {
             try {
               return [202, await transfers.start(pilot, { version: url.searchParams.get('version') || '', backupId: url.searchParams.get('backup') || '', by: session.login })];
+            } catch (error) {
+              if (error.status) return [error.status, { error: error.message }];
+              throw error;
+            }
+          });
+        send(status, body);
+      } else if (path === '/api/project-upgrade-contract' && ['POST','DELETE'].includes(req.method)) {
+        // The project's own Odoo subscription code for upgrades (upgrade-transfer.mjs). Write-only: POST stores or
+        // replaces it (JSON body {code}, never the query string), DELETE removes it. Nothing ever returns the code.
+        if (!session || !projectAdministrator || req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
+          send(403, { error: 'Only project administrators can change the Odoo subscription code.' }); return true;
+        }
+        if (!transfers) { send(404, { error: 'Upgrades through Odoo are not enabled on this platform.' }); return true; }
+        let code = '';
+        if (req.method === 'POST') {
+          let raw = '';
+          for await (const chunk of req) {
+            raw += chunk;
+            if (Buffer.byteLength(raw) > 1024) { send(413, { error: 'The request is too large.' }); return true; }
+          }
+          try { code = JSON.parse(raw).code; } catch { /* Refused below as an invalid code. */ }
+        }
+        const pilot = (await dynamicProjects()).find(candidate => candidate.project === url.searchParams.get('project'));
+        if (!pilot || pilot.parentStateName) { send(404, { error: 'Project unavailable.' }); return true; }
+        if (!transfers.allowed(pilot.project)) { send(403, { error: 'Sending data to Odoo is limited to the platform\'s test projects for now.' }); return true; }
+        const [status, body] = await locked([envScope(pilot.project, pilot.record.data.branch)],
+          { by: session.login, label: 'changing the Odoo subscription code' }, async () => {
+            try {
+              if (req.method === 'POST') await transfers.saveContract(pilot.project, code);
+              else await transfers.removeContract(pilot.project);
+              const fields = req.method === 'POST' ? { odooUpgradeCodeAt: new Date().toISOString(), odooUpgradeCodeBy: String(session.login).slice(0, 64) }
+                : { odooUpgradeCodeAt: null, odooUpgradeCodeBy: null };
+              for (let attempt = 0; attempt < 5; attempt++) {
+                const fresh = (await dynamicProjects()).find(candidate => candidate.project === pilot.project);
+                if (!fresh) return [404, { error: 'Project unavailable.' }];
+                const saved = await catalogRequest(projectMaps + '/' + fresh.record.metadata.name,
+                  { metadata: { resourceVersion: fresh.record.metadata.resourceVersion }, data: fields }, 'PATCH');
+                if (saved.status === 200) return [200, { contract: contractStatus(saved.data.data) }];
+                if (saved.status !== 409) break;
+              }
+              return [409, { error: 'The project changed. Retry.' }];
             } catch (error) {
               if (error.status) return [error.status, { error: error.message }];
               throw error;

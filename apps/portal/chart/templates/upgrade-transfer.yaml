@@ -5,7 +5,9 @@ Nothing here can reach project databases, the Kubernetes API or other internet h
 endpoint and Odoo's upgrade hosts only (owner-approved rule 2026-12-01: TCP 443 and 32768-60999). Calico without
 FQDN policies matches by address; Odoo names its worker host per request, so HMLAB uses `publicEgress` (public
 addresses only, on those ports). The code that runs is fixed: the tool's sha256 and the admission policy below.
-Created by hand once (never in Git): the Secret `odoo-upgrade-contract` (key `contract`), the ConfigMap
+Each project's own Odoo subscription code is the Secret `odoo-upgrade-contract-<project>` (key `contract`), written by
+the portal from the Upgrade tab: the portal may create, replace and delete those Secrets but never read or list them,
+and a transfer Job may read only its own project's. Created by hand once (never in Git): the ConfigMap
 `odoo-upgrade-tool` (key `upgrade.py`, the reviewed copy whose sha256 is `toolSha256`) and, for a private registry,
 a copy of the registry pull Secret named `pullSecret`.
 */}}
@@ -37,6 +39,10 @@ rules:
   - apiGroups: ["batch"]
     resources: ["jobs"]
     verbs: ["get", "list", "create"]
+  # Write-only: projects' Odoo subscription codes. No get, list or watch, so the portal can never read a code back.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "update", "delete"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -144,6 +150,15 @@ spec:
         (!has(variables.pod.imagePullSecrets) || variables.pod.imagePullSecrets.all(s, s.name == {{ .pullSecret | default "" | quote }})) &&
         object.spec.template.metadata.labels['hmlab.io/odoo-upgrade-transfer'] == 'true'
       message: The upgrade runner needs no token, no retries and the transfer network policy.
+    # Each project's own code: the Job's only Secret reference is its project's `odoo-upgrade-contract-<project>`.
+    - expression: >-
+        object.metadata.labels['hmlab.io/project'] == object.spec.template.metadata.labels['hmlab.io/project'] &&
+        variables.pod.containers.all(c, !has(c.envFrom) && has(c.env) &&
+        c.env.exists(e, e.name == 'ODOO_CONTRACT') &&
+        c.env.all(e, !has(e.valueFrom) || (e.name == 'ODOO_CONTRACT' && has(e.valueFrom.secretKeyRef) &&
+        e.valueFrom.secretKeyRef.name == 'odoo-upgrade-contract-' + object.metadata.labels['hmlab.io/project'] &&
+        e.valueFrom.secretKeyRef.key == 'contract')))
+      message: An upgrade Job may use only its own project's Odoo subscription code.
     - expression: >-
         variables.pod.volumes.all(v, (has(v.configMap) && v.configMap.name in ['odoo-upgrade-runner', 'odoo-upgrade-tool', object.metadata.name + '-ca']) ||
         (has(v.emptyDir) && v.name == 'work'))
@@ -155,6 +170,41 @@ metadata:
   name: {{ $ns }}-{{ $.Release.Name }}-jobs
 spec:
   policyName: {{ $ns }}-{{ $.Release.Name }}-jobs
+  validationActions: [Deny]
+---
+# The only Secrets the portal may write here are projects' Odoo subscription codes, one per project, one key.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $ns }}-{{ $.Release.Name }}-codes
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ $ns | quote }}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        resources: ["secrets"]
+        operations: ["CREATE", "UPDATE"]
+  matchConditions:
+    - name: this-portal
+      expression: request.userInfo.username == {{ $user | quote }}
+  validations:
+    - expression: >-
+        has(object.metadata.labels) && object.metadata.labels['hmlab.io/odoo-upgrade-contract'] == 'true' &&
+        'hmlab.io/project' in object.metadata.labels &&
+        object.metadata.name == 'odoo-upgrade-contract-' + object.metadata.labels['hmlab.io/project'] &&
+        object.type == 'Opaque' && has(object.data) && object.data.size() == 1 && 'contract' in object.data
+      message: The portal may write only projects' Odoo subscription codes here.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $ns }}-{{ $.Release.Name }}-codes
+spec:
+  policyName: {{ $ns }}-{{ $.Release.Name }}-codes
   validationActions: [Deny]
 {{- end }}
 {{- end }}

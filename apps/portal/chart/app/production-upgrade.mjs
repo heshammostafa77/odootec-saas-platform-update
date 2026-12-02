@@ -11,12 +11,14 @@
 // Any failure before the database is replaced restarts Production unchanged. A failure after it restores the final
 // backup with the previous code (the import rollback path). The request is a TEST request unless the administrator set
 // `upgradeService.productionRequests: true` (owner decision 2026-12-02: test requests on platform test projects; the
-// production mode is built but off).
+// production mode is built but off). The request uses the project's own Odoo subscription code (upgrade-transfer.mjs);
+// without one the upgrade cannot start.
 //
 // This file holds the pure parts: the gate and preview, the project record fields after success, and the upgrade commit.
 import { stageRelease } from './branch-releases.mjs';
 import { upgradeBlocked, upgradeTargets } from './project-upgrade.mjs';
 import { productionChange } from './production-branch.mjs';
+import { contractStatus } from './upgrade-transfer.mjs';
 
 export const UPGRADE_BACKUP_TYPE = 'upgrade';
 export const UPGRADE_BACKUP_DAYS = 90;
@@ -34,6 +36,7 @@ export function productionUpgradePreview({ provisioning, data, stage, rehearsal,
   if (blocked) fail(blocked, 400);
   if (!transfers?.enabled) fail('Upgrades through Odoo are not enabled on this platform.', 404);
   if (!transfers.allowed) fail('Sending data to Odoo is limited to the platform\'s test projects for now.', 403);
+  if (!contractStatus(data).set) fail('Enter this project\'s Odoo subscription code in the Upgrade tab first.');
   if (productionChange(data)?.phase === 'building') fail('A Production branch change is running. Wait for it to finish.');
   if (!stage || stage.deleting || !stage.configured) fail('Create the upgrade rehearsal Staging and load an upgraded database into it first.');
   const release = stageRelease(provisioning, data, stage);

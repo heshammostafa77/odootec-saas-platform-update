@@ -9,7 +9,7 @@ const provisioning = { odooImage: 'c', odooReleases: [rel('18.0'), rel('19.0'), 
 const A = 'a'.repeat(40), B = 'b'.repeat(40);
 const ready = (revision, extra = {}) => ({ metadata: { annotations: {} }, spec: { template: { metadata: { annotations: { 'hmlab.io/git-revision': revision } } } }, status: { availableReplicas: 1 }, ...extra });
 const stage = { name: 'sample-stg-1', branch: 'upgrade-19-0', rehearsal: true, release: '19-enterprise', configured: true };
-const data = (extra = {}) => ({ name: 'sample', branch: 'PRD', provisioned: 'true', odooRelease: '18-enterprise', odooVersion: '18.0', odooEdition: 'Enterprise', host: 'sample.example.com', ...extra });
+const data = (extra = {}) => ({ name: 'sample', branch: 'PRD', provisioned: 'true', odooRelease: '18-enterprise', odooVersion: '18.0', odooEdition: 'Enterprise', host: 'sample.example.com', odooUpgradeCodeAt: '2026-12-02T08:00:00Z', ...extra });
 const facts = (extra = {}) => ({ provisioning, data: data(), stage, rehearsal: { deployment: ready(B), head: B }, production: { deployment: ready(A), head: A },
   load: { id: 'import-x', transfer: 'up-abc-12345678', target: '19.0', at: '2026-12-01T10:00:00Z' }, transfers: { enabled: true, allowed: true, productionRequests: false }, ...extra });
 
@@ -30,6 +30,7 @@ test('the preview refuses until every gate holds', () => {
   refused({ data: data({ saasOrderId: 'o1' }) }, /SaaS/);
   refused({ transfers: { enabled: false } }, /not enabled/);
   refused({ transfers: { enabled: true, allowed: false } }, /test projects/);
+  refused({ data: data({ odooUpgradeCodeAt: '' }) }, /Odoo subscription code/);
   refused({ data: data({ productionChange: JSON.stringify({ id: 'c', from: 'PRD', to: 'x', phase: 'building' }) }) }, /branch change is running/);
   refused({ stage: undefined }, /rehearsal Staging/);
   refused({ stage: { ...stage, configured: false } }, /rehearsal Staging/);

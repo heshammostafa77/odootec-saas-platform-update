@@ -3,9 +3,16 @@
 //
 // The Job runs in its own namespace (templates/upgrade-transfer.yaml): no service account, egress only to DNS, the backup
 // storage endpoint and Odoo's upgrade hosts (approved rule 2026-12-01: TCP 443 and 32768-60999). It gets one-object signed
-// URLs, not storage keys. Odoo's tool is an administrator-reviewed copy pinned by sha256; the contract number is a Secret
-// created by hand in that namespace. Only projects listed in `allowedProjects` may send data to Odoo (owner decision
-// 2026-12-01: test requests on platform test projects only).
+// URLs, not storage keys. Odoo's tool is an administrator-reviewed copy pinned by sha256. Only projects listed in
+// `allowedProjects` ('*' for every project) may send data to Odoo (owner decision 2026-12-01: test requests on platform
+// test projects only).
+//
+// Each project uses its OWN Odoo subscription code (owner decision 2026-12-02), never a platform-wide one. A project
+// administrator enters it once in the Upgrade tab; it is stored write-only in the Secret `odoo-upgrade-contract-<project>`
+// in the transfer namespace. The portal may create, replace and delete those Secrets but never read them (no get/list
+// in templates/upgrade-transfer.yaml); whether a code is set, by whom and when, is kept on the project record
+// (`odooUpgradeCodeAt`, `odooUpgradeCodeBy`). An admission policy lets a transfer Job read only its own project's
+// Secret. Projects without a code cannot send anything to Odoo.
 //
 // Production upgrade (production-upgrade.mjs) sends its final backup through `start` too. It stays a TEST request unless
 // the administrator sets `productionRequests: true` (owner decision 2026-12-02: built, but off; Odoo counts production
@@ -17,6 +24,19 @@ import { upgradeBlocked, upgradeTargets } from './project-upgrade.mjs';
 const fail = (message, status = 409) => { const error = Error(message); error.status = status; throw error; };
 const KEEP_MS = 7 * 86400000;
 const ID = /^up-([0-9a-z]{8,9})-[0-9a-f]{8}$/;
+const PROJECT = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+// Odoo subscription codes are letters and digits (Enterprise 'M…' codes, Odoo.sh and online subscriptions), sometimes
+// with dashes. Never echoed back: every message about a code names the problem, not the value.
+const CODE = /^[A-Za-z0-9][A-Za-z0-9._-]{5,127}$/;
+
+// The Secret that holds one project's Odoo subscription code (key `contract`).
+export const contractSecretName = project => {
+  if (!PROJECT.test(project || '') || ('odoo-upgrade-contract-' + project).length > 253) throw Error('Invalid project name.');
+  return 'odoo-upgrade-contract-' + project;
+};
+// What the portal shows about the code: whether one is set, by whom and when. Never the code.
+export const contractStatus = data => data?.odooUpgradeCodeAt ? { set: true, setAt: String(data.odooUpgradeCodeAt).slice(0, 40),
+  setBy: String(data.odooUpgradeCodeBy || '').slice(0, 64) } : { set: false, setAt: '', setBy: '' };
 
 export function transferSettings(provisioning = {}) {
   const s = provisioning.upgradeService;
@@ -50,7 +70,7 @@ export function transferJob({ settings, backups, project, id, target, source, ur
           ...(settings.pullSecret && { imagePullSecrets: [{ name: settings.pullSecret }] }),
           securityContext: { runAsNonRoot: true, runAsUser: user, runAsGroup: user, fsGroup: user, seccompProfile: { type: 'RuntimeDefault' } },
           containers: [{ name: 'upgrade', image: settings.image, command: ['python3', '-I', '/runner/upgrade-runner.py'],
-            env: [...env, { name: 'ODOO_CONTRACT', valueFrom: { secretKeyRef: { name: settings.contractSecret || 'odoo-upgrade-contract', key: settings.contractKey || 'contract' } } }],
+            env: [...env, { name: 'ODOO_CONTRACT', valueFrom: { secretKeyRef: { name: contractSecretName(project), key: 'contract' } } }],
             securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
             resources: { requests: { cpu: '100m', memory: '256Mi', 'ephemeral-storage': '256Mi' },
               limits: { cpu: '1', memory: '1Gi', 'ephemeral-storage': settings.scratchSize || '20Gi' } },
@@ -75,7 +95,7 @@ export function upgradeTransfer({ kubernetes: k, config, backups, store, readCa 
   };
   const jobs = async project => (await checked(batch + '/jobs?labelSelector=' + encodeURIComponent('hmlab.io/odoo-upgrade=true,hmlab.io/project=' + project))).items || [];
   const state = job => job.status?.succeeded ? 'succeeded' : job.status?.failed || job.status?.conditions?.some(c => c.type === 'Failed' && c.status === 'True') ? 'failed' : 'running';
-  const allowed = project => settings.allowedProjects.includes(project);
+  const allowed = project => settings.allowedProjects.includes('*') || settings.allowedProjects.includes(project);
 
   async function list(pilot) {
     const prefix = transferPrefix(storage, pilot.project);
@@ -92,7 +112,7 @@ export function upgradeTransfer({ kubernetes: k, config, backups, store, readCa 
       const match = key.slice(prefix.length).split('/')[0].match(ID);
       if (match && now() - parseInt(match[1], 36) > KEEP_MS) await store.remove(key).catch(() => {});
     }
-    return { enabled: true, allowed: allowed(pilot.project), transfers: rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) };
+    return { enabled: true, allowed: allowed(pilot.project), contract: contractStatus(pilot.record.data), transfers: rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) };
   }
 
   // Sends backup `backupId` (default: the newest completed Production backup) for a test upgrade to `version`.
@@ -102,6 +122,7 @@ export function upgradeTransfer({ kubernetes: k, config, backups, store, readCa 
     if (mode !== 'test' && !(mode === 'production' && settings.productionRequests)) fail('Production upgrade requests are switched off on this platform.', 403);
     if (pilot.parentStateName) fail('Test upgrades start from Production.', 400);
     if (!allowed(pilot.project)) fail('Sending data to Odoo is limited to the platform\'s test projects for now.', 403);
+    if (!contractStatus(data).set) fail('Enter this project\'s Odoo subscription code in the Upgrade tab first.');
     const blocked = upgradeBlocked(data);
     if (blocked) fail(blocked);
     const target = upgradeTargets(config.provisioning, data).find(item => item.version === version);
@@ -147,5 +168,26 @@ export function upgradeTransfer({ kubernetes: k, config, backups, store, readCa 
       target: job.metadata.annotations?.['hmlab.io/target'] || '' };
   }
 
-  return { list, start, result, allowed, productionRequests: settings.productionRequests };
+  // Stores (or replaces) the project's Odoo subscription code. Write-only: PUT replaces an existing Secret without
+  // reading it, POST creates it when there is none. The caller records who set it on the project record.
+  async function saveContract(project, code) {
+    const name = contractSecretName(project), value = typeof code === 'string' ? code.trim() : '';
+    if (!CODE.test(value)) fail('Enter the Odoo subscription code: 6 to 128 letters, digits, dots, dashes or underscores.', 400);
+    const body = { apiVersion: 'v1', kind: 'Secret', type: 'Opaque', metadata: { name, namespace: settings.namespace,
+      labels: { 'hmlab.io/odoo-upgrade-contract': 'true', 'hmlab.io/project': project } }, data: { contract: Buffer.from(value).toString('base64') } };
+    const replaced = await k(core + '/secrets/' + name, body, 'PUT');
+    if (replaced.status === 200) return;
+    if (replaced.status !== 404) fail('The Odoo subscription code could not be saved (' + replaced.status + ').', 502);
+    const created = await k(core + '/secrets', body, 'POST');
+    if (created.status !== 201) fail('The Odoo subscription code could not be saved (' + created.status + ').', 502);
+  }
+  // Removes the code. Refused while a transfer of the project runs (its Job reads the Secret when it starts).
+  async function removeContract(project, { force = false } = {}) {
+    const name = contractSecretName(project);
+    if (!force && (await jobs(project)).some(job => state(job) === 'running')) fail('A test upgrade of this project is running. Remove the code when it has finished.');
+    const removed = await k(core + '/secrets/' + name, undefined, 'DELETE');
+    if (![200, 202, 404].includes(removed.status)) fail('The Odoo subscription code could not be removed (' + removed.status + ').', 502);
+  }
+
+  return { list, start, result, allowed, saveContract, removeContract, productionRequests: settings.productionRequests };
 }

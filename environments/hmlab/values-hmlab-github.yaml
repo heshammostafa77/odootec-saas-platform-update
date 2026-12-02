@@ -45,8 +45,8 @@ github:
         pullSecret: hmlab-registry-pull
     # Odoo upgrade transfer (docs/BRANCH-ODOO-VERSIONS.md): TEST requests to upgrade.odoo.com from odoo-upgrade only.
     # Off until the administrator sets toolSha256 (reviewed copy of Odoo's tool), the published odoo-upgrade-runner image
-    # digest, and creates the contract Secret and tool ConfigMap by hand. allowedProjects: only platform test projects
-    # may send data to Odoo. publicEgress (owner decision 2026-12-01): Odoo names its worker host per request, so the
+    # digest, and creates the tool ConfigMap by hand. Each project uses its own Odoo subscription code, entered in its
+    # Upgrade tab (owner decision 2026-12-02). allowedProjects: only platform test projects may send data to Odoo. publicEgress (owner decision 2026-12-01): Odoo names its worker host per request, so the
     # Job may reach public addresses on TCP 443 and 32768-60999; private ranges stay blocked.
     upgradeService:
       # Turned on live with --set (enabled=true, image=<odoo-upgrade-runner digest>, toolSha256=<reviewed tool>;
@@ -58,7 +58,7 @@ github:
       pullSecret: hmlab-registry-pull
       allowedProjects: [odoo18ee-test]
       # Production upgrade (production-upgrade.mjs) sends TEST requests; production requests stay off (owner decision
-      # 2026-12-02: the contract is shared with the owner's Odoo.sh project).
+      # 2026-12-02; Odoo counts production requests against the project's own contract).
       productionRequests: false
     namespace: hmlab-projects
     buildsEnabled: true

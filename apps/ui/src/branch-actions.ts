@@ -1,6 +1,7 @@
 import {object,validBranch} from './branch-history.ts';
 import type {Fetcher} from './create-project.ts';
-import {parseProductionUpgrade} from './upgrade-data.ts';
+import {parseContract,parseProductionUpgrade} from './upgrade-data.ts';
+import type {UpgradeContract} from './upgrade-data.ts';
 import type {ProductionUpgradePreview} from './upgrade-data.ts';
 export class BranchUncertain extends Error{}
 export type BranchKind='production'|'staging'|'development';
@@ -26,6 +27,21 @@ export function createUpgradeRehearsal(project:string,source:string,branch:strin
 // Odoo upgrade transfer (portal upgrade-transfer.mjs): one Production backup goes to Odoo as a TEST request. The data
 // leaves the platform, so the person types the project name.
 export function sendTestUpgrade(project:string,version:string,confirmation:string,fetcher:Fetcher=fetch){if(!/^[0-9]{1,2}\.[0-9]$/.test(version))throw Error('Choose an Odoo version.');if(confirmation!==project)throw Error('Type the exact project name to confirm.');return mutate('/api/project-upgrade-test',new URLSearchParams({project,version}),'POST',{'X-HMLAB-Confirm-Project':project},d=>typeof d.id==='string'&&d.target===version,fetcher);}
+// The project's own Odoo subscription code for upgrades (portal POST/DELETE /api/project-upgrade-contract). Write-only:
+// the code goes in the request body, never the address, and the portal answers only whether one is set.
+export async function saveUpgradeCode(project:string,code:string|null,fetcher:Fetcher=fetch):Promise<UpgradeContract>{
+ const value=code===null?null:code.trim();
+ if(value!==null&&!/^[A-Za-z0-9][A-Za-z0-9._-]{5,127}$/.test(value))throw Error('Enter the Odoo subscription code: 6 to 128 letters, digits, dots, dashes or underscores.');
+ let response:Response,d:Record<string,unknown>;
+ try{response=await fetcher('/api/project-upgrade-contract?'+new URLSearchParams({project}),{method:value===null?'DELETE':'POST',credentials:'same-origin',
+   headers:{'X-HMLAB-Project':'1',Accept:'application/json',...(value!==null&&{'Content-Type':'application/json'})},...(value!==null&&{body:JSON.stringify({code:value})}),signal:AbortSignal.timeout(60000)});
+  if(!response.headers.get('content-type')?.includes('application/json'))throw Error();d=object(await response.json());}
+ catch{throw new BranchUncertain('The result could not be confirmed. Reload the Upgrade tab to see whether a code is set.');}
+ if(response.status>=400&&response.status<500)throw Error(typeof d.error==='string'?d.error:'The portal refused this action.');
+ const contract=parseContract(d.contract);
+ if(!response.ok||contract.set!==(value!==null))throw new BranchUncertain('The result could not be confirmed. Reload the Upgrade tab to see whether a code is set.');
+ return contract;
+}
 // Loads a test upgrade's result into the rehearsal Staging (portal POST /api/project-upgrade-import). It is validated in
 // isolation; the Staging's database is replaced only after the typed confirmation in that Staging's Backups tab.
 export function loadUpgradedDatabase(project:string,transfer:string,branch:string,fetcher:Fetcher=fetch){if(!/^up-[0-9a-z-]{1,40}$/.test(transfer))throw Error('Choose a test upgrade.');if(!branch)throw Error('Create the rehearsal Staging first.');return mutate('/api/project-upgrade-import',new URLSearchParams({project,transfer,branch}),'POST',{},d=>typeof d.id==='string'&&d.branch===branch,fetcher);}

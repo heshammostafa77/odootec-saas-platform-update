@@ -1,9 +1,9 @@
 import {useState} from 'react';
 import type {Project} from './projects';
-import {createUpgradeRehearsal,loadUpgradedDatabase,reviewProductionUpgrade,sendTestUpgrade,upgradeProduction} from './branch-actions';
+import {createUpgradeRehearsal,loadUpgradedDatabase,reviewProductionUpgrade,saveUpgradeCode,sendTestUpgrade,upgradeProduction} from './branch-actions';
 import {useRemote} from './useRemote';
 import {parseUpgrade,upgradeCommand} from './upgrade-data';
-import type {ProductionUpgradePreview,UpgradeTransfer,UpgradeTransfers} from './upgrade-data';
+import type {ProductionUpgradePreview,UpgradeContract,UpgradeTransfer,UpgradeTransfers} from './upgrade-data';
 
 // Upgrade tab (Production Branch Settings): what is ready before Production moves to a newer Odoo version with Odoo's own
 // upgrade service. Where the administrator enabled it, the platform can send a Production backup to Odoo as a TEST request.
@@ -16,6 +16,23 @@ function Rehearsal({project,branch,version,demo,onChanged}:{project:Project;bran
   <p className="settings-hint">An empty Staging on Odoo {version} built from <code>{branch}</code>. No Production data is copied; you load the upgraded database from Odoo into it.</p>{message&&<p role="status">{message}</p>}
  </form>;
 }
+// This project's own Odoo subscription code (portal upgrade-transfer.mjs). Write-only: once saved it is never shown
+// again, only who set it and when. Every request this project sends to Odoo uses it; without one nothing is sent.
+function UpgradeCode({project,contract,demo,onChanged}:{project:Project;contract:UpgradeContract;demo:boolean;onChanged:()=>void}){
+ const [code,setCode]=useState(''),[editing,setEditing]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ const run=(value:string|null)=>{if(busy)return;if(import.meta.env.DEV&&demo){setMessage('Sample preview only.');return;}
+  try{setBusy(true);setMessage(value===null?'Removing…':'Saving…');void saveUpgradeCode(project.name,value).then(()=>{setMessage(value===null?'Removed. This project cannot send data to Odoo until a code is entered again.':'Saved. The code is stored for this project only and is not shown again.');setCode('');setEditing(false);onChanged();},e=>setMessage(e instanceof Error?e.message:'Could not change the code.')).finally(()=>setBusy(false));}
+  catch(e){setBusy(false);setMessage(e instanceof Error?e.message:'Could not change the code.');}};
+ return <section className="upgrade-code" aria-label="Odoo subscription code">
+  <h4>Odoo subscription code</h4>
+  <p className="settings-hint">Upgrades through Odoo use this project's own Odoo Enterprise subscription code (the one on its Odoo contract), never another project's. It is stored for this project only and cannot be read back.</p>
+  {contract.set&&!editing?<p>Set{contract.setBy&&<> by {contract.setBy}</>}{contract.setAt&&<> on {new Date(contract.setAt).toLocaleString()}</>}. <button type="button" className="link" disabled={busy} onClick={()=>{setEditing(true);setMessage('');}}>Replace</button> <button type="button" className="link" disabled={busy} onClick={()=>run(null)}>Remove</button></p>
+  :<form onSubmit={e=>{e.preventDefault();run(code);}}>
+    <label>{contract.set?'New code':'Code'}<input type="password" value={code} disabled={busy} maxLength={128} onChange={e=>setCode(e.target.value)} autoComplete="off" spellCheck={false}/></label> <button disabled={busy||!code.trim()}>Save code</button>{contract.set&&<> <button type="button" className="link" disabled={busy} onClick={()=>{setEditing(false);setCode('');setMessage('');}}>Cancel</button></>}
+   </form>}
+  {message&&<p role="status">{message}</p>}
+ </section>;
+}
 // Sends the newest completed Production backup to Odoo as a test request (never a production upgrade).
 function SendTest({project,version,transfer,demo,onSent}:{project:Project;version:string;transfer:UpgradeTransfers;demo:boolean;onSent:()=>void}){
  const [confirm,setConfirm]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
@@ -23,7 +40,7 @@ function SendTest({project,version,transfer,demo,onSent}:{project:Project;versio
  return <form className="upgrade-send" onSubmit={e=>{e.preventDefault();if(busy)return;if(import.meta.env.DEV&&demo){setMessage('Sample preview only.');return;}
    try{setBusy(true);setMessage('Sending…');void sendTestUpgrade(project.name,version,confirm.trim()).then(()=>{setMessage('Sent. Odoo usually takes from minutes to a few hours; the result is listed below.');setConfirm('');onSent();},e=>setMessage(e instanceof Error?e.message:'Could not send the test upgrade.')).finally(()=>setBusy(false));}
    catch(e){setBusy(false);setMessage(e instanceof Error?e.message:'Could not send the test upgrade.');}}}>
-  <p className="settings-hint">Or let the platform send it: the newest completed Production backup goes to Odoo as a test request for {version}, with the platform's Odoo contract. Nothing changes on Production. The upgraded dump is kept 7 days.</p>
+  <p className="settings-hint">Or let the platform send it: the newest completed Production backup goes to Odoo as a test request for {version}, with this project's Odoo subscription code. Nothing changes on Production. The upgraded dump is kept 7 days.</p>
   <label>Type <code>{project.name}</code> to send this project's data to Odoo<input value={confirm} disabled={busy||running} onChange={e=>setConfirm(e.target.value)} autoComplete="off"/></label> <button disabled={busy||running||confirm.trim()!==project.name}>Send test upgrade to Odoo</button>
   {running&&<p className="settings-hint">A test upgrade of this project is already running.</p>}{message&&<p role="status">{message}</p>}
  </form>;
@@ -74,17 +91,20 @@ export function UpgradePanel({project,demo,onChanged=()=>{}}:{project:Project;de
  if(!data)return <p role="status">{remote.error||'Checking upgrade readiness…'}</p>;
  if(!data.eligible)return <p>{data.reason}</p>;
  const date=(iso:string)=>new Date(iso).toLocaleString();
+ // The platform may send this project's data to Odoo only with the project's own subscription code.
+ const offered=data.transfer.enabled&&data.transfer.allowed,ready=offered&&data.transfer.contract.set,needsCode=offered&&!data.transfer.contract.set;
  return <div className="upgrade-panel">
   <p>Production runs Odoo <strong>{data.current.version} {data.current.edition}</strong>. Moving it to a newer version uses Odoo's own upgrade service (upgrade.odoo.com). Production's database is not changed by this page.</p>
   {data.communityNote&&<p className="settings-hint">Odoo's documentation describes the upgrade service for Enterprise databases and does not mention Community. Check that your Odoo account can upgrade this database before relying on it.</p>}
   <p className="settings-hint">The database dump goes to Odoo's platform under their privacy policy. Only the person who submits the request can download the result, and a production upgrade cannot be reverted by Odoo.</p>
+  {offered&&<UpgradeCode project={project} contract={data.transfer.contract} demo={demo} onChanged={()=>void remote.refresh()}/>}
   {data.targets.map(t=><section key={t.id} aria-label={'Upgrade to Odoo '+t.version}>
    <h4>To Odoo {t.version}</h4>
    <ol className="upgrade-steps">
     <li>{t.branches.length?<>Code ready on a Development branch set to Odoo {t.version}: {t.branches.map(b=><span key={b.branch}><code>{b.branch}</code> {b.checksPassed?'checks passed on its latest commit':'checks have not passed on its latest commit'}; </span>)}{t.branches.filter(b=>b.checksPassed).slice(0,1).map(b=><Rehearsal key={b.branch} project={project} branch={b.branch} version={t.version} demo={demo} onChanged={onChanged}/>)}</>:<>No Development branch uses Odoo {t.version} yet. Set one in its Branch Settings (Odoo version), update your modules for {t.version} and let its checks pass; the Create rehearsal Staging form then appears here. Odoo cannot upgrade a database whose custom modules do not exist for the target version.</>}</li>
     <li>{data.backup?<>Latest completed Production backup: {date(data.backup.createdAt)} ({data.backup.ageHours} hours ago, type: {data.backup.type||'backup'}). Create a fresh one in Backups just before you send the database.</>:<>No completed Production backup yet. Create one in Backups.</>}</li>
-    <li>Test upgrade: submit a dump of that backup to Odoo with your own Odoo account (<code>{upgradeCommand('test',t.version)}</code>, or the form at upgrade.odoo.com). Odoo emails the link to the upgraded database. Test it on the rehearsal Staging first.{data.transfer.enabled&&data.transfer.allowed&&<SendTest project={project} version={t.version} transfer={data.transfer} demo={demo} onSent={()=>void remote.refresh()}/>}</li>
-    <li>Production upgrade: Odoo expects it within 3 days of a successful test, and Production is unavailable while it runs.{data.transfer.enabled&&data.transfer.allowed?<ProductionUpgrade project={project} version={t.version} demo={demo} onStarted={()=>void remote.refresh()}/>:<> On this project the platform administrator runs it.</>}</li>
+    <li>Test upgrade: submit a dump of that backup to Odoo with your own Odoo account (<code>{upgradeCommand('test',t.version)}</code>, or the form at upgrade.odoo.com). Odoo emails the link to the upgraded database. Test it on the rehearsal Staging first.{ready&&<SendTest project={project} version={t.version} transfer={data.transfer} demo={demo} onSent={()=>void remote.refresh()}/>}{needsCode&&<p className="settings-hint">Enter this project's Odoo subscription code above to let the platform send it.</p>}</li>
+    <li>Production upgrade: Odoo expects it within 3 days of a successful test, and Production is unavailable while it runs.{ready?<ProductionUpgrade project={project} version={t.version} demo={demo} onStarted={()=>void remote.refresh()}/>:needsCode?<> Enter this project's Odoo subscription code above first.</>:<> On this project the platform administrator runs it.</>}</li>
    </ol>
   </section>)}
   <Transfers project={project} transfer={data.transfer} demo={demo}/>

@@ -91,8 +91,21 @@ Owner approvals 2026-12-01: use Odoo's own service with OdooTec's contract for *
   named one, checked like a restore source) to Odoo as `test --dump <zip> --target <version> --no-restore`. Never
   `production`. One running transfer per project; only projects in `upgradeService.allowedProjects`.
   `GET /api/project-upgrade` adds `transfer: {enabled, allowed, transfers[]}`. Audit: "Send test upgrade to Odoo".
+- **Each project's own Odoo subscription code** (owner decision 2026-12-02; replaces the one platform-wide Secret
+  `odoo-upgrade-contract`). A project administrator enters it once in the Upgrade tab ("Odoo subscription code", a
+  password field). `POST /api/project-upgrade-contract?project=` with JSON body `{code}` (never the query string) stores
+  or replaces it; `DELETE` removes it. It lives in the Secret `odoo-upgrade-contract-<project>` (key `contract`) in
+  `odoo-upgrade`. Write-only: the portal's Role there has `create`, `update` and `delete` on Secrets and no `get`, `list`
+  or `watch`, so nothing can read a code back; the project record keeps only who set it and when (`odooUpgradeCodeAt`,
+  `odooUpgradeCodeBy`), which `GET /api/project-upgrade` returns as `transfer.contract: {set, setAt, setBy}`. An
+  admission policy lets the portal write only Secrets named `odoo-upgrade-contract-<hmlab.io/project label>` with the one
+  key, and lets a transfer Job reference only its own project's Secret. Test requests and Production upgrades refuse
+  ("Enter this project's Odoo subscription code in the Upgrade tab first.") until a code is set. Removing a code is
+  refused while a transfer of the project runs; deleting the project removes it. Audit: "Set Odoo subscription code" /
+  "Remove Odoo subscription code" (the code is never recorded). `allowedProjects: ['*']` opens the feature to every
+  project; HMLAB still lists platform test projects only.
 - `upgrade-transfer.mjs` creates the Job in namespace `odoo-upgrade` (`templates/upgrade-transfer.yaml`: restricted Pod
-  Security, default deny, the portal may only create Jobs and ConfigMaps there). The Job has no service account token, no
+  Security, default deny, the portal may only create Jobs and ConfigMaps there, and write (never read) projects' codes). The Job has no service account token, no
   retries (`backoffLimit: 0`, so nothing is re-sent on its own), a read-only root and gets one-object signed URLs (SigV4
   presign: GET the backup for 15 minutes, PUT the result and report until the deadline), never storage keys.
   Egress: DNS, the backup storage address and, on 443 and 32768-60999, public addresses (`publicEgress: true`, owner
@@ -127,8 +140,9 @@ Owner approvals 2026-12-01: use Odoo's own service with OdooTec's contract for *
 Enable (administrator, on HMLAB):
 1. Review Odoo's tool once: download `https://upgrade.odoo.com/upgrade`, read it, record its sha256 as `toolSha256` and
    create `kubectl -n odoo-upgrade create configmap odoo-upgrade-tool --from-file=upgrade.py=<reviewed copy>`.
-2. The owner types the code without echo, so it stays out of shell history, Git and chat:
-   `read -rs CODE; printf %s "$CODE" | kubectl -n odoo-upgrade create secret generic odoo-upgrade-contract --from-file=contract=/dev/stdin; unset CODE`.
+2. Each project's administrator enters that project's Odoo subscription code in its Upgrade tab (nothing to create by
+   hand). Before 2026-12-02 one platform Secret `odoo-upgrade-contract` served every project; it is no longer read and
+   can be deleted once each test project has its own code.
 3. Set `upgradeService.image` to the published `odoo-upgrade-runner` digest and `toolSha256`.
    Copy the registry pull Secret into `odoo-upgrade` under the `pullSecret` name (HMLAB: `hmlab-registry-pull`).
 4. Set `enabled: true` and deploy platform-setup.

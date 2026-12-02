@@ -68,6 +68,8 @@ export function auditAction(method, path, p, input) {
   }
   if (path === '/api/project-merge' && method === 'POST') return { action: 'Merge', ...env('target'), detail: clip(get('source'), 120) + ' into ' + (clip(get('target'), 120) || 'Production') };
   if (path === '/api/project-upgrade-import' && method === 'POST') return { action: 'Load upgraded database into rehearsal Staging', ...env('branch'), detail: 'From test upgrade ' + clip(get('transfer'), 40) };
+  if (path === '/api/project-upgrade-contract' && method === 'POST') return { action: 'Set Odoo subscription code', environment: 'production', detail: 'For upgrades through Odoo (the code is not recorded)' };
+  if (path === '/api/project-upgrade-contract' && method === 'DELETE') return { action: 'Remove Odoo subscription code', environment: 'production', detail: '' };
   if (path === '/api/project-upgrade-test' && method === 'POST') return { action: 'Send test upgrade to Odoo', environment: 'production', detail: 'To Odoo ' + clip(get('version'), 8) + (get('backup') ? ', backup ' + clip(get('backup'), 80) : '') };
   if (path === '/api/project-upgrade-production' && method === 'POST') return { action: 'Upgrade Production', environment: 'production', detail: 'With the code of ' + clip(get('rehearsalSha'), 12) };
   if (path === '/api/project-upgrade-rehearsal' && method === 'POST') return { action: 'Create rehearsal Staging', ...env('branch'), detail: 'From ' + clip(get('source'), 120) };
