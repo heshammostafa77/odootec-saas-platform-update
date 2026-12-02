@@ -57,6 +57,9 @@ github:
       publicEgress: true
       pullSecret: hmlab-registry-pull
       allowedProjects: [odoo18ee-test]
+      # Production upgrade (production-upgrade.mjs) sends TEST requests; production requests stay off (owner decision
+      # 2026-12-02: the contract is shared with the owner's Odoo.sh project).
+      productionRequests: false
     namespace: hmlab-projects
     buildsEnabled: true
     backups:

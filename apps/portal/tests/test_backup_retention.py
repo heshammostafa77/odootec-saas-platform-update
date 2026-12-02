@@ -35,4 +35,8 @@ class Retention(unittest.TestCase):
         now = datetime(2026, 12, 1, tzinfo=timezone.utc)
         records = [{'id': f'branch-change-{days}', 'type': 'branch-change', 'createdAt': (now-timedelta(days=days)).isoformat()} for days in (8, 89, 91)]
         self.assertEqual({r['id'] for r in worker.expired_backups(records, now)}, {'branch-change-91'})
+    def test_before_upgrade_backups_are_kept_ninety_days(self):
+        now = datetime(2026, 12, 2, tzinfo=timezone.utc)
+        records = [{'id': f'upgrade-{days}', 'type': 'upgrade', 'createdAt': (now-timedelta(days=days)).isoformat()} for days in (8, 89, 91)]
+        self.assertEqual({r['id'] for r in worker.expired_backups(records, now)}, {'upgrade-91'})
 if __name__=='__main__':unittest.main()

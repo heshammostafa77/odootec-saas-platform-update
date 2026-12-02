@@ -1,9 +1,9 @@
 import {useState} from 'react';
 import type {Project} from './projects';
-import {createUpgradeRehearsal,loadUpgradedDatabase,sendTestUpgrade} from './branch-actions';
+import {createUpgradeRehearsal,loadUpgradedDatabase,reviewProductionUpgrade,sendTestUpgrade,upgradeProduction} from './branch-actions';
 import {useRemote} from './useRemote';
 import {parseUpgrade,upgradeCommand} from './upgrade-data';
-import type {UpgradeTransfer,UpgradeTransfers} from './upgrade-data';
+import type {ProductionUpgradePreview,UpgradeTransfer,UpgradeTransfers} from './upgrade-data';
 
 // Upgrade tab (Production Branch Settings): what is ready before Production moves to a newer Odoo version with Odoo's own
 // upgrade service. Where the administrator enabled it, the platform can send a Production backup to Odoo as a TEST request.
@@ -38,6 +38,28 @@ function LoadResult({project,t,rehearsal,demo}:{project:Project;t:UpgradeTransfe
    try{setBusy(true);setMessage('Queuing…');void loadUpgradedDatabase(project.name,t.id,rehearsal.branch).then(()=>setMessage('Queued. The upgraded database is checked on '+rehearsal.branch+'\'s code in an isolated database first. When the check passes, open '+rehearsal.branch+' → Backups and confirm the replacement there.'),e=>setMessage(e instanceof Error?e.message:'Could not load the upgraded database.')).finally(()=>setBusy(false));}
    catch(e){setBusy(false);setMessage(e instanceof Error?e.message:'Could not load the upgraded database.');}}}>Load into rehearsal Staging {rehearsal.branch}</button>{message&&<p role="status">{message}</p>}</div>;
 }
+// Production upgrade (portal production-upgrade.mjs): review first (every gate is checked again on start), then the typed
+// project name starts it. Production stays in maintenance until Odoo returns the upgraded database and it is in place.
+function ProductionUpgrade({project,version,demo,onStarted}:{project:Project;version:string;demo:boolean;onStarted:()=>void}){
+ const [preview,setPreview]=useState<ProductionUpgradePreview|null>(null),[confirm,setConfirm]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ const review=()=>{if(busy)return;if(import.meta.env.DEV&&demo){setMessage('Sample preview only.');return;}setBusy(true);setMessage('Checking…');setPreview(null);
+  void reviewProductionUpgrade(project.name).then(p=>{if(p.target.version!==version)throw Error('The rehearsal runs Odoo '+p.target.version+', not '+version+'.');setPreview(p);setMessage('');})
+   .catch(e=>setMessage(e instanceof Error?e.message:'The upgrade could not be reviewed.')).finally(()=>setBusy(false));};
+ if(!preview)return <div className="upgrade-send"><button type="button" disabled={busy} onClick={review}>Review Production upgrade to {version}</button>{message&&<p role="status">{message}</p>}</div>;
+ return <form className="upgrade-send" onSubmit={e=>{e.preventDefault();if(busy)return;
+   try{setBusy(true);setMessage('Starting…');void upgradeProduction(project.name,preview,confirm.trim()).then(()=>{setMessage('Started. Production is in maintenance until the upgrade finishes; follow it in Production → Backups (Import history). Odoo usually takes from minutes to a few hours.');setConfirm('');setPreview(null);onStarted();},e=>setMessage(e instanceof Error?e.message:'Could not start the upgrade.')).finally(()=>setBusy(false));}
+   catch(e){setBusy(false);setMessage(e instanceof Error?e.message:'Could not start the upgrade.');}}}>
+  <ul className="upgrade-steps">
+   <li>Production (<code>{preview.productionBranch}</code> at <code>{preview.productionSha.slice(0,7)}</code>) moves from Odoo {preview.current.version} to <strong>{preview.target.version}</strong> with the code that <code>{preview.rehearsal.branch}</code> runs (<code>{preview.rehearsal.sha.slice(0,7)}</code>){preview.rehearsal.loadedFrom&&<>, tested there with upgraded database {preview.rehearsal.loadedFrom}</>}.</li>
+   <li>Production goes into maintenance, then a final backup is taken and kept {preview.backupDays} days.</li>
+   <li>{preview.mode==='test'?<>That backup goes to Odoo as a <strong>test</strong> request. Odoo returns a neutralized database: scheduled actions and outgoing mail servers are switched off, as on a Staging copy.</>:<>That backup goes to Odoo as a <strong>production</strong> request.</>}</li>
+   <li>The upgraded database is checked on Odoo {preview.target.version} in isolation, then replaces Production's. If anything fails before that, Production restarts unchanged; if it fails after, the final backup is restored with the previous code.</li>
+   <li>When Production is Ready, the project moves to Odoo {preview.target.version} and an upgrade commit puts the tested code on <code>{preview.productionBranch}</code>. Rebuild other Staging branches afterwards so they get the upgraded data.</li>
+  </ul>
+  <label>Type <code>{project.name}</code> to upgrade Production<input value={confirm} disabled={busy} onChange={e=>setConfirm(e.target.value)} autoComplete="off"/></label> <button disabled={busy||confirm.trim()!==project.name}>Upgrade Production to {preview.target.version}</button> <button type="button" className="link" disabled={busy} onClick={()=>{setPreview(null);setConfirm('');setMessage('');}}>Cancel</button>
+  {message&&<p role="status">{message}</p>}
+ </form>;
+}
 function Transfers({project,transfer,demo}:{project:Project;transfer:UpgradeTransfers;demo:boolean}){
  if(!transfer.transfers.length&&!transfer.error)return null;
  const label={running:'Running',succeeded:'Upgraded dump ready',failed:'Failed'};
@@ -62,7 +84,7 @@ export function UpgradePanel({project,demo,onChanged=()=>{}}:{project:Project;de
     <li>{t.branches.length?<>Code ready on a Development branch set to Odoo {t.version}: {t.branches.map(b=><span key={b.branch}><code>{b.branch}</code> {b.checksPassed?'checks passed on its latest commit':'checks have not passed on its latest commit'}; </span>)}{t.branches.filter(b=>b.checksPassed).slice(0,1).map(b=><Rehearsal key={b.branch} project={project} branch={b.branch} version={t.version} demo={demo} onChanged={onChanged}/>)}</>:<>No Development branch uses Odoo {t.version} yet. Set one in its Branch Settings (Odoo version), update your modules for {t.version} and let its checks pass; the Create rehearsal Staging form then appears here. Odoo cannot upgrade a database whose custom modules do not exist for the target version.</>}</li>
     <li>{data.backup?<>Latest completed Production backup: {date(data.backup.createdAt)} ({data.backup.ageHours} hours ago, type: {data.backup.type||'backup'}). Create a fresh one in Backups just before you send the database.</>:<>No completed Production backup yet. Create one in Backups.</>}</li>
     <li>Test upgrade: submit a dump of that backup to Odoo with your own Odoo account (<code>{upgradeCommand('test',t.version)}</code>, or the form at upgrade.odoo.com). Odoo emails the link to the upgraded database. Test it on the rehearsal Staging first.{data.transfer.enabled&&data.transfer.allowed&&<SendTest project={project} version={t.version} transfer={data.transfer} demo={demo} onSent={()=>void remote.refresh()}/>}</li>
-    <li>Production upgrade: Odoo expects it within 3 days of a successful test, and Production is unavailable while it runs. The cutover inside this portal is not built yet; ask the platform administrator.</li>
+    <li>Production upgrade: Odoo expects it within 3 days of a successful test, and Production is unavailable while it runs.{data.transfer.enabled&&data.transfer.allowed?<ProductionUpgrade project={project} version={t.version} demo={demo} onStarted={()=>void remote.refresh()}/>:<> On this project the platform administrator runs it.</>}</li>
    </ol>
   </section>)}
   <Transfers project={project} transfer={data.transfer} demo={demo}/>

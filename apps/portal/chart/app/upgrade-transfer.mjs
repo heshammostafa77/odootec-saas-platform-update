@@ -6,6 +6,10 @@
 // URLs, not storage keys. Odoo's tool is an administrator-reviewed copy pinned by sha256; the contract number is a Secret
 // created by hand in that namespace. Only projects listed in `allowedProjects` may send data to Odoo (owner decision
 // 2026-12-01: test requests on platform test projects only).
+//
+// Production upgrade (production-upgrade.mjs) sends its final backup through `start` too. It stays a TEST request unless
+// the administrator sets `productionRequests: true` (owner decision 2026-12-02: built, but off; Odoo counts production
+// requests against the contract, which the owner's Odoo.sh project shares).
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { upgradeBlocked, upgradeTargets } from './project-upgrade.mjs';
@@ -20,14 +24,16 @@ export function transferSettings(provisioning = {}) {
   if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(s.namespace || '')) throw Error('Set github.provisioning.upgradeService.namespace');
   if (!/^[a-f0-9]{64}$/.test(s.toolSha256 || '')) throw Error('Set github.provisioning.upgradeService.toolSha256 to the reviewed tool\'s sha256');
   if (!s.image || !/@sha256:[a-f0-9]{64}$/.test(s.image)) throw Error('Set github.provisioning.upgradeService.image pinned by digest');
-  return { ...s, allowedProjects: Array.isArray(s.allowedProjects) ? s.allowedProjects.filter(p => typeof p === 'string') : [] };
+  return { ...s, allowedProjects: Array.isArray(s.allowedProjects) ? s.allowedProjects.filter(p => typeof p === 'string') : [],
+    productionRequests: s.productionRequests === true };
 }
 
 // Object keys of one transfer, beside (not inside) the per-project backup folders.
 export const transferPrefix = (backups, project) => backups.prefix.replace(/\/+$/, '') + '/odoo-upgrades/' + project + '/';
 
-export function transferJob({ settings, backups, project, id, target, source, urls, by = '', backupId, now = new Date() }) {
-  const env = Object.entries({ TARGET_VERSION: target, SOURCE_URL: urls.source, SOURCE_SIZE: String(source.size),
+export function transferJob({ settings, backups, project, id, target, source, urls, by = '', backupId, mode = 'test', now = new Date() }) {
+  if (mode !== 'test' && !(mode === 'production' && settings.productionRequests)) throw Error('Production upgrade requests are switched off.');
+  const env = Object.entries({ TARGET_VERSION: target, UPGRADE_MODE: mode, SOURCE_URL: urls.source, SOURCE_SIZE: String(source.size),
     SOURCE_SHA256: source.sha256, RESULT_URL: urls.result, REPORT_URL: urls.report, TOOL_SHA256: settings.toolSha256,
     TOOL_TIMEOUT_SECONDS: String(Math.max(600, (settings.timeoutSeconds || 21600) - 600)),
     ...(backups.caSecret && { CA_FILE: '/cert/ca.crt' }) }).map(([name, value]) => ({ name, value }));
@@ -36,7 +42,7 @@ export function transferJob({ settings, backups, project, id, target, source, ur
     apiVersion: 'batch/v1', kind: 'Job',
     metadata: { name: id, namespace: settings.namespace, labels: { 'hmlab.io/odoo-upgrade': 'true', 'hmlab.io/project': project },
       annotations: { 'hmlab.io/target': target, 'hmlab.io/backup': backupId, 'hmlab.io/requested-by': String(by).slice(0, 64),
-        'hmlab.io/requested-at': now.toISOString() } },
+        'hmlab.io/requested-at': now.toISOString(), 'hmlab.io/mode': mode } },
     // backoffLimit 0: a failed run is never sent to Odoo again on its own.
     spec: { backoffLimit: 0, activeDeadlineSeconds: settings.timeoutSeconds || 21600, ttlSecondsAfterFinished: 604800,
       template: { metadata: { labels: { 'hmlab.io/odoo-upgrade-transfer': 'true', 'hmlab.io/project': project } },
@@ -76,7 +82,7 @@ export function upgradeTransfer({ kubernetes: k, config, backups, store, readCa 
     const rows = await Promise.all((await jobs(pilot.project)).map(async job => {
       const id = job.metadata.name, status = state(job), a = job.metadata.annotations || {};
       const report = status === 'running' ? null : await store.json(prefix + id + '/report.json').catch(() => null);
-      return { id, status: report?.status === 'succeeded' && status === 'succeeded' ? 'succeeded' : status, target: a['hmlab.io/target'] || '',
+      return { id, status: report?.status === 'succeeded' && status === 'succeeded' ? 'succeeded' : status, target: a['hmlab.io/target'] || '', mode: a['hmlab.io/mode'] || 'test',
         backup: a['hmlab.io/backup'] || '', requestedBy: a['hmlab.io/requested-by'] || '', createdAt: job.metadata.creationTimestamp,
         ...(report && { size: Number(report.size) || 0, file: String(report.file || '').slice(0, 200),
           error: report.status === 'succeeded' ? '' : String(report.error || '').slice(0, 500), finishedAt: report.finishedAt || '' }) };
@@ -90,8 +96,10 @@ export function upgradeTransfer({ kubernetes: k, config, backups, store, readCa 
   }
 
   // Sends backup `backupId` (default: the newest completed Production backup) for a test upgrade to `version`.
-  async function start(pilot, { version, backupId, by }) {
+  // mode 'production' (Production upgrade only) needs `productionRequests: true` from the administrator.
+  async function start(pilot, { version, backupId, by, mode = 'test' }) {
     const data = pilot.record.data;
+    if (mode !== 'test' && !(mode === 'production' && settings.productionRequests)) fail('Production upgrade requests are switched off on this platform.', 403);
     if (pilot.parentStateName) fail('Test upgrades start from Production.', 400);
     if (!allowed(pilot.project)) fail('Sending data to Odoo is limited to the platform\'s test projects for now.', 403);
     const blocked = upgradeBlocked(data);
@@ -113,12 +121,12 @@ export function upgradeTransfer({ kubernetes: k, config, backups, store, readCa 
     const urls = { source: store.presign(source.key, 'GET', 900), result: store.presign(prefix + 'upgraded.tar.gz', 'PUT', life),
       report: store.presign(prefix + 'report.json', 'PUT', life) };
     const job = await checked(batch + '/jobs', transferJob({ settings, backups: storage, project: pilot.project, id: name,
-      target: target.version, source, urls, by, backupId: id, now: new Date(stamp) }), 'POST', [201]);
+      target: target.version, source, urls, by, backupId: id, mode, now: new Date(stamp) }), 'POST', [201]);
     if (storage.caSecret) {
       await checked(core + '/configmaps', { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: name + '-ca',
         ownerReferences: [{ apiVersion: 'batch/v1', kind: 'Job', name, uid: job.metadata.uid }] }, data: { 'ca.crt': readCa() } }, 'POST', [201]);
     }
-    return { id: name, target: target.version, backup: id };
+    return { id: name, target: target.version, backup: id, mode };
   }
 
   // The stored result of one succeeded transfer, for loading into the rehearsal Staging (project-imports.mjs
@@ -139,5 +147,5 @@ export function upgradeTransfer({ kubernetes: k, config, backups, store, readCa 
       target: job.metadata.annotations?.['hmlab.io/target'] || '' };
   }
 
-  return { list, start, result };
+  return { list, start, result, allowed, productionRequests: settings.productionRequests };
 }

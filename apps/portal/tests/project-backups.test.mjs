@@ -233,5 +233,5 @@ test('after a Production branch change, backups of former Production branches st
  assert.equal((await service.restoreSource(changed,null,'update-'+'c'.repeat(32))).id,'update-'+'c'.repeat(32));
  assert.equal((await service.restoreSource(changed,null,'backup-main')).id,'backup-main');
  await assert.rejects(service.restoreSource(changed,null,'backup-feature'),/unavailable for restore/);
- assert.match((await service.list('sample')).retention,/Before Production branch change backups 90 days/);
+ assert.match((await service.list('sample')).retention,/Before Production branch change and Before upgrade backups 90 days/);
 });

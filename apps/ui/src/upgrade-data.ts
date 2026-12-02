@@ -29,5 +29,19 @@ export function parseUpgrade(value:unknown):UpgradeReadiness{
  const backup=typeof b.id==='string'&&typeof b.createdAt==='string'&&Number.isFinite(Date.parse(b.createdAt))?{id:b.id.slice(0,100),createdAt:b.createdAt,type:text(b.type,40),size:typeof b.size==='number'&&b.size>=0?b.size:0,ageHours:typeof b.ageHours==='number'&&b.ageHours>=0?Math.round(b.ageHours):0}:null;
  return {project:d.project,current:{release:text(current.release,64),version:current.version as string,edition:text(current.edition,20)},productionBranch:text(d.productionBranch,255),eligible:d.eligible===true,reason:text(d.reason),targets,backup,communityNote:d.communityNote===true,transfer:parseTransfers(d.transfer)};
 }
+// Production upgrade preview (portal production-upgrade.mjs, GET /api/project-upgrade-production): what moves and the
+// commits the confirmation names. mode 'test' (default) means Odoo gets a TEST request and returns a neutralized database.
+export interface ProductionUpgradePreview {project:string;productionBranch:string;productionSha:string;current:{release:string;version:string};target:{release:string;version:string};rehearsal:{branch:string;sha:string;loadedFrom:string;loadedAt:string};mode:'test'|'production';backupDays:number}
+const releaseId=(v:unknown)=>typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(v)?v:'';
+export function parseProductionUpgrade(value:unknown):ProductionUpgradePreview{
+ const d=object(value),current=object(d.current),target=object(d.target),r=object(d.rehearsal);
+ const preview={project:text(d.project,100),productionBranch:text(d.productionBranch,255),productionSha:sha(d.productionSha),
+  current:{release:releaseId(current.release),version:version(current.version)},target:{release:releaseId(target.release),version:version(target.version)},
+  rehearsal:{branch:text(r.branch,255),sha:sha(r.sha),loadedFrom:text(r.loadedFrom,80),loadedAt:text(r.loadedAt,40)},
+  mode:d.mode==='production'?'production' as const:'test' as const,backupDays:typeof d.backupDays==='number'&&d.backupDays>0?Math.round(d.backupDays):90};
+ if(!preview.project||!preview.productionBranch||!preview.productionSha||!preview.rehearsal.sha||!preview.rehearsal.branch||!preview.target.version||!preview.target.release||!preview.current.version)
+  throw Error('The production upgrade preview is not valid.');
+ return preview;
+}
 // The commands Odoo documents for a self-hosted database (https://upgrade.odoo.com/); `target` such as 19.0.
 export const upgradeCommand=(kind:'test'|'production',target:string)=>'python <(curl -s https://upgrade.odoo.com/upgrade) '+kind+' -d <database> -t '+target;
