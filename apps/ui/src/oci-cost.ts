@@ -1,0 +1,146 @@
+// Oracle OCI cost model for Infrastructure → Oracle OCI Cost. Everything is an editable input; the defaults
+// are list prices and the worker sizing measured on HMLAB (odoo19ee-test load tests, 2026-12-02).
+// 1 OCPU = 2 vCPU, and a Kubernetes CPU is one vCPU, so a pod CPU costs half an OCPU.
+
+export type Prices = {
+ ocpuHour:number; memoryGbHour:number; blockGbMonth:number; blockVpuGbMonth:number; blockVpus:number;
+ objectGbMonth:number; okeClusterHour:number; loadBalancerHour:number; loadBalancerMbpsHour:number; loadBalancerMbps:number;
+ sarPerUsd:number;
+};
+export type Sizing = {workerCpu:number; workerMemoryMiB:number; baseCpu:number; baseMemoryMiB:number};
+export type Cluster = {
+ nodeOcpus:number; nodeMemoryGb:number; bootVolumeGb:number; minVolumeGb:number; usablePercent:number; spareNode:boolean; wholeNodes:boolean;
+ platformCpu:number; platformMemoryGb:number; platformBlockGb:number; platformObjectGb:number;
+};
+export type Kind = 'projects'|'saas'|'demos';
+export type Unit = {
+ count:number; workers:number; hosting:'shared'|'dedicated'; sharedReservePercent:number; hours:number;
+ postgresCpu:number; postgresMemoryGb:number; extraEnvironments:number; extraCpu:number; extraMemoryGb:number;
+ blockGb:number; volumes:number; objectGb:number;
+};
+export type Inputs = {prices:Prices; sizing:Sizing; cluster:Cluster; units:Record<Kind,Unit>};
+
+export const HOURS_PER_MONTH = 730;
+export const kinds:Kind[] = ['projects','saas','demos'];
+export const kindLabels:Record<Kind,string> = {projects:'OdooTec Projects', saas:'SaaS clients', demos:'Demo clients'};
+
+// OCI list prices in USD (pay as you go). OCI charges the same price in every commercial region, Jeddah and
+// Riyadh included.
+export const defaultPrices:Prices = {
+ ocpuHour:0.03, memoryGbHour:0.002, blockGbMonth:0.0255, blockVpuGbMonth:0.0017, blockVpus:10,
+ objectGbMonth:0.0255, okeClusterHour:0.1, loadBalancerHour:0.0113, loadBalancerMbpsHour:0.0001, loadBalancerMbps:10,
+ sarPerUsd:3.7504
+};
+
+export const defaultInputs:Inputs = {
+ prices:defaultPrices,
+ // Odoo limits per HTTP worker plus a base for the main, live-chat and cron processes (sizing proposal 2026-12-02).
+ sizing:{workerCpu:0.5, workerMemoryMiB:384, baseCpu:0.5, baseMemoryMiB:512},
+ cluster:{nodeOcpus:4, nodeMemoryGb:32, bootVolumeGb:50, minVolumeGb:50, usablePercent:85, spareNode:true, wholeNodes:true,
+  // Portal, Store, billing, Demos engine, gateway, monitoring and cluster services.
+  platformCpu:6, platformMemoryGb:16, platformBlockGb:200, platformObjectGb:200},
+ units:{
+  projects:{count:5, workers:2, hosting:'shared', sharedReservePercent:50, hours:HOURS_PER_MONTH, postgresCpu:1, postgresMemoryGb:1,
+   extraEnvironments:1, extraCpu:1, extraMemoryGb:1.5, blockGb:30, volumes:4, objectGb:90},
+  saas:{count:5, workers:1, hosting:'shared', sharedReservePercent:50, hours:HOURS_PER_MONTH, postgresCpu:1, postgresMemoryGb:1,
+   extraEnvironments:0, extraCpu:0, extraMemoryGb:0, blockGb:10, volumes:2, objectGb:30},
+  demos:{count:5, workers:1, hosting:'shared', sharedReservePercent:50, hours:HOURS_PER_MONTH, postgresCpu:0.5, postgresMemoryGb:1,
+   extraEnvironments:0, extraCpu:0, extraMemoryGb:0, blockGb:5, volumes:2, objectGb:0}
+ }
+};
+
+// Odoo container limits for a worker count. 1 worker runs threaded (one process), still sized as one worker.
+export function odooSize(sizing:Sizing, workers:number){
+ const n = Math.max(1, workers);
+ return {cpu:sizing.baseCpu + n * sizing.workerCpu, memoryGb:(sizing.baseMemoryMiB + n * sizing.workerMemoryMiB) / 1024};
+}
+
+const vcpuHour = (p:Prices) => p.ocpuHour / 2;
+const blockRate = (p:Prices) => p.blockGbMonth + p.blockVpus * p.blockVpuGbMonth;
+
+export type UnitCost = {
+ kind:Kind; count:number; blockGb:number; cpu:number; memoryGb:number; reservedCpu:number; reservedMemoryGb:number;
+ compute:number; block:number; object:number; direct:number; platformShare:number; perUnit:number; total:number;
+};
+export type Estimate = {
+ units:UnitCost[]; nodes:number; bootVolumes:number; nodeCost:number; computeTotal:number; platformFixed:number; platformCompute:number;
+ storageTotal:number; total:number; reservedCpu:number; reservedMemoryGb:number; capacityCpu:number; capacityMemoryGb:number;
+};
+
+const finite = (value:number) => Number.isFinite(value) && value >= 0;
+
+export function validInputs(i:Inputs){
+ const numbers = [...Object.values(i.prices), ...Object.values(i.sizing),
+  i.cluster.nodeOcpus, i.cluster.nodeMemoryGb, i.cluster.bootVolumeGb, i.cluster.minVolumeGb, i.cluster.platformCpu, i.cluster.platformMemoryGb, i.cluster.platformBlockGb, i.cluster.platformObjectGb,
+  ...kinds.flatMap(k => {const u = i.units[k]; return [u.count, u.workers, u.hours, u.postgresCpu, u.postgresMemoryGb, u.extraEnvironments,
+   u.extraCpu, u.extraMemoryGb, u.blockGb, u.volumes, u.objectGb, u.sharedReservePercent];})];
+ return numbers.every(finite) && i.cluster.nodeOcpus > 0 && i.cluster.nodeMemoryGb > 0 && i.cluster.usablePercent > 0 &&
+  i.cluster.usablePercent <= 100 && kinds.every(k => i.units[k].hours <= HOURS_PER_MONTH && i.units[k].sharedReservePercent <= 100 &&
+  Number.isInteger(i.units[k].count) && Number.isInteger(i.units[k].volumes) && Number.isInteger(i.units[k].workers) && i.units[k].workers >= 1);
+}
+
+// Monthly estimate. Compute is what the nodes must hold: limits on Dedicated, the reserved share of limits on
+// Shared, scaled by the hours each unit runs. With whole nodes, the node bill is shared out in proportion to
+// each unit's reserved capacity; the platform's own services and fixed charges are shared by compute cost.
+export function estimate(i:Inputs):Estimate{
+ const p = i.prices, c = i.cluster;
+ const rows = kinds.map(kind => {
+  const u = i.units[kind], odoo = odooSize(i.sizing, u.workers);
+  const cpu = odoo.cpu + u.postgresCpu + u.extraEnvironments * u.extraCpu;
+  const memoryGb = odoo.memoryGb + u.postgresMemoryGb + u.extraEnvironments * u.extraMemoryGb;
+  const reserve = u.hosting === 'dedicated' ? 1 : u.sharedReservePercent / 100, time = u.hours / HOURS_PER_MONTH;
+  return {kind, u, cpu, memoryGb, reservedCpu:cpu * reserve * time, reservedMemoryGb:memoryGb * reserve * time};
+ });
+ const usable = c.usablePercent / 100;
+ const reservedCpu = rows.reduce((s, r) => s + r.reservedCpu * r.u.count, 0) + c.platformCpu;
+ const reservedMemoryGb = rows.reduce((s, r) => s + r.reservedMemoryGb * r.u.count, 0) + c.platformMemoryGb;
+ const nodeVcpu = c.nodeOcpus * 2 * usable, nodeMemory = c.nodeMemoryGb * usable;
+ const needed = Math.max(1, Math.ceil(Math.max(reservedCpu / nodeVcpu, reservedMemoryGb / nodeMemory) - 1e-9));
+ const nodes = needed + (c.spareNode ? 1 : 0);
+ const nodeHourly = c.nodeOcpus * p.ocpuHour + c.nodeMemoryGb * p.memoryGbHour;
+ const nodeCost = nodes * nodeHourly * HOURS_PER_MONTH;
+ // Without whole nodes, pay only for the reserved capacity grossed up by the usable share of a node.
+ const rate = (cpu:number, mem:number) => (cpu * vcpuHour(p) + mem * p.memoryGbHour) * HOURS_PER_MONTH / usable;
+ const exact = rate(reservedCpu, reservedMemoryGb);
+ const computeTotal = c.wholeNodes ? nodeCost : exact;
+ // Each unit's share of the compute bill follows its share of the exact cost.
+ const scale = exact > 0 ? computeTotal / exact : 0;
+ const platformCompute = rate(c.platformCpu, c.platformMemoryGb) * scale;
+ const platformFixed = (p.okeClusterHour + p.loadBalancerHour + p.loadBalancerMbps * p.loadBalancerMbpsHour) * HOURS_PER_MONTH +
+  c.platformBlockGb * blockRate(p) + c.platformObjectGb * p.objectGbMonth;
+ // Each worker node has its own boot volume, part of the platform's fixed cost.
+ const bootVolumes = nodes * c.bootVolumeGb * blockRate(p);
+ const units = rows.map(r => {
+  const compute = rate(r.reservedCpu, r.reservedMemoryGb) * scale;
+  // OCI block volumes are at least minVolumeGb each, so small clients pay for the minimum per volume.
+  const blockGb = Math.max(r.u.blockGb, r.u.volumes * c.minVolumeGb);
+  const block = blockGb * blockRate(p), object = r.u.objectGb * p.objectGbMonth;
+  return {kind:r.kind, count:r.u.count, blockGb, cpu:r.cpu, memoryGb:r.memoryGb, reservedCpu:r.reservedCpu, reservedMemoryGb:r.reservedMemoryGb,
+   compute, block, object, direct:compute + block + object, platformShare:0, perUnit:0, total:0};
+ });
+ const directAll = units.reduce((s, u) => s + u.direct * u.count, 0);
+ const platform = platformFixed + bootVolumes + platformCompute;
+ for (const u of units) {
+  u.platformShare = directAll > 0 ? platform * u.direct / directAll : 0;
+  u.perUnit = u.direct + u.platformShare;
+  u.total = u.perUnit * u.count;
+ }
+ const storageTotal = units.reduce((s, u) => s + (u.block + u.object) * u.count, 0);
+ return {units, nodes, bootVolumes, nodeCost, computeTotal, platformFixed, platformCompute, storageTotal,
+  total:computeTotal + platformFixed + bootVolumes + storageTotal, reservedCpu, reservedMemoryGb,
+  capacityCpu:nodes * c.nodeOcpus * 2 * usable, capacityMemoryGb:nodes * c.nodeMemoryGb * usable};
+}
+
+// Saved edits merge over the defaults so new fields keep their default values.
+export function mergeInputs(saved:unknown):Inputs{
+ const s = (saved && typeof saved === 'object' ? saved : {}) as Partial<Inputs>;
+ const pick = <T extends object>(base:T, value:unknown):T => {
+  const out = {...base} as Record<string,unknown>, v = (value && typeof value === 'object' ? value : {}) as Record<string,unknown>;
+  for (const key of Object.keys(base)) if (typeof v[key] === typeof out[key]) out[key] = v[key];
+  return out as T;
+ };
+ const units = {} as Record<Kind,Unit>;
+ for (const k of kinds) units[k] = pick(defaultInputs.units[k], (s.units as Record<string,unknown>|undefined)?.[k]);
+ for (const k of kinds) if (!['shared','dedicated'].includes(units[k].hosting)) units[k].hosting = 'shared';
+ return {prices:pick(defaultInputs.prices, s.prices), sizing:pick(defaultInputs.sizing, s.sizing), cluster:pick(defaultInputs.cluster, s.cluster), units};
+}

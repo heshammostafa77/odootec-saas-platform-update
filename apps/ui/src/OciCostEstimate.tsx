@@ -1,0 +1,127 @@
+import {useEffect,useState} from 'react';
+import {Figure} from './DigitalOceanEstimate';
+import {estimate,kindLabels,kinds,mergeInputs,odooSize,validInputs,type Cluster,type Inputs,type Kind,type Prices,type Sizing,type Unit} from './oci-cost';
+
+const storageKey = 'oci-cost-estimate-v1';
+const readSaved = ():Inputs => { try { const raw = localStorage.getItem(storageKey); return mergeInputs(raw ? JSON.parse(raw) : null); } catch { return mergeInputs(null); } };
+const usdFormat = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2});
+const sarFormat = new Intl.NumberFormat('en-US',{style:'currency',currency:'SAR',maximumFractionDigits:2});
+const fixed = (value:number, digits = 2) => Number.isFinite(value) ? value.toLocaleString('en-US',{maximumFractionDigits:digits}) : '—';
+
+function Field({label,value,onChange,step = 'any',min = 0,max}:{label:string;value:number;onChange:(value:number)=>void;step?:string;min?:number;max?:number}){
+ const [draft,setDraft] = useState(String(value));
+ useEffect(() => { if (Number(draft) !== value) setDraft(String(value)); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+ return <label>{label}<input type="number" inputMode="decimal" min={min} max={max} step={step} value={draft}
+  onChange={event => { setDraft(event.target.value); const n = Number(event.target.value); if (event.target.value !== '' && Number.isFinite(n)) onChange(n); }}/></label>;
+}
+
+export function OciCostEstimate(){
+ const [inputs,setInputs] = useState<Inputs>(readSaved);
+ useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify(inputs)); } catch { /* storage unavailable: edits last until reload */ } }, [inputs]);
+ const valid = validInputs(inputs), result = valid ? estimate(inputs) : null, rate = inputs.prices.sarPerUsd;
+ const money = (usd:number) => <>{sarFormat.format(usd * rate)}<small className="infra-resource-detail">{usdFormat.format(usd)}</small></>;
+ const both = (usd:number) => sarFormat.format(usd * rate) + ' · ' + usdFormat.format(usd);
+ const setPrice = (key:keyof Prices) => (value:number) => setInputs(i => ({...i, prices:{...i.prices, [key]:value}}));
+ const setSizing = (key:keyof Sizing) => (value:number) => setInputs(i => ({...i, sizing:{...i.sizing, [key]:value}}));
+ const setCluster = <K extends keyof Cluster>(key:K) => (value:Cluster[K]) => setInputs(i => ({...i, cluster:{...i.cluster, [key]:value}}));
+ const setUnit = <K extends keyof Unit>(kind:Kind, key:K) => (value:Unit[K]) => setInputs(i => ({...i, units:{...i.units, [kind]:{...i.units[kind], [key]:value}}}));
+ const row = (kind:Kind) => result?.units.find(u => u.kind === kind);
+ const one = (kind:Kind) => kind === 'projects' ? 'One project' : kind === 'saas' ? 'One SaaS client' : 'One demo client';
+ return <section className="infra-section infra-estimate" aria-labelledby="oci-estimate-title">
+  <h2 id="oci-estimate-title">Oracle OCI cost estimate (Saudi Arabia)</h2>
+  <p className="infra-note">Monthly cost in SAR and USD. Every number below can be changed, and the totals update as you type. Your edits are kept in this browser.</p>
+  <div className="infra-figure-grid">
+   <Figure label="Total per month" value={result ? sarFormat.format(result.total * rate) : '—'} detail={result ? usdFormat.format(result.total) + ' · ' + result.nodes + ' worker node' + (result.nodes === 1 ? '' : 's') : 'Check the inputs'} tone="blue"/>
+   {kinds.map(kind => { const u = row(kind); return <Figure key={kind} label={one(kind)} value={u ? sarFormat.format(u.perUnit * rate) : '—'}
+    detail={u ? usdFormat.format(u.perUnit) + ' · all ' + u.count + ': ' + both(u.total) : '—'} tone={kind === 'projects' ? 'teal' : kind === 'saas' ? 'purple' : 'amber'}/>; })}
+  </div>
+  {!valid && <p role="status" className="infra-warning">Use zero or positive numbers, whole numbers for counts and workers (at least 1 worker), hours up to 730 and percentages up to 100.</p>}
+
+  <div className="infra-table-wrap"><table style={{minWidth:900}}><thead><tr>
+   <th scope="col" style={{overflowWrap:'normal'}}>Client type</th><th scope="col" style={{overflowWrap:'normal'}}>Count</th><th scope="col" style={{overflowWrap:'normal'}}>Workers</th><th scope="col" style={{overflowWrap:'normal'}}>Hosting</th><th scope="col" style={{overflowWrap:'normal'}}>Size per client</th>
+   <th scope="col" style={{overflowWrap:'normal'}}>Compute</th><th scope="col" style={{overflowWrap:'normal'}}>Storage</th><th scope="col" style={{overflowWrap:'normal'}}>Platform share</th><th scope="col" style={{overflowWrap:'normal'}}>Per client</th><th scope="col" style={{overflowWrap:'normal'}}>Monthly total</th>
+  </tr></thead><tbody>{kinds.map(kind => { const u = row(kind), unit = inputs.units[kind]; return <tr key={kind}>
+   <th scope="row">{kindLabels[kind]}</th><td>{unit.count}</td><td>{unit.workers}</td><td>{unit.hosting === 'shared' ? 'Shared' : 'Dedicated'}</td>
+   <td>{u ? fixed(u.cpu, 1) + ' CPU · ' + fixed(u.memoryGb, 1) + ' GB' : '—'}</td>
+   <td>{u ? money(u.compute) : '—'}</td><td>{u ? money(u.block + u.object) : '—'}</td><td>{u ? money(u.platformShare) : '—'}</td>
+   <td><strong>{u ? money(u.perUnit) : '—'}</strong></td><td><strong>{u ? money(u.total) : '—'}</strong></td>
+  </tr>; })}</tbody>{result && <tfoot><tr><th scope="row" colSpan={5}>Total</th><td>{money(result.computeTotal)}</td><td>{money(result.storageTotal)}</td>
+   <td>{money(result.platformFixed + result.bootVolumes + result.platformCompute)}</td><td></td><td><strong>{money(result.total)}</strong></td></tr></tfoot>}</table></div>
+  {result && <p className="infra-note">Worker nodes: {result.nodes} × {inputs.cluster.nodeOcpus} OCPU ({inputs.cluster.nodeOcpus * 2} vCPU) and {inputs.cluster.nodeMemoryGb} GB{inputs.cluster.spareNode ? ', including one spare node so a node can fail' : ''}. Reserved {fixed(result.reservedCpu, 1)} of {fixed(result.capacityCpu, 1)} usable vCPU and {fixed(result.reservedMemoryGb, 1)} of {fixed(result.capacityMemoryGb, 1)} usable GB. Platform share is the Kubernetes cluster, load balancer, node boot volumes and OdooTec's own services (portal, Store, billing, Demos engine, monitoring), split by each client's direct cost.</p>}
+
+  <details className="infra-estimate-inputs" open>
+   <summary>Client types</summary>
+   {kinds.map(kind => { const unit = inputs.units[kind], odoo = odooSize(inputs.sizing, unit.workers); return <div key={kind}>
+    <h3>{kindLabels[kind]}</h3>
+    <div className="infra-estimate-fields infra-controls">
+     <Field label="How many" step="1" value={unit.count} onChange={setUnit(kind,'count')}/>
+     <Field label="Odoo workers each" step="1" min={1} value={unit.workers} onChange={setUnit(kind,'workers')}/>
+     <label>Hosting<select value={unit.hosting} onChange={event => setUnit(kind,'hosting')(event.target.value as Unit['hosting'])}>
+      <option value="shared">Shared</option><option value="dedicated">Dedicated</option></select></label>
+     {unit.hosting === 'shared' && <Field label="Shared: % of size reserved" max={100} value={unit.sharedReservePercent} onChange={setUnit(kind,'sharedReservePercent')}/>}
+     <Field label="Hours running per month (730 = always)" max={730} value={unit.hours} onChange={setUnit(kind,'hours')}/>
+     <Field label="PostgreSQL CPU" value={unit.postgresCpu} onChange={setUnit(kind,'postgresCpu')}/>
+     <Field label="PostgreSQL memory (GB)" value={unit.postgresMemoryGb} onChange={setUnit(kind,'postgresMemoryGb')}/>
+     {kind === 'projects' && <>
+      <Field label="Staging environments each" step="1" value={unit.extraEnvironments} onChange={setUnit(kind,'extraEnvironments')}/>
+      <Field label="Staging CPU each" value={unit.extraCpu} onChange={setUnit(kind,'extraCpu')}/>
+      <Field label="Staging memory each (GB)" value={unit.extraMemoryGb} onChange={setUnit(kind,'extraMemoryGb')}/>
+     </>}
+     <Field label="Disk (block volume GB)" value={unit.blockGb} onChange={setUnit(kind,'blockGb')}/>
+     <Field label="Block volumes each" step="1" value={unit.volumes} onChange={setUnit(kind,'volumes')}/>
+     <Field label="Backups (object storage GB)" value={unit.objectGb} onChange={setUnit(kind,'objectGb')}/>
+    </div>
+    <p className="infra-note">Odoo with {unit.workers} worker{unit.workers === 1 ? '' : 's'}: {fixed(odoo.cpu, 2)} CPU and {fixed(odoo.memoryGb, 2)} GB. Disk billed: {fixed(row(kind)?.blockGb ?? NaN, 0)} GB ({unit.volumes} volume{unit.volumes === 1 ? '' : 's'}, at least {inputs.cluster.minVolumeGb} GB each on OCI).</p>
+   </div>; })}
+  </details>
+
+  <details className="infra-estimate-inputs">
+   <summary>Worker sizing</summary>
+   <div className="infra-estimate-fields infra-controls">
+    <Field label="CPU per worker" value={inputs.sizing.workerCpu} onChange={setSizing('workerCpu')}/>
+    <Field label="Memory per worker (MiB)" value={inputs.sizing.workerMemoryMiB} onChange={setSizing('workerMemoryMiB')}/>
+    <Field label="Base CPU (main, live chat, cron)" value={inputs.sizing.baseCpu} onChange={setSizing('baseCpu')}/>
+    <Field label="Base memory (MiB)" value={inputs.sizing.baseMemoryMiB} onChange={setSizing('baseMemoryMiB')}/>
+   </div>
+   <p className="infra-note">Defaults come from the HMLAB load tests: about 6 to 8 heavy active users, or about 25 named users, per worker.</p>
+  </details>
+
+  <details className="infra-estimate-inputs">
+   <summary>Cluster and platform</summary>
+   <div className="infra-estimate-fields infra-controls">
+    <Field label="Node OCPUs (1 OCPU = 2 vCPU)" value={inputs.cluster.nodeOcpus} onChange={setCluster('nodeOcpus')}/>
+    <Field label="Node memory (GB)" value={inputs.cluster.nodeMemoryGb} onChange={setCluster('nodeMemoryGb')}/>
+    <Field label="Boot volume per node (GB)" value={inputs.cluster.bootVolumeGb} onChange={setCluster('bootVolumeGb')}/>
+    <Field label="Smallest block volume (GB)" value={inputs.cluster.minVolumeGb} onChange={setCluster('minVolumeGb')}/>
+    <Field label="Usable % of each node" max={100} value={inputs.cluster.usablePercent} onChange={setCluster('usablePercent')}/>
+    <Field label="Platform services CPU" value={inputs.cluster.platformCpu} onChange={setCluster('platformCpu')}/>
+    <Field label="Platform services memory (GB)" value={inputs.cluster.platformMemoryGb} onChange={setCluster('platformMemoryGb')}/>
+    <Field label="Platform disk (GB)" value={inputs.cluster.platformBlockGb} onChange={setCluster('platformBlockGb')}/>
+    <Field label="Platform backups (object GB)" value={inputs.cluster.platformObjectGb} onChange={setCluster('platformObjectGb')}/>
+   </div>
+   <label className="infra-estimate-check"><input type="checkbox" checked={inputs.cluster.wholeNodes} onChange={event => setCluster('wholeNodes')(event.target.checked)}/> Pay for whole worker nodes</label>
+   <label className="infra-estimate-check"><input type="checkbox" checked={inputs.cluster.spareNode} onChange={event => setCluster('spareNode')(event.target.checked)}/> Keep one spare node for failures</label>
+  </details>
+
+  <details className="infra-estimate-inputs">
+   <summary>Oracle prices (USD) and exchange rate</summary>
+   <div className="infra-estimate-fields infra-controls">
+    <Field label="SAR per USD" value={inputs.prices.sarPerUsd} onChange={setPrice('sarPerUsd')}/>
+    <Field label="Compute OCPU per hour" value={inputs.prices.ocpuHour} onChange={setPrice('ocpuHour')}/>
+    <Field label="Memory GB per hour" value={inputs.prices.memoryGbHour} onChange={setPrice('memoryGbHour')}/>
+    <Field label="Block volume GB per month" value={inputs.prices.blockGbMonth} onChange={setPrice('blockGbMonth')}/>
+    <Field label="Block performance per VPU per GB-month" value={inputs.prices.blockVpuGbMonth} onChange={setPrice('blockVpuGbMonth')}/>
+    <Field label="Block VPUs (10 = Balanced)" value={inputs.prices.blockVpus} onChange={setPrice('blockVpus')}/>
+    <Field label="Object storage GB per month" value={inputs.prices.objectGbMonth} onChange={setPrice('objectGbMonth')}/>
+    <Field label="Kubernetes cluster per hour (0 = Basic)" value={inputs.prices.okeClusterHour} onChange={setPrice('okeClusterHour')}/>
+    <Field label="Load balancer per hour" value={inputs.prices.loadBalancerHour} onChange={setPrice('loadBalancerHour')}/>
+    <Field label="Load balancer per Mbps per hour" value={inputs.prices.loadBalancerMbpsHour} onChange={setPrice('loadBalancerMbpsHour')}/>
+    <Field label="Load balancer bandwidth (Mbps)" value={inputs.prices.loadBalancerMbps} onChange={setPrice('loadBalancerMbps')}/>
+   </div>
+   <p className="infra-note">OCI charges the same list price in every commercial region, including Jeddah and Riyadh. The first 10 TB of outbound data each month is free, so it is not counted. Defaults are Oracle's list prices updated 2 November 2026; Oracle prices SAR at 3.7504 per USD. Free tiers (one 10 Mbps load balancer, 200 GB of block storage) are not deducted. Prices exclude VAT, support and any Oracle discounts.</p>
+  </details>
+  <div className="infra-controls"><button type="button" onClick={() => setInputs(mergeInputs(null))}>Reset to defaults</button></div>
+  <p className="infra-price-links">Prices: <a href="https://www.oracle.com/sa/cloud/price-list/">OCI price list</a> · <a href="https://www.oracle.com/sa/cloud/costestimator.html">OCI cost estimator</a></p>
+ </section>;
+}
+
