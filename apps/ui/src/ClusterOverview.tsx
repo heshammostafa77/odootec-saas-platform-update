@@ -20,6 +20,7 @@ export function ClusterOverview({status}:{status:ClusterStatus}) {
  const nightly=backups.jobs[0],lastRun=[...backups.lastRuns].sort((a,b)=>b.end-a.end)[0];
  const syncs=pbs.flatMap(host=>host.jobs.filter(job=>job.kind==='sync').map(job=>({...job,host:host.host})));
  const newest=Math.max(0,...replication.map(job=>job.lastSync ?? 0));
+ const targets=[...new Set(replication.map(job=>job.target).filter(Boolean))];
  const qdevice=cluster?.qdeviceVotes;
  const stale=status.hosts.filter(host=>host.stale||host.failedParts.length);
  if(!status.hosts.length)return <section className="infra-section cluster-overview" aria-labelledby="cluster-heading">
@@ -33,14 +34,14 @@ export function ClusterOverview({status}:{status:ClusterStatus}) {
   <div className="infra-cards cluster-cards">
    <Summary title="Cluster" status={cluster?.status ?? 'unknown'} value={cluster?(cluster.quorate?'Quorate':'No quorum'):'—'}
     detail={cluster?`${cluster.totalVotes ?? '—'} of ${cluster.expectedVotes ?? '—'} votes (needs ${cluster.quorumVotes ?? '—'}) · QDevice ${qdevice===null?'not set up':qdevice?'voting':'not voting'}`:'Not reported'}/>
-   <Summary title="Replication to hmlab3" status={worstOf(replication)} value={replication.length+' VMs'}
-    detail={newest?'Newest copy '+since(newest)+' · every 15 minutes':'No completed sync yet'}/>
+   <Summary title="Replication" status={worstOf(replication)} value={replication.length+(replication.length===1?' VM':' VMs')}
+    detail={(targets.length?'To '+targets.join(', ')+' · ':'')+(newest?'newest copy '+since(newest):'no completed sync yet')}/>
    <Summary title="Nightly backup" status={worstOf([...backups.guests,...backups.lastRuns])} value={lastRun?(lastRun.ok?'OK':'Failed')+' · '+since(lastRun.end):'No run yet'}
     detail={nightly?`${schedule(nightly.schedule)} to ${nightly.storage} · next ${until(nightly.nextRun)}`:'No backup job'}/>
    <Summary title="Second backup copy" status={worstOf(syncs)} value={syncs[0]?.lastEnd?since(syncs[0].lastEnd):'—'}
     detail={syncs.length?syncs.map(job=>`${schedule(job.schedule)} to ${hostLabel(job.host)} from ${job.remote||job.store}`).join(' · '):'No sync job'}/>
    <Summary title="RustFS mirror" status={mirror?.status ?? 'unknown'} value={mirror?.lastSuccess?since(mirror.lastSuccess):'—'}
-    detail={mirror?`${decimalBytes(mirror.used)} on ${mirror.host} · ${mirror.snapshots ?? 0} nightly snapshots kept`:'Not reported'}/>
+    detail={mirror?`${decimalBytes(mirror.used)} on ${mirror.host} · ${mirror.snapshots ?? 0} nightly snapshot${mirror.snapshots===1?'':'s'} kept`:'Not reported'}/>
   </div>
   {cluster&&<Reasons reasons={cluster.reasons}/>}
 
