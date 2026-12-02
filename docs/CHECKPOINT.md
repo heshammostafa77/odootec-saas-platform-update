@@ -3,6 +3,24 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live-tested: Odoo upgrade end to end, odoo18ee-test Production 18.0 → 19.0 (PRs 663-666, 669; 2026-12-01/02, owner approved)
+
+- **Owner decisions:** Odoo's own upgrade service with the platform's contract (Secret `odoo-upgrade-contract`, entered by
+  the owner only); TEST requests on platform test projects (`allowedProjects: [odoo18ee-test]`); production requests built
+  but off (`productionRequests: false`, the contract is shared with the owner's Odoo.sh project).
+- **Test upgrade and rehearsal (2026-12-01):** #663 (no `--ssh-key`), #664 (Odoo's ERROR line with exit 0 reported), #665
+  (Load into rehearsal Staging), #666 (Odoo's `upgraded.zip` has no `manifest.json`). Rehearsal Staging `upgrade-19-0`
+  loaded with the upgraded database and confirmed 19:59 UTC.
+- **Production upgrade (#669, 2026-12-02):** started by the owner in the Upgrade tab 08:00 UTC; final backup
+  `import-odoo18ee-test-mx5u6bg8-14718d-final` (type `upgrade`, 90 days); test request `up-mx5u6ris-7b64faf3` returned in
+  69 s; checked on Odoo 19 with the rehearsal's code, applied, Ready; completed 08:03 UTC. Upgrade commit `851cd29` on PRD;
+  its build deployed without maintenance (no module changes). Owner checked Odoo 19 with data, project page 19.0, commit on
+  GitHub. Production now has crons and mail servers off (test request, neutralized).
+- **Deploys:** `platform-setup` 361 (#663), 363 (#664, #665), 364 (#666), 365 (#668), 366 (#669); `platform-ui-preview`
+  157, 158, 159; `hmlab-terminal-assets` 13, 14, 15. Rollback of #669: ui 158 → platform-setup 365 → assets 14.
+- **Follow-ups:** Rebuild STG-1 of odoo18ee-test for upgraded data; the production-request mode of Odoo's tool with
+  `--dump` is untested; confirm with Odoo whether test requests on the shared contract can affect the Odoo.sh project.
+
 ## Live-tested: Development Branch Settings on Odoo 18, 19 and 20 EE; fixes deployed (PRs 658, 659, 662; 2026-12-01, owner approved)
 
 - **Test:** branch `dev-bs` on odoo20ee-test, odoo19ee-test and odoo18ee-test with two probe modules and tagged tests;
