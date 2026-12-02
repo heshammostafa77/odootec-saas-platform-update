@@ -18,7 +18,7 @@
 import { stageRelease } from './branch-releases.mjs';
 import { upgradeBlocked, upgradeTargets } from './project-upgrade.mjs';
 import { productionChange } from './production-branch.mjs';
-import { contractStatus } from './upgrade-transfer.mjs';
+import { contractStatus, unsupportedMessage } from './upgrade-transfer.mjs';
 
 export const UPGRADE_BACKUP_TYPE = 'upgrade';
 export const UPGRADE_BACKUP_DAYS = 90;
@@ -29,7 +29,7 @@ const SHA = /^[a-f0-9]{40}$/;
 // facts: everything the route read (no I/O here). Returns the preview, or throws with a status and the first reason.
 //   stage: the rehearsal stagingEnvironments entry; rehearsal: {deployment, head}; production: {deployment, head};
 //   load: newest completed load of an upgraded database into the rehearsal ({id, transfer, target, at}) or null;
-//   transfers: {enabled, allowed, productionRequests}; busy: '' or what runs; template: whether the rehearsal's
+//   transfers: {enabled, allowed, productionRequests, unsupported}; busy: '' or what runs; template: whether the rehearsal's
 //   build can be deployed to Production (its sources are kept).
 export function productionUpgradePreview({ provisioning, data, stage, rehearsal, production, load, transfers, busy = '', template = true, buildLock = 'hmlab.io/build-lock' }) {
   const blocked = upgradeBlocked(data);
@@ -42,6 +42,7 @@ export function productionUpgradePreview({ provisioning, data, stage, rehearsal,
   const release = stageRelease(provisioning, data, stage);
   if (!release || !upgradeTargets(provisioning, data).some(item => item.id === release.id))
     fail('The rehearsal Staging does not run a newer Odoo version that this project can move to.');
+  if ((transfers.unsupported || []).includes(release.version)) fail(unsupportedMessage(release.version));
   if (!load || load.target !== release.version)
     fail('Load a database upgraded by Odoo into ' + stage.branch + ' and test it there first (Upgrade tab, Load into rehearsal Staging).');
   const live = rehearsal?.deployment, revision = live?.spec?.template?.metadata?.annotations?.['hmlab.io/git-revision'] || '';

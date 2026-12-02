@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { presignS3 } from '../chart/app/backup-s3.mjs';
-import { contractSecretName, contractStatus, transferJob, transferPrefix, transferSettings, upgradeTransfer } from '../chart/app/upgrade-transfer.mjs';
+import { contractSecretName, contractStatus, friendlyError, transferJob, transferPrefix, transferSettings, upgradeTransfer } from '../chart/app/upgrade-transfer.mjs';
 
 const rel = (version, edition = 'Enterprise') => ({ id: version.slice(0, 2) + '-' + edition.toLowerCase(), version, edition, image: 'registry.example/odoo@sha256:' + version.slice(0, 2).repeat(32) });
 const service = { enabled: true, namespace: 'odoo-upgrade', toolSha256: 'f'.repeat(64), image: 'registry.example/upgrade@sha256:' + 'b'.repeat(64), allowedProjects: ['sample'] };
@@ -199,4 +199,15 @@ test('the portal route takes the code from the body only, audits without it, and
   assert.match(github, /await cleanup\(pilot\);\n.*\n\s+if \(transfers\) await transfers\.removeContract\(pilot\.project, \{ force: true \}\);/);
   const audit = readFileSync(new URL('../chart/app/project-audit.mjs', import.meta.url), 'utf8');
   assert.match(audit, /Set Odoo subscription code/);
+});
+
+test('versions Odoo does not support yet are refused before anything is sent, and Odoo\'s own refusal reads plainly', async () => {
+  assert.deepEqual(transferSettings({ upgradeService: { ...service, unsupportedVersions: ['20.0', 20, 'x', '../1'] } }).unsupportedVersions, ['20.0', '20.0']);
+  const { transfers, calls } = harness({ extra: { unsupportedVersions: ['19.0'] } });
+  await assert.rejects(transfers.start(pilot(), { version: '19.0' }), e => e.status === 409 && /does not support upgrades to Odoo 19\.0 yet/.test(e.message));
+  assert.ok(!calls.some(c => c.method === 'POST'), 'nothing is created or sent');
+  assert.deepEqual((await transfers.list(pilot())).unsupported, ['19.0']);
+  const raw = "Odoo's tool reported: 500 Internal Server Error: Invalid upgrade target version 20.0 for aim 'test' and hosting 'paas'";
+  assert.match(friendlyError(raw), /^Odoo's upgrade service does not support upgrades to Odoo 20\.0 yet\. Try again when Odoo opens it\. \(Odoo: .*hosting 'paas'\)$/);
+  assert.equal(friendlyError('other'), 'other');
 });

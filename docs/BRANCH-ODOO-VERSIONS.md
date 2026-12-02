@@ -104,6 +104,13 @@ Owner approvals 2026-12-01: use Odoo's own service with OdooTec's contract for *
   refused while a transfer of the project runs; deleting the project removes it. Audit: "Set Odoo subscription code" /
   "Remove Odoo subscription code" (the code is never recorded). `allowedProjects: ['*']` opens the feature to every
   project; HMLAB still lists platform test projects only.
+- **Versions Odoo does not support yet** (owner request 2026-12-02, after Odoo answered the first 20.0 test request
+  with "Invalid upgrade target version 20.0 for aim 'test' and hosting 'paas'"): `upgradeService.unsupportedVersions`
+  (for example `["20.0"]`). For those targets the Upgrade tab says "Odoo's upgrade service does not support upgrades to
+  Odoo X yet", hides Send test upgrade and the Production upgrade, and the portal refuses both before anything is sent.
+  The Development branch and rehearsal Staging stay available for preparing code. Remove the entry when Odoo opens the
+  version (`--set-json` on platform-setup). Odoo's own "Invalid upgrade target version" refusal is shown in the same words,
+  with Odoo's line kept after it.
 - `upgrade-transfer.mjs` creates the Job in namespace `odoo-upgrade` (`templates/upgrade-transfer.yaml`: restricted Pod
   Security, default deny, the portal may only create Jobs and ConfigMaps there, and write (never read) projects' codes). The Job has no service account token, no
   retries (`backoffLimit: 0`, so nothing is re-sent on its own), a read-only root and gets one-object signed URLs (SigV4
