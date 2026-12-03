@@ -84,3 +84,55 @@ export function growthRoom(pv, capacities) {
     c.nodeTopology?.matchLabels?.['kubernetes.io/hostname'] === node && c.capacity).map(c => quantity(c.capacity));
   return free.length ? Math.max(...free) : null;
 }
+
+// A database import grows the environment's disks to fit the checked database (its real size in PostgreSQL,
+// attachments included). Database disk: twice the database plus 2 GiB for PostgreSQL's log and growth. Rollback disk:
+// 3.5 times the database, because a build needs room for twice the database next to the snapshot it keeps.
+export const importDiskGiB = bytes => ({ database: Math.min(maxDiskGiB, Math.ceil(2 * bytes / GiB + 2)),
+  rollback: Math.min(maxDiskGiB, Math.ceil(3.5 * bytes / GiB)) });
+
+// Returns { problem } when the database cannot fit, { waiting } while the database disk grows, or {} when ready.
+// grow: false only looks. A disk that cannot grow is fine as long as the database fits it (headroom is best effort).
+// Trials and SaaS subscriptions keep the disks of their plan.
+export async function importDisks({ k, ns, environment, data, bytes, grow }) {
+  if (!bytes) return {};
+  const list = async path => { const r = await k(path); return r.status === 200 ? r.data.items : []; };
+  const claims = '/api/v1/namespaces/' + ns + '/persistentvolumeclaims', cluster = '/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + environment + '-db';
+  const [database, databaseClaims, rollback, classes, capacities] = await Promise.all([k(cluster),
+    list(claims + '?' + new URLSearchParams({ labelSelector: 'cnpg.io/cluster=' + environment + '-db' })), k(claims + '/' + environment + '-build-backups'),
+    list('/apis/storage.k8s.io/v1/storageclasses'), list('/apis/storage.k8s.io/v1/csistoragecapacities')]);
+  const bound = databaseClaims.filter(c => c.status?.phase === 'Bound' && c.metadata?.labels?.['cnpg.io/pvcRole'] !== 'PG_WAL');
+  if (database.status !== 200 || !bound.length) return { problem: 'Could not read the database disk. Try again shortly.' };
+  const target = importDiskGiB(bytes), planned = data?.trial === 'true' || data?.saasOrderId || data?.saasWorkspaceOrderId;
+  const capacity = claim => quantity(claim.status?.capacity?.storage || claim.spec.resources.requests.storage);
+  const problemFor = async (claim, currentBytes, targetGiB, label) => {
+    if (planned) return 'The ' + label + ' belongs to the plan of this environment.';
+    const pv = claim.spec.volumeName && (await k('/api/v1/persistentvolumes/' + claim.spec.volumeName)).data;
+    return diskProblem({ growable: expandableVolume(pv, classes), currentBytes, targetGiB, freeBytes: pv ? growthRoom(pv, capacities) : null, label });
+  };
+  const patch = async (path, body) => (await k(path, body, 'PATCH')).status === 200;
+
+  const current = Math.min(...bound.map(capacity)), fits = bytes + 512 * MiB <= current;
+  const requested = quantity(database.data.spec?.storage?.size || '0');
+  let waiting = false;
+  if (current < target.database * GiB) {
+    let problem = null;
+    if (requested >= target.database * GiB) waiting = true; // Already asked to grow.
+    else {
+      for (const claim of bound) problem ||= await problemFor(claim, capacity(claim), target.database, 'database disk');
+      if (!problem && grow) {
+        if (await patch(cluster, { metadata: { resourceVersion: database.data.metadata?.resourceVersion }, spec: { storage: { size: target.database + 'Gi' } } })) waiting = true;
+        else problem = 'Kubernetes refused to grow the database disk (the storage quota may be full).';
+      }
+    }
+    if (problem && !fits) return { problem: 'The imported database needs ' + gib(bytes) + ' GiB, but the database disk has ' + gib(current) + ' GiB. ' + problem };
+  }
+  // The rollback disk only matters to later builds; its file system grows when a build next mounts it.
+  if (grow && rollback.status === 200) {
+    const size = quantity(rollback.data.spec.resources.requests.storage);
+    if (size < target.rollback * GiB && !await problemFor(rollback.data, size, target.rollback, 'rollback disk') &&
+        !await patch(claims + '/' + environment + '-build-backups', { spec: { resources: { requests: { storage: target.rollback + 'Gi' } } } }))
+      console.error('Import disks: could not grow the rollback disk of', environment);
+  }
+  return waiting ? { waiting: 'Growing the database disk to ' + target.database + ' GiB for the imported database', fits } : {};
+}

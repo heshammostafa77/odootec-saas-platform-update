@@ -247,8 +247,9 @@ def finalize():
             cursor.execute("SELECT name,latest_version FROM ir_module_module WHERE state='installed'");modules=dict(cursor.fetchall())
             cursor.execute('SELECT count(*),coalesce(sum(octet_length(db_datas)),0) FROM ir_attachment WHERE db_datas IS NOT NULL');count,size=cursor.fetchone()
             cursor.execute('SELECT count(*) FROM res_partner');partners=cursor.fetchone()[0]
+            cursor.execute('SELECT pg_database_size(current_database())');database_bytes=cursor.fetchone()[0]
             cursor.execute("SELECT md5(string_agg(id::text || '|' || coalesce(checksum,'') || '|' || md5(db_datas::text), ',' ORDER BY id)) FROM ir_attachment WHERE db_datas IS NOT NULL");attachment_hash=cursor.fetchone()[0]
-    report={'id':os.environ['IMPORT_ID'],'version':os.environ['ODOO_VERSION'],'attachmentCount':count,'attachmentBytes':size,'partnerCount':partners,'attachmentDigest':attachment_hash,'moduleCount':len(modules),'revision':os.environ['IMPORT_REVISION'],'mailServersDisabled':os.environ.get('IMPORT_RESTORE_BACKUP')!='true'}
+    report={'id':os.environ['IMPORT_ID'],'version':os.environ['ODOO_VERSION'],'attachmentCount':count,'attachmentBytes':size,'databaseBytes':database_bytes,'partnerCount':partners,'attachmentDigest':attachment_hash,'moduleCount':len(modules),'revision':os.environ['IMPORT_REVISION'],'mailServersDisabled':os.environ.get('IMPORT_RESTORE_BACKUP')!='true'}
     shutil.rmtree(ROOT/'data/filestore',ignore_errors=True)  # Now in the database.
     with zipfile.ZipFile(ROOT/'validated.zip','w',compression=zipfile.ZIP_DEFLATED,allowZip64=True) as archive:
         dump=subprocess.Popen(['pg_dump','--no-owner','--no-acl'],stdout=subprocess.PIPE)

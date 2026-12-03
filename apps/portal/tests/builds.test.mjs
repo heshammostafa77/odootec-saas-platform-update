@@ -143,6 +143,26 @@ test('first Production build creates an isolated check with no platform volume m
   assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'checking');
 });
 
+test('disks that grew raise the snapshot budget and the check database room of a build', async t => {
+  t.mock.method(globalThis,'fetch',async()=>new Response(new Uint8Array([1,2,3])));
+  for (const [disk,budget,room] of [['8Gi','8Gi','7Gi'],['1Gi',undefined,'4Gi']]) {
+    const f=fixture('queued');
+    const k=async(path,body)=>{
+      if(body){f.writes.push({path,body});return {status:path.endsWith(f.state.id)?200:201,data:body};}
+      if(path.includes('/deployments/')) return {status:200,data:{metadata:{},spec:previous}};
+      if(path.includes('/clusters/')) return {status:200,data:{spec:{imageName:'postgres',storage:{size:disk==='8Gi'?'7Gi':'2Gi'}}}};
+      if(path.endsWith('-build-backups')) return {status:200,data:{spec:{resources:{requests:{storage:disk}}}}};
+      throw Error('Unexpected '+path);
+    };
+    const pipeline=buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test',buildBackupSize:'2Gi'}},
+      resolveEnvironment:async()=>({record:{data:{}}}),installationToken:async()=>'synthetic',apiRequest:async()=>({commit:{sha}})});
+    await pipeline.step(f.record);
+    const volumes=f.writes.find(write=>write.path.endsWith('/jobs')).body.spec.template.spec.volumes;
+    assert.equal(volumes.find(v=>v.name==='checkdb').emptyDir.sizeLimit,room);
+    assert.equal(JSON.parse(f.writes.at(-1).body.data.state).backupVolumeSize,budget);
+  }
+});
+
 test('Production checks test the modules whose files changed since the deployed revision', async t => {
   t.mock.method(globalThis,'fetch',async()=>new Response(new Uint8Array([1,2,3])));
   const deployed='c'.repeat(40);
