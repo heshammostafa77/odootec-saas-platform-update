@@ -3,6 +3,13 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: Odoo.sh comparison in the OCI cost estimate, `platform-ui-preview` 169 (PR 692; 2026-12-03, owner approved)
+
+- **Deploy:** main `0987d34` (archive `~/deploy-692-0987d34` on `k8s-cp01`, 238 UI tests passed, 330,917 bytes). The render
+  against live 168 differed only in the main JS bundle and `index.html`. Same `helm upgrade` flags as 168, guarded on
+  168 → **169** (09:49:05–09:49:14 UTC). Values unchanged. The signed-in Oracle OCI Cost tab was not opened.
+- **Rollback:** `helm rollback platform-ui-preview 168 -n hmlab-platform`.
+
 ## Live: OCI cost estimate savings as defaults, `platform-ui-preview` 168 (PR 691; 2026-12-03, owner approved)
 
 - **Deploy:** main `51aeb58` (archive `~/deploy-691-51aeb58` on `k8s-cp01`, `VITE_UI_DESIGN=sh npm run package`, 329,775
