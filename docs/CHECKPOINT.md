@@ -20,13 +20,15 @@ note and that action preserve deployment and verification history.
   changes. Trials and subscriptions keep the disks of their plan. Import scratch space also grows with the upload.
 - **Builds:** the snapshot budget was always `buildBackupSize` (2 GiB), even when the disk had grown, so the next Alfares PRD
   build would have been refused. It now follows the disk, and the check database's room follows the database disk.
-- **Not deployed:** a new Staging environment copies a Production database that is too large for the configured disks onto
+- **Live (PR 702, main `26dfc9c`, `platform-setup` 381; rollback 380):** a new Staging environment copies a Production database that is too large for the configured disks onto
   larger ones (`stagingDisks`: 2.5 times the database plus 2 GiB, rollback 3.5 times), within the worker's free space. It was
   refused before. Trials and subscriptions are still refused. The first build waits up to 45 minutes for that copy, and
   build Jobs get two more minutes per GiB of a database disk above the default.
-- **Not deployed (`vector` in Staging):** CloudNativePG 1.30.1 makes `odoo` a superuser during the copy, so `vector` is created, owned by
+- **Live (`vector` in Staging, PR 702):** CloudNativePG 1.30.1 makes `odoo` a superuser during the copy, so `vector` is created, owned by
   `odoo`. `clearSchema` would then drop it and could not create it again; it now keeps every extension only a superuser can
   create. Tested in a throwaway PGlite database.
+- **First large copy (2026-12-03):** Staging branch `STG-1` of the Alfares PRD, with 8 GiB database and rollback disks. The
+  database copy took 5 min and the first build succeeded 19 min 20 s after the branch was created.
 - **Open:** an existing Staging environment does not grow when Production grows, so a later fresh copy may not fit.
 - **Found:** `hmlab3`'s network port runs at 100 Mb/s instead of 1000 (checked 2026-12-03). The Alfares restore from `k8s-w02`
   (hmlab3) to its database on `k8s-w01` (hmlab2) ran at about 6 MB/s and took 15 min 20 s. Check the cable or switch port. A build that has to
@@ -59,8 +61,7 @@ note and that action preserve deployment and verification history.
   database. Upload 2 min 45 s, check 9 min 21 s, replacement 16 min 6 s (15 min 20 s of it the restore; the same restore took
   under 2 min in a throwaway database on local disk; the difference is the 100 Mb/s port on `hmlab3`). Odoo is Ready; no mail server
   or payment provider is active. The database uses 2.9 GB of its disk.
-- **Open, not tested:** creating a Staging branch from a Production that uses `vector` (see the section above), and
-  restoring SaaS seeds that contain it. New projects do not get `vector` automatically for that reason.
+- **Open, not tested:** restoring SaaS seeds that contain `vector`. New projects do not get `vector` automatically for that reason.
 - **Disks:** the PRD database disk was grown from 2 to 5 and then 10 GiB, the rollback disk from 2 to 5 GiB (owner approved).
 
 ## Live: Development database volumes are deleted, not left Released, `platform-setup` 373 (PR 687; 2026-12-02, owner approved)
