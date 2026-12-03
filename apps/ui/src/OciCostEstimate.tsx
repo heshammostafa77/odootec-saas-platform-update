@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import {Figure} from './DigitalOceanEstimate';
-import {estimate,kindLabels,kinds,mergeInputs,odooSize,usersFor,validInputs,type Cluster,type Inputs,type Kind,type Prices,type Sizing,type Unit} from './oci-cost';
+import {estimate,kindLabels,kinds,mergeInputs,odooShCost,odooSize,usersFor,validInputs,type Cluster,type Inputs,type Kind,type OdooSh,type Prices,type Sizing,type Unit} from './oci-cost';
 
 const storageKey = 'oci-cost-estimate-v2';
 const readSaved = ():Inputs => { try { const raw = localStorage.getItem(storageKey); return mergeInputs(raw ? JSON.parse(raw) : null); } catch { return mergeInputs(null); } };
@@ -22,6 +22,7 @@ export function OciCostEstimate(){
  const money = (usd:number) => <span style={{overflowWrap:'normal',whiteSpace:'nowrap'}}>{sarFormat.format(usd * rate)}<small className="infra-resource-detail">{usdFormat.format(usd)}</small></span>;
  const both = (usd:number) => sarFormat.format(usd * rate) + ' · ' + usdFormat.format(usd);
  const setPrice = (key:keyof Prices) => (value:number) => setInputs(i => ({...i, prices:{...i.prices, [key]:value}}));
+ const setOdooSh = <K extends keyof OdooSh>(key:K) => (value:OdooSh[K]) => setInputs(i => ({...i, odoosh:{...i.odoosh, [key]:value}}));
  const setSizing = (key:keyof Sizing) => (value:number) => setInputs(i => ({...i, sizing:{...i.sizing, [key]:value}}));
  const setCluster = <K extends keyof Cluster>(key:K) => (value:Cluster[K]) => setInputs(i => ({...i, cluster:{...i.cluster, [key]:value}}));
  const setUnit = <K extends keyof Unit>(kind:Kind, key:K) => (value:Unit[K]) => setInputs(i => ({...i, units:{...i.units, [kind]:{...i.units[kind], [key]:value}}}));
@@ -31,6 +32,10 @@ export function OciCostEstimate(){
  const named = (kind:Kind) => 'up to ' + userCount(kind).named;
  const totalConcurrent = (() => { const t = kinds.reduce((s, k) => { const u = userCount(k), n = inputs.units[k].count; return [s[0] + u.concurrentLow * n, s[1] + u.concurrentHigh * n]; }, [0, 0]); return t[0] === t[1] ? String(t[0]) : t[0] + '–' + t[1]; })();
  const totalNamed = 'up to ' + kinds.reduce((s, k) => s + userCount(k).named * inputs.units[k].count, 0);
+ const sh = (kind:Kind) => odooShCost(inputs, kind);
+ const shTotal = valid ? kinds.reduce((t, k) => t + sh(k) * inputs.units[k].count, 0) : 0;
+ const saving = result ? shTotal - result.total : 0;
+ const pct = (value:number, of:number) => of > 0 ? Math.round(value / of * 100) + '%' : '—';
  const one = (kind:Kind) => kind === 'projects' ? 'One project' : kind === 'saas' ? 'One SaaS client' : 'One demo client';
  return <section className="infra-section infra-estimate" aria-labelledby="oci-estimate-title">
   <h2 id="oci-estimate-title">Oracle OCI cost estimate (Saudi Arabia)</h2>
@@ -38,6 +43,7 @@ export function OciCostEstimate(){
   <div className="infra-figure-grid">
    <Figure label="Total per month" value={result ? sarFormat.format(result.total * rate) : '—'} detail={result ? usdFormat.format(result.total) + ' · ' + result.nodes + ' worker node' + (result.nodes === 1 ? '' : 's') : 'Check the inputs'} tone="blue"/>
    <Figure label="Fixed platform cost" value={result ? sarFormat.format(result.fixedTotal * rate) : '—'} detail={result ? usdFormat.format(result.fixedTotal) + ' · paid whatever the number of clients, shared by them' : '—'} tone="blue"/>
+   <Figure label="Same clients on Odoo.sh" value={result ? sarFormat.format(shTotal * rate) : '—'} detail={result ? usdFormat.format(shTotal) + ' · OCI ' + (saving >= 0 ? 'saves ' : 'costs more by ') + both(Math.abs(saving)) : '—'} tone="blue"/>
    {kinds.map(kind => { const u = row(kind); const none = u?.count === 0; return <Figure key={kind} label={none ? one(kind) + ': adding one' : one(kind)}
     value={u ? sarFormat.format((none ? u.direct : u.perUnit) * rate) : '—'}
     detail={u ? usdFormat.format(none ? u.direct : u.perUnit) + (none ? ' · its own compute and storage, none in this mix yet' : ' · all ' + u.count + ': ' + both(u.total)) : '—'}
@@ -56,6 +62,19 @@ export function OciCostEstimate(){
   </tr>; })}</tbody>{result && <tfoot><tr><th scope="row" colSpan={3}>Total</th><td>{totalConcurrent}</td><td>{totalNamed}</td><td colSpan={2}></td><td>{money(result.computeTotal)}</td><td>{money(result.storageTotal)}</td>
    <td>{money(result.platformFixed + result.bootVolumes + result.platformCompute)}</td><td></td><td><strong>{money(result.total)}</strong></td></tr></tfoot>}</table></div>
   {result && <p className="infra-note">Worker nodes: {result.nodes} × {result.nodeOcpus} OCPU ({result.nodeOcpus * 2} vCPU) and {result.nodeMemoryGb} GB{inputs.cluster.autoNodeSize ? ', the cheapest size for this mix' : ''}{inputs.cluster.spareNode ? ', including one spare node so a node can fail' : ''}. Reserved {fixed(result.reservedCpu, 1)} of {fixed(result.capacityCpu, 1)} usable vCPU and {fixed(result.reservedMemoryGb, 1)} of {fixed(result.capacityMemoryGb, 1)} usable GB. Platform share is the Kubernetes cluster, load balancer, node boot volumes and OdooTec's own services (portal, Store, billing, Demos engine, monitoring), split by each client's direct cost.</p>}
+
+  {result && <>
+   <h3>Compared with Odoo.sh</h3>
+   <div className="infra-table-wrap"><table style={{minWidth:760}}><thead><tr>
+    <th scope="col" style={{overflowWrap:'normal'}}>Client type</th><th scope="col" style={{overflowWrap:'normal'}}>Count</th><th scope="col" style={{overflowWrap:'normal'}}>OCI per client</th><th scope="col" style={{overflowWrap:'normal'}}>Odoo.sh per client</th><th scope="col" style={{overflowWrap:'normal'}}>Saving per client</th><th scope="col" style={{overflowWrap:'normal'}}>OCI total</th><th scope="col" style={{overflowWrap:'normal'}}>Odoo.sh total</th><th scope="col" style={{overflowWrap:'normal'}}>Saving</th>
+   </tr></thead><tbody>{kinds.map(kind => { const u = row(kind); const other = sh(kind); return <tr key={kind}>
+    <th scope="row">{kindLabels[kind]}</th><td>{inputs.units[kind].count}</td><td>{u ? money(u.perUnit) : '—'}</td><td>{money(other)}</td>
+    <td>{u ? money(other - u.perUnit) : '—'}<small className="infra-resource-detail">{u ? pct(other - u.perUnit, other) : ''}</small></td>
+    <td><strong>{u ? money(u.total) : '—'}</strong></td><td><strong>{money(other * inputs.units[kind].count)}</strong></td>
+    <td>{u ? money(other * u.count - u.total) : '—'}</td>
+   </tr>; })}</tbody><tfoot><tr><th scope="row" colSpan={5}>Total</th><td><strong>{money(result.total)}</strong></td><td><strong>{money(shTotal)}</strong></td><td><strong>{money(saving)}</strong><small className="infra-resource-detail">{pct(saving, shTotal)}</small></td></tr></tfoot></table></div>
+   <p className="infra-note">Odoo.sh price for the same client: its workers, its disk size as Odoo.sh storage, and its staging environments, at the {inputs.odoosh.billing} billing prices below. A positive saving means OCI is cheaper. A negative one means Odoo.sh is cheaper, which happens with few clients because the OCI platform cost is paid whatever the number of clients. Odoo.sh includes backups in three locations, monitoring, CI, shell and the online editor in its price. Our OCI cost leaves out our own support and operations time, VAT and profit, and the Odoo Enterprise licence is extra on both sides. Odoo.sh worker sizes are not published, so the comparison assumes one worker covers about the same load as ours.</p>
+  </>}
 
   <details className="infra-estimate-inputs" open>
    <summary>Client types</summary>
@@ -117,6 +136,23 @@ export function OciCostEstimate(){
    <label className="infra-estimate-check"><input type="checkbox" checked={inputs.cluster.autoNodeSize} onChange={event => setCluster('autoNodeSize')(event.target.checked)}/> Choose the cheapest node size automatically</label>
    <label className="infra-estimate-check"><input type="checkbox" checked={inputs.cluster.wholeNodes} onChange={event => setCluster('wholeNodes')(event.target.checked)}/> Pay for whole worker nodes</label>
    <label className="infra-estimate-check"><input type="checkbox" checked={inputs.cluster.spareNode} onChange={event => setCluster('spareNode')(event.target.checked)}/> Keep one spare node for failures</label>
+  </details>
+
+  <details className="infra-estimate-inputs">
+   <summary>Odoo.sh prices (USD)</summary>
+   <div className="infra-estimate-fields infra-controls">
+    <label>Billing<select value={inputs.odoosh.billing} onChange={event => setOdooSh('billing')(event.target.value as OdooSh['billing'])}>
+     <option value="annual">Annual</option><option value="monthly">Monthly</option></select></label>
+    <Field label="Worker per month (annual billing)" value={inputs.odoosh.workerAnnual} onChange={setOdooSh('workerAnnual')}/>
+    <Field label="Storage GB per month (annual)" value={inputs.odoosh.gbAnnual} onChange={setOdooSh('gbAnnual')}/>
+    <Field label="Staging environment per month (annual)" value={inputs.odoosh.stagingAnnual} onChange={setOdooSh('stagingAnnual')}/>
+    <Field label="Dedicated per month (annual)" value={inputs.odoosh.dedicatedAnnual} onChange={setOdooSh('dedicatedAnnual')}/>
+    <Field label="Worker per month (monthly billing)" value={inputs.odoosh.workerMonthly} onChange={setOdooSh('workerMonthly')}/>
+    <Field label="Storage GB per month (monthly)" value={inputs.odoosh.gbMonthly} onChange={setOdooSh('gbMonthly')}/>
+    <Field label="Staging environment per month (monthly)" value={inputs.odoosh.stagingMonthly} onChange={setOdooSh('stagingMonthly')}/>
+    <Field label="Dedicated per month (monthly)" value={inputs.odoosh.dedicatedMonthly} onChange={setOdooSh('dedicatedMonthly')}/>
+   </div>
+   <p className="infra-note">Shared hosting list prices from odoo.sh/pricing on 3 December 2026. Dedicated clients add the flat Dedicated price on top of their workers, storage and staging (Odoo.sh does not say how the two combine). Shared allows up to 16 workers and 512 GB. The Odoo Enterprise licence is not included.</p>
   </details>
 
   <details className="infra-estimate-inputs">

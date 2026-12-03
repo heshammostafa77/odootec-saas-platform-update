@@ -19,7 +19,13 @@ export type Unit = {
  postgresCpu:number; postgresMemoryGb:number; extraEnvironments:number; extraCpu:number; extraMemoryGb:number;
  blockGb:number; volumes:number; objectGb:number;
 };
-export type Inputs = {prices:Prices; sizing:Sizing; cluster:Cluster; units:Record<Kind,Unit>};
+// Odoo.sh shared-hosting list prices in USD (odoo.sh/pricing, read 2026-12-03). Everything is editable.
+export type OdooSh = {
+ billing:'annual'|'monthly';
+ workerAnnual:number; gbAnnual:number; stagingAnnual:number; dedicatedAnnual:number;
+ workerMonthly:number; gbMonthly:number; stagingMonthly:number; dedicatedMonthly:number;
+};
+export type Inputs = {prices:Prices; sizing:Sizing; cluster:Cluster; units:Record<Kind,Unit>; odoosh:OdooSh};
 
 export const HOURS_PER_MONTH = 730;
 export const kinds:Kind[] = ['projects','saas','demos'];
@@ -36,8 +42,15 @@ export const defaultPrices:Prices = {
  sarPerUsd:3.7504
 };
 
+export const defaultOdooSh:OdooSh = {
+ billing:'annual',
+ workerAnnual:57.6, gbAnnual:0.2, stagingAnnual:14.4, dedicatedAnnual:480,
+ workerMonthly:72, gbMonthly:0.25, stagingMonthly:18, dedicatedMonthly:600
+};
+
 export const defaultInputs:Inputs = {
  prices:defaultPrices,
+ odoosh:defaultOdooSh,
  // Odoo limits per HTTP worker plus a base for the main, live-chat and cron processes (sizing proposal 2026-12-02).
  // Users per worker from the same tests: 6 to 8 heavy users active at once; Odoo's own rule of 25 named users.
  sizing:{workerCpu:0.5, workerMemoryMiB:384, baseCpu:0.5, baseMemoryMiB:512, concurrentLowPerWorker:6, concurrentHighPerWorker:8, namedPerWorker:25},
@@ -87,7 +100,7 @@ export const nodeShapes = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32].flatMap(ocpus => [8
 const finite = (value:number) => Number.isFinite(value) && value >= 0;
 
 export function validInputs(i:Inputs){
- const numbers = [...Object.values(i.prices), ...Object.values(i.sizing),
+ const numbers = [...Object.values(i.prices), ...Object.values(i.sizing), ...Object.values(i.odoosh).filter(v => typeof v === 'number'),
   i.cluster.nodeOcpus, i.cluster.nodeMemoryGb, i.cluster.bootVolumeGb, i.cluster.minVolumeGb, i.cluster.platformCpu, i.cluster.platformMemoryGb, i.cluster.platformBlockGb, i.cluster.platformObjectGb,
   ...kinds.flatMap(k => {const u = i.units[k]; return [u.count, u.workers, u.hours, u.postgresCpu, u.postgresMemoryGb, u.extraEnvironments,
    u.extraCpu, u.extraMemoryGb, u.blockGb, u.volumes, u.objectGb, u.sharedReservePercent];})];
@@ -172,5 +185,17 @@ export function mergeInputs(saved:unknown):Inputs{
  const units = {} as Record<Kind,Unit>;
  for (const k of kinds) units[k] = pick(defaultInputs.units[k], (s.units as Record<string,unknown>|undefined)?.[k]);
  for (const k of kinds) if (!['shared','dedicated'].includes(units[k].hosting)) units[k].hosting = 'shared';
- return {prices:pick(defaultInputs.prices, s.prices), sizing:pick(defaultInputs.sizing, s.sizing), cluster:pick(defaultInputs.cluster, s.cluster), units};
+ const odoosh = pick(defaultInputs.odoosh, s.odoosh);
+ if (!['annual','monthly'].includes(odoosh.billing)) odoosh.billing = 'annual';
+ return {odoosh, prices:pick(defaultInputs.prices, s.prices), sizing:pick(defaultInputs.sizing, s.sizing), cluster:pick(defaultInputs.cluster, s.cluster), units};
+}
+
+// What the same client would cost on Odoo.sh (USD per month): workers, storage (the client's disk size) and staging
+// environments at the chosen billing period, plus the flat Dedicated price when the client is Dedicated. Odoo.sh
+// includes backups, monitoring and CI in these prices; the Enterprise licence is extra on both sides.
+export function odooShCost(i:Inputs, kind:Kind){
+ const u = i.units[kind], o = i.odoosh, monthly = o.billing === 'monthly';
+ const worker = monthly ? o.workerMonthly : o.workerAnnual, gb = monthly ? o.gbMonthly : o.gbAnnual;
+ const staging = monthly ? o.stagingMonthly : o.stagingAnnual, dedicated = monthly ? o.dedicatedMonthly : o.dedicatedAnnual;
+ return u.workers * worker + u.blockGb * gb + u.extraEnvironments * staging + (u.hosting === 'dedicated' ? dedicated : 0);
 }
