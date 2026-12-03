@@ -3,6 +3,15 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: OCI cost estimate savings as defaults, `platform-ui-preview` 168 (PR 691; 2026-12-03, owner approved)
+
+- **Deploy:** main `51aeb58` (archive `~/deploy-691-51aeb58` on `k8s-cp01`, `VITE_UI_DESIGN=sh npm run package`, 329,775
+  bytes). The render against live 167 differed only in the main JS bundle and `index.html`. `helm upgrade --reuse-values
+  --wait --timeout 3m --rollback-on-failure`, guarded on 167 → **168** (09:40:22–09:40:31 UTC). Values unchanged.
+- **Checked:** pod ready with 0 restarts; `/projects`, `/infrastructure` and `/ui-preview/` 200. The served bundle has the
+  new defaults, which the merged code totals at SAR 2,497 a month. The signed-in Oracle OCI Cost tab was not opened.
+- **Rollback:** `helm rollback platform-ui-preview 167 -n hmlab-platform`.
+
 ## Live: Development database volumes are deleted, not left Released, `platform-setup` 373 (PR 687; 2026-12-02, owner approved)
 
 - **Found:** the Storage page warned "2 logical volume(s) are not Ready, not Bound". Both were Released `hmlab-lvm` PVs on
