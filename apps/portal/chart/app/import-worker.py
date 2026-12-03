@@ -178,7 +178,9 @@ p=env['ir.config_parameter'].sudo()
 get=getattr(p,'get_str',None) or p.get_param
 set_parameter=getattr(p,'set_str',None) or p.set_param
 installed=env['ir.module.module'].sudo().search([('state','=','installed')])
-missing=sorted(set(installed.mapped('name'))-set(get_modules()))
+# Imported modules (Odoo Studio's studio_customization) live in the database and have no code on disk.
+in_database=installed.filtered('imported') if 'imported' in installed._fields else installed.browse()
+missing=sorted(set((installed-in_database).mapped('name'))-set(get_modules()))
 if missing:raise ValueError('Installed addon code is missing: '+', '.join(missing[:50]))
 base=installed.filtered(lambda m:m.name=='base').latest_version
 if not base.startswith(os.environ['ODOO_VERSION']+'.'):raise ValueError('Restored database version does not match the project')
