@@ -23,12 +23,16 @@ note and that action preserve deployment and verification history.
 - **Live (PR 698, main `d7f94e1`, `platform-setup` 378; rollback 377):** the second upload's check failed with "Installed addon code is missing: studio_customization". Odoo
   Studio keeps that module in the database only (`imported` is set on `ir.module.module`). The import check now skips
   imported modules, in both import workers.
-- **Not deployed:** the third upload's check ran out of memory (1 GiB limit): the filestore holds 2 GB of attachments and
+- **Live (PR 699, main `bcd7921`, `platform-setup` 379; rollback 378):** the third upload's check ran out of memory (1 GiB limit): the filestore holds 2 GB of attachments and
   the check wrote them through the ORM, which kept them all in memory and indexed the PDFs again. It now copies one row at
   a time in SQL. The import also keeps fewer copies of the dump, so it fits the pod's 10 GiB scratch space.
+- **Imported (2026-12-03):** the customer's neutralised dump (8,619 attachments, 2 GB; 295 modules) replaced the PRD
+  database. Upload 2 min 45 s, check 9 min 21 s, replacement 16 min 6 s (15 min 20 s of it the restore; the same restore took
+  under 2 min in a throwaway database on local disk, cause of the difference not investigated). Odoo is Ready; no mail server
+  or payment provider is active. The database uses 2.9 GB of its disk.
 - **Open, not tested:** creating a Staging branch from a Production that uses `vector` (the CloudNativePG import), and
   restoring SaaS seeds that contain it. New projects do not get `vector` automatically for that reason.
-- **Disks:** the PRD database and rollback disks were each grown from 2 to 5 GiB (owner approved).
+- **Disks:** the PRD database disk was grown from 2 to 5 and then 10 GiB, the rollback disk from 2 to 5 GiB (owner approved).
 
 ## Live: Development database volumes are deleted, not left Released, `platform-setup` 373 (PR 687; 2026-12-02, owner approved)
 
