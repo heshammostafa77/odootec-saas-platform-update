@@ -61,3 +61,14 @@ test('users per client follow the worker count', async () => {
   assert.deepEqual(usersFor(defaultInputs.sizing, 0), usersFor(defaultInputs.sizing, 1));
   assert.equal(usersFor(defaultInputs.sizing, 16).named, 400);
 });
+
+test('cost-saving defaults: OKE Basic, Network LB, one volume per client, archived backups', () => {
+  const p = defaultInputs.prices;
+  assert.equal(p.okeClusterHour, 0);
+  assert.equal(p.loadBalancerHour + p.loadBalancerMbpsHour, 0);
+  assert.ok(['projects', 'saas', 'demos'].every(k => defaultInputs.units[k].volumes === 1));
+  const standard = clone(defaultInputs); standard.prices.archivedPercent = 0;
+  assert.ok(estimate(defaultInputs).storageTotal < estimate(standard).storageTotal);
+  const bad = clone(defaultInputs); bad.prices.archivedPercent = 101;
+  assert.equal(validInputs(bad), false);
+});
