@@ -249,6 +249,15 @@ test('listing tells the Production rollback what served before a build and wheth
  assert.ok(!('previous' in byId['build-1'])&&!('modulePlan' in byId['build-1']),'the pod template and plan stay private');
 });
 
+test('store files left out of a build are listed as a note, not a warning, also on older builds',async()=>{
+ const record={id:'build-1',project:'sample',branch:'PRD',environment:'sample',createdAt:'2026-11-01T10:00:00Z',phase:'succeeded',trimmed:{files:171,bytes:255*1024**2},
+  warnings:['The repository is over the build size limit, so 171 large files in static/description (255 MiB of store images and videos) were left out of the build.','Cannot install extra: KeyError']};
+ const pipeline=buildPipeline({kubernetes:async()=>({status:200,data:{items:[{data:{state:JSON.stringify(record)}}]}}),config:{provisioning:{namespace:'test'}},resolveEnvironment:async()=>null});
+ const [build]=await pipeline.list('sample');
+ assert.deepEqual(build.warnings,['Cannot install extra: KeyError']);
+ assert.equal(build.notes.length,1);assert.match(build.notes[0],/^171 large store images and videos \(255 MiB/);
+});
+
 test('project-wide listing includes production, staging and development records together',async()=>{
  const records=[['PRD','sample',false],['STG','sample-stg-abc',false],['main','sample',true]].map(([branch,environment,development],n)=>({data:{state:JSON.stringify({id:'build-'+n,project:'sample',branch,environment,development,createdAt:'2026-11-07T10:00:00Z',phase:'succeeded'})}}));
  const k=async()=>({status:200,data:{items:records}});

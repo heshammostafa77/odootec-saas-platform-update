@@ -44,6 +44,12 @@ test('a passed build with install warnings is shown yellow with its warning line
   assert.equal(buildStatus(build).tone,'warning');
   assert.equal(buildStatus({...build,warnings:[]}).tone,'passed');
 });
+test('a build note is read and does not turn a passed build yellow', async()=>{
+  const {parseBuilds,buildStatus}=await import('../src/branch-history.ts');
+  const [build]=parseBuilds({builds:[{id:'build-'+'a'.repeat(32),sha:'a'.repeat(40),branch:'PRD',phase:'succeeded',createdAt:'2026-11-17T10:00:00Z',warnings:[],notes:['171 files were left out',7]}]});
+  assert.deepEqual(build.notes,['171 files were left out']);
+  assert.equal(buildStatus(build).tone,'passed');
+});
 import {freshDataWarning} from '../src/project-builds.ts';import {readFileSync} from 'node:fs';
 test('Rebuild with fresh data asks first and says what is replaced and what is kept',()=>{
  const w=freshDataWarning('STG-1','PRD');
