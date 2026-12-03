@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import {Figure} from './DigitalOceanEstimate';
 import {estimate,kindLabels,kinds,mergeInputs,odooSize,usersFor,validInputs,type Cluster,type Inputs,type Kind,type Prices,type Sizing,type Unit} from './oci-cost';
 
-const storageKey = 'oci-cost-estimate-v1';
+const storageKey = 'oci-cost-estimate-v2';
 const readSaved = ():Inputs => { try { const raw = localStorage.getItem(storageKey); return mergeInputs(raw ? JSON.parse(raw) : null); } catch { return mergeInputs(null); } };
 const usdFormat = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2});
 const sarFormat = new Intl.NumberFormat('en-US',{style:'currency',currency:'SAR',maximumFractionDigits:2});
@@ -129,12 +129,15 @@ export function OciCostEstimate(){
     <Field label="Block performance per VPU per GB-month" value={inputs.prices.blockVpuGbMonth} onChange={setPrice('blockVpuGbMonth')}/>
     <Field label="Block VPUs (10 = Balanced)" value={inputs.prices.blockVpus} onChange={setPrice('blockVpus')}/>
     <Field label="Object storage GB per month" value={inputs.prices.objectGbMonth} onChange={setPrice('objectGbMonth')}/>
+    <Field label="Archive storage GB per month" value={inputs.prices.archiveGbMonth} onChange={setPrice('archiveGbMonth')}/>
+    <Field label="Backups moved to Archive (%)" max={100} value={inputs.prices.archivedPercent} onChange={setPrice('archivedPercent')}/>
     <Field label="Kubernetes cluster per hour (0 = Basic)" value={inputs.prices.okeClusterHour} onChange={setPrice('okeClusterHour')}/>
-    <Field label="Load balancer per hour" value={inputs.prices.loadBalancerHour} onChange={setPrice('loadBalancerHour')}/>
+    <Field label="Load balancer per hour (0 = Network LB)" value={inputs.prices.loadBalancerHour} onChange={setPrice('loadBalancerHour')}/>
     <Field label="Load balancer per Mbps per hour" value={inputs.prices.loadBalancerMbpsHour} onChange={setPrice('loadBalancerMbpsHour')}/>
     <Field label="Load balancer bandwidth (Mbps)" value={inputs.prices.loadBalancerMbps} onChange={setPrice('loadBalancerMbps')}/>
    </div>
    <p className="infra-note">OCI charges the same list price in every commercial region, including Jeddah and Riyadh. The first 10 TB of outbound data each month is free, so it is not counted. Defaults are Oracle's list prices updated 2 November 2026; Oracle prices SAR at 3.7504 per USD. Free tiers (one 10 Mbps load balancer, 200 GB of block storage) are not deducted. Prices exclude VAT, support and any Oracle discounts.</p>
+   <p className="infra-note">Cost savings built into the defaults, with no loss of service quality: OKE Basic cluster (free) instead of Enhanced, which can be upgraded to Enhanced in place later if the SLA or extra features are needed; one block volume per client, because OCI bills at least 50 GB for each volume; backups older than about 30 days moved to the Archive tier (restores from Archive take hours); and the Network Load Balancer, which has no hourly charge and passes TLS through to our ingress.</p>
   </details>
   <div className="infra-controls"><button type="button" onClick={() => setInputs(mergeInputs(null))}>Reset to defaults</button></div>
   <p className="infra-price-links">Prices: <a href="https://www.oracle.com/sa/cloud/price-list/">OCI price list</a> · <a href="https://www.oracle.com/sa/cloud/costestimator.html">OCI cost estimator</a></p>

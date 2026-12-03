@@ -4,7 +4,7 @@
 
 export type Prices = {
  ocpuHour:number; memoryGbHour:number; blockGbMonth:number; blockVpuGbMonth:number; blockVpus:number;
- objectGbMonth:number; okeClusterHour:number; loadBalancerHour:number; loadBalancerMbpsHour:number; loadBalancerMbps:number;
+ objectGbMonth:number; archiveGbMonth:number; archivedPercent:number; okeClusterHour:number; loadBalancerHour:number; loadBalancerMbpsHour:number; loadBalancerMbps:number;
  sarPerUsd:number;
 };
 export type Sizing = {workerCpu:number; workerMemoryMiB:number; baseCpu:number; baseMemoryMiB:number;
@@ -29,7 +29,10 @@ export const kindLabels:Record<Kind,string> = {projects:'OdooTec Projects', saas
 // Riyadh included.
 export const defaultPrices:Prices = {
  ocpuHour:0.03, memoryGbHour:0.002, blockGbMonth:0.0255, blockVpuGbMonth:0.0017, blockVpus:10,
- objectGbMonth:0.0255, okeClusterHour:0.1, loadBalancerHour:0.0113, loadBalancerMbpsHour:0.0001, loadBalancerMbps:10,
+ // Backups older than about 30 days of a 90-day retention (two thirds) move to the Archive tier.
+ objectGbMonth:0.0255, archiveGbMonth:0.0026, archivedPercent:67,
+ // OKE Basic cluster (free; Enhanced is $0.10/h and can be switched on in place) and the Network Load Balancer (no hourly charge).
+ okeClusterHour:0, loadBalancerHour:0, loadBalancerMbpsHour:0, loadBalancerMbps:10,
  sarPerUsd:3.7504
 };
 
@@ -43,11 +46,11 @@ export const defaultInputs:Inputs = {
   platformCpu:6, platformMemoryGb:16, platformBlockGb:200, platformObjectGb:200},
  units:{
   projects:{count:5, workers:2, hosting:'shared', sharedReservePercent:50, hours:HOURS_PER_MONTH, postgresCpu:1, postgresMemoryGb:1,
-   extraEnvironments:1, extraCpu:1, extraMemoryGb:1.5, blockGb:30, volumes:4, objectGb:90},
+   extraEnvironments:1, extraCpu:1, extraMemoryGb:1.5, blockGb:30, volumes:1, objectGb:90},
   saas:{count:5, workers:1, hosting:'shared', sharedReservePercent:50, hours:HOURS_PER_MONTH, postgresCpu:1, postgresMemoryGb:1,
-   extraEnvironments:0, extraCpu:0, extraMemoryGb:0, blockGb:10, volumes:2, objectGb:30},
+   extraEnvironments:0, extraCpu:0, extraMemoryGb:0, blockGb:10, volumes:1, objectGb:30},
   demos:{count:5, workers:1, hosting:'shared', sharedReservePercent:50, hours:HOURS_PER_MONTH, postgresCpu:0.5, postgresMemoryGb:1,
-   extraEnvironments:0, extraCpu:0, extraMemoryGb:0, blockGb:5, volumes:2, objectGb:0}
+   extraEnvironments:0, extraCpu:0, extraMemoryGb:0, blockGb:5, volumes:1, objectGb:0}
  }
 };
 
@@ -66,6 +69,8 @@ export function odooSize(sizing:Sizing, workers:number){
 
 const vcpuHour = (p:Prices) => p.ocpuHour / 2;
 const blockRate = (p:Prices) => p.blockGbMonth + p.blockVpus * p.blockVpuGbMonth;
+// Object storage rate: the archived share of backups is billed at the Archive price.
+const objectRate = (p:Prices) => p.objectGbMonth * (1 - p.archivedPercent / 100) + p.archiveGbMonth * p.archivedPercent / 100;
 
 export type UnitCost = {
  kind:Kind; count:number; blockGb:number; cpu:number; memoryGb:number; reservedCpu:number; reservedMemoryGb:number;
@@ -87,7 +92,7 @@ export function validInputs(i:Inputs){
   ...kinds.flatMap(k => {const u = i.units[k]; return [u.count, u.workers, u.hours, u.postgresCpu, u.postgresMemoryGb, u.extraEnvironments,
    u.extraCpu, u.extraMemoryGb, u.blockGb, u.volumes, u.objectGb, u.sharedReservePercent];})];
  return numbers.every(finite) && i.cluster.nodeOcpus > 0 && i.cluster.nodeMemoryGb > 0 && i.cluster.usablePercent > 0 &&
-  i.cluster.usablePercent <= 100 && kinds.every(k => i.units[k].hours <= HOURS_PER_MONTH && i.units[k].sharedReservePercent <= 100 &&
+  i.cluster.usablePercent <= 100 && kinds.every(k => i.units[k].hours <= HOURS_PER_MONTH && i.units[k].sharedReservePercent <= 100 && i.prices.archivedPercent <= 100 &&
   Number.isInteger(i.units[k].count) && Number.isInteger(i.units[k].volumes) && Number.isInteger(i.units[k].workers) && i.units[k].workers >= 1);
 }
 
@@ -131,14 +136,14 @@ export function estimate(i:Inputs):Estimate{
  const scale = exact > 0 ? computeTotal / exact : 0;
  const platformCompute = rate(c.platformCpu, c.platformMemoryGb) * scale;
  const platformFixed = (p.okeClusterHour + p.loadBalancerHour + p.loadBalancerMbps * p.loadBalancerMbpsHour) * HOURS_PER_MONTH +
-  c.platformBlockGb * blockRate(p) + c.platformObjectGb * p.objectGbMonth;
+  c.platformBlockGb * blockRate(p) + c.platformObjectGb * objectRate(p);
  // Each worker node has its own boot volume, part of the platform's fixed cost.
  const bootVolumes = nodes * c.bootVolumeGb * blockRate(p);
  const units = rows.map(r => {
   const compute = rate(r.reservedCpu, r.reservedMemoryGb) * scale;
   // OCI block volumes are at least minVolumeGb each, so small clients pay for the minimum per volume.
   const blockGb = Math.max(r.u.blockGb, r.u.volumes * c.minVolumeGb);
-  const block = blockGb * blockRate(p), object = r.u.objectGb * p.objectGbMonth;
+  const block = blockGb * blockRate(p), object = r.u.objectGb * objectRate(p);
   return {kind:r.kind, count:r.u.count, blockGb, cpu:r.cpu, memoryGb:r.memoryGb, reservedCpu:r.reservedCpu, reservedMemoryGb:r.reservedMemoryGb,
    compute, block, object, direct:compute + block + object, platformShare:0, perUnit:0, total:0};
  });
