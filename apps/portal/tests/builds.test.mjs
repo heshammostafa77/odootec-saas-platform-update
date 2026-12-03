@@ -159,6 +159,7 @@ test('disks that grew raise the snapshot budget and the check database room of a
     await pipeline.step(f.record);
     const volumes=f.writes.find(write=>write.path.endsWith('/jobs')).body.spec.template.spec.volumes;
     assert.equal(volumes.find(v=>v.name==='checkdb').emptyDir.sizeLimit,room);
+    assert.equal(f.writes.find(write=>write.path.endsWith('/jobs')).body.spec.activeDeadlineSeconds,room==='7Gi'?900+840:900);
     assert.equal(JSON.parse(f.writes.at(-1).body.data.state).backupVolumeSize,budget);
   }
 });

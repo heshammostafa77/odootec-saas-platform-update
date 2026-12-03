@@ -101,6 +101,17 @@ export function placementBudget(settings, production) {
     cpu:Math.max(quantity(policy.environmentCpu||(production?'1':'600m')),
       Object.values(profile).reduce((sum,r)=>sum+quantity(r.requests.cpu),0))+.5};
 }
+// A Staging copy of a Production database that is too large for the configured disks gets larger growable ones: room for
+// the copied dump next to the restored database (2.5 times it, plus 2 GiB), and 3.5 times it for the rollback disk, as a
+// database import (importDiskGiB). Small databases keep the configured sizes; null when they fit, or cannot be sized.
+export function stagingDisks(settings,sourceBytes) {
+  const GiB=2**30,fits=size=>sourceBytes*2<=quantity(size)*.8;
+  if(!growableProvisioning(settings)||[settings.storageSize,settings.buildBackupSize||'10Gi',settings.buildTestDatabaseSize||'4Gi'].every(fits))return null;
+  const larger=(size,gib)=>gib*GiB>quantity(size)?gib+'Gi':size;
+  const database=Math.ceil(2.5*sourceBytes/GiB+2),rollback=Math.ceil(3.5*sourceBytes/GiB);
+  if(Math.max(database,rollback)>200)return null;
+  return {storageSize:larger(settings.storageSize,database),buildBackupSize:larger(settings.buildBackupSize||'10Gi',rollback)};
+}
 export function choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceBytes,settings,production=false,capacities=[]}) {
   const budget=placementBudget(settings,production);
   const {db,backup,scratch}=budget;
@@ -253,6 +264,14 @@ export function stagingAdmission(k,config,metricFetch=fetch) {
       production ? Promise.resolve([]) : metric(fresh('cnpg_pg_database_size_bytes{namespace='+JSON.stringify(ns)+',cnpg_cluster='+JSON.stringify(project+'-db')+',datname="odoo"}'))]);
     if(!production && !sourceSize.length)throw Error('Production database size monitoring is unavailable or stale; Staging creation is paused.');
     const capacities=growableProvisioning(settings)?await list('/apis/storage.k8s.io/v1/csistoragecapacities'):[];
-    return choosePlacement({nodes,pods,volumes,claims,disk,memory,capacities,sourceBytes:production?0:Math.max(...sourceSize.map(x=>Number(x.value[1]))),settings:{...settings,...(!production && stagingStorage(settings)),...overrides},production});
+    const sourceBytes=production?0:Math.max(...sourceSize.map(x=>Number(x.value[1])));
+    const chosen={...settings,...(!production && stagingStorage(settings)),...overrides};
+    // Trials and subscriptions keep the disks of their plan.
+    const owner=projects.find(p=>p.project===project)?.record.data||{};
+    const disks=production||owner.trial==='true'||owner.saasOrderId||owner.saasWorkspaceOrderId?null:stagingDisks(chosen,sourceBytes);
+    // A build's check database may use as much as the database disk, on the worker's own disk (builds.mjs).
+    const scratch=disks&&{buildTestDatabaseSize:quantity(disks.storageSize)>quantity(settings.buildTestDatabaseSize||'4Gi')?disks.storageSize:settings.buildTestDatabaseSize};
+    const plan=choosePlacement({nodes,pods,volumes,claims,disk,memory,capacities,sourceBytes:disks?0:sourceBytes,settings:{...chosen,...disks,...scratch},production});
+    return {...plan,...disks};
   };
 }

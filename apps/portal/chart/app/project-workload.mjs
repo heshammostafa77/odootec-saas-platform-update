@@ -50,7 +50,10 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   const namespace = pilot.workloadNamespace;
   const name = pilot.project;
   const sizing = !sourceProject && pilot.record?.data.saasSizing && JSON.parse(pilot.record.data.saasSizing);
-  const settings = withGrowableStorage(sourceProject && !development ? {...config.provisioning,...stagingStorage(config.provisioning)}
+  // A Staging copy of a large Production has its own disk sizes in its plan (stagingDisks).
+  const { storageSize, buildBackupSize } = capacityPlan ?? {};
+  const settings = withGrowableStorage(sourceProject && !development ? {...config.provisioning,...stagingStorage(config.provisioning),
+    ...(storageSize && {storageSize, buildBackupSize})}
     : sizing ? {...config.provisioning,...saasProvisioningOverrides(sizing,config.provisioning)} : config.provisioning);
   // Validated before any resource exists. Staging forks and Development instances never run crons or send mail.
   const runtime = sourceProject ? { cronThreads: 0, smtpEgress: false } : productionRuntime(config.provisioning);

@@ -112,14 +112,16 @@ def download(key,destination,expected_hash=None):
 # Empties the application database as role odoo. Extensions another role installed in public (vector, for Odoo's ai module) stay:
 # odoo cannot create them again. Same text as clearSchema in builds.mjs; no single quotes (shell) and no $$ (Kubernetes).
 CLEAR_SCHEMA='''DO $hmlab$
-DECLARE q text; qs text[]; me oid := (SELECT oid FROM pg_roles WHERE rolname = current_user);
+DECLARE q text; qs text[]; keep oid[]; me oid := (SELECT oid FROM pg_roles WHERE rolname = current_user);
 BEGIN
   SELECT array_agg(format($q$DROP SCHEMA IF EXISTS %I CASCADE$q$, nspname)) INTO qs FROM pg_namespace WHERE nspowner = me AND nspname <> $q$public$q$ AND nspname !~ $q$^pg_$q$;
   FOREACH q IN ARRAY coalesce(qs, ARRAY[]::text[]) LOOP EXECUTE q; END LOOP;
-  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extnamespace = to_regnamespace($q$public$q$) AND extowner <> me) THEN
+  keep := ARRAY(SELECT e.oid FROM pg_extension e LEFT JOIN pg_available_extension_versions v ON v.name = e.extname AND v.version = e.extversion
+    WHERE e.extnamespace = to_regnamespace($q$public$q$) AND (e.extowner <> me OR (v.superuser AND NOT v.trusted)));
+  IF cardinality(keep) = 0 THEN
     DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo; RETURN;
   END IF;
-  SELECT array_agg(format($q$DROP EXTENSION IF EXISTS %I CASCADE$q$, extname)) INTO qs FROM pg_extension WHERE extnamespace = to_regnamespace($q$public$q$) AND extowner = me;
+  SELECT array_agg(format($q$DROP EXTENSION IF EXISTS %I CASCADE$q$, extname)) INTO qs FROM pg_extension WHERE extnamespace = to_regnamespace($q$public$q$) AND NOT oid = ANY(keep);
   FOREACH q IN ARRAY coalesce(qs, ARRAY[]::text[]) LOOP EXECUTE q; END LOOP;
   SELECT array_agg(format($q$DROP %s IF EXISTS public.%I CASCADE$q$, CASE relkind WHEN $q$v$q$ THEN $q$VIEW$q$ WHEN $q$m$q$ THEN $q$MATERIALIZED VIEW$q$ WHEN $q$S$q$ THEN $q$SEQUENCE$q$ WHEN $q$f$q$ THEN $q$FOREIGN TABLE$q$ ELSE $q$TABLE$q$ END, relname) ORDER BY relkind = $q$S$q$) INTO qs
     FROM pg_class c WHERE relnamespace = to_regnamespace($q$public$q$) AND relkind IN ($q$r$q$, $q$p$q$, $q$v$q$, $q$m$q$, $q$S$q$, $q$f$q$)
