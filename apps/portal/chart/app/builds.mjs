@@ -236,8 +236,11 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   async function list(project, branch) {
     return (await all()).map(item => JSON.parse(item.data.state)).filter(s => s.project === project && (!branch || s.branch === branch))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 50)
-      .map(({ id, sha, branch, phase, message, createdAt, updatedAt, enteredAt, history, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName, freshData, warnings, modulePlan, fresh, previous, updateBackup, branchChange }) =>
-        ({ id, sha, branch, phase, message: publicMessage(message), createdAt, updatedAt, enteredAt, history: Array.isArray(history) ? history : undefined, environment, backup: Boolean(backup), development, commitMessage, author, version, commits, freshData: Boolean(freshData), warnings: Array.isArray(warnings) ? warnings.map(publicText) : [],
+      .map(({ id, sha, branch, phase, message, createdAt, updatedAt, enteredAt, history, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName, freshData, warnings, trimmed, modulePlan, fresh, previous, updateBackup, branchChange }) =>
+        ({ id, sha, branch, phase, message: publicMessage(message), createdAt, updatedAt, enteredAt, history: Array.isArray(history) ? history : undefined, environment, backup: Boolean(backup), development, commitMessage, author, version, commits, freshData: Boolean(freshData),
+          // Builds before the note existed stored it as a warning.
+          warnings: Array.isArray(warnings) ? warnings.map(publicText).filter(text => !String(text).startsWith('The repository is over the build size limit')) : [],
+          notes: trimmed?.files ? [trimmed.files + ' large store images and videos (' + Math.round(trimmed.bytes / 1024 ** 2) + ' MiB in static/description) were left out, because the repository is over the build size limit. Odoo does not normally need them.'] : [],
           environmentType: environmentType || (development ? 'development' : environment === projectName ? 'production' : 'staging'),
           // Production rollback (project-rollback.mjs): what served before this build, and whether it changed modules.
           previousSha: previous?.template?.metadata?.annotations?.['hmlab.io/git-revision'] || undefined,
@@ -1163,7 +1166,6 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
           const tail = await k(core + '/pods/' + pods.items[0].metadata.name + '/log?container=odoo&tailLines=40', undefined, 'GET', { plainText: true });
           const lines = String(tail.data || '').split('\n');
           const warnings = [
-            ...(state.trimmed?.files ? ['The repository is over the build size limit, so ' + state.trimmed.files + ' large files in static/description (' + Math.round(state.trimmed.bytes / 1024 ** 2) + ' MiB of store images and videos) were left out of the build.'] : []),
             ...lines.filter(entry => entry.startsWith('BUILD_WARNING:')).map(entry => JSON.parse(entry.slice(14)))
               .filter(entry => typeof entry === 'string').map(entry => redactLog(entry).slice(0, 500)),
             ...lines.filter(entry => entry.startsWith('BUILD_INSTALL_WARNING:'))
