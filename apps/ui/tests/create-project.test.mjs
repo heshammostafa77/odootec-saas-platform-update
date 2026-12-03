@@ -80,6 +80,12 @@ test('customer repositories: a creator links an existing repository of theirs or
  assert.equal(created.searchParams.get('newRepository'),'erp');assert.equal(created.searchParams.get('account'),'cust-org');
  assert.throws(()=>deploymentRequest({mode:'new',newName:'erp',repository:null,code,releaseId:'20-community',account:''},base),/GitHub account/);
  assert.throws(()=>deploymentRequest({mode:'existing',newName:'',repository:repo,code,releaseId:'20-community'},{...base,creator:{...base.creator,github:{connected:false}}}),/Connect your GitHub account/);
+ const under={id:'43',name:'cust/alfares_custom_addons_test',host:'alfares-custom-addons-test.example.com',branch:'PRD',projectName:'alfares-custom-addons-test',reason:''};
+ const derived=deploymentRequest({mode:'existing',newName:'',repository:under,code,releaseId:'20-community'},base),du=new URL(derived.url,'https://portal.example.invalid');
+ assert.equal(du.searchParams.get('name'),'cust/alfares_custom_addons_test');assert.equal(du.searchParams.get('projectName'),'alfares-custom-addons-test');assert.equal(derived.expectedProject,'alfares-custom-addons-test');
+ assert.equal(deploymentRequest({mode:'existing',newName:'',repository:under,code,releaseId:'20-community',projectName:'alfares'},base).expectedProject,'alfares');
+ assert.throws(()=>deploymentRequest({mode:'existing',newName:'',repository:under,code,releaseId:'20-community',projectName:'Bad_Name'},base),/project name/);
+ assert.equal(parseRepositories({repositories:[{...under}],baseDomain:'example.com'}).repositories[0].projectName,'alfares-custom-addons-test');
  const parsed=parseRepositories({repositories:[],baseDomain:'example.com',installationUrl:null,accounts:['cust','bad name'],connect:true});
  assert.deepEqual(parsed.accounts,['cust']);assert.equal(parsed.connect,true);
 });

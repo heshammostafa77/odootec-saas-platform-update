@@ -15,7 +15,7 @@ import {auditAction,auditCsv,auditResult,auditScreenDays,auditRetentionDays,repe
 // The parsed body is kept on the request so the audit log can record its safe fields (project-audit.mjs).
 const smallJson=async(req,...rest)=>{const value=await readSmallJson(req,...rest);req.hmlabAuditInput=value;return value;};
 import { selfServiceSettings, trialRemovalDate } from './project-creators.mjs';
-import { RECONNECT_GITHUB, refusedTokens, customerRepositoryProblem, customerRepositorySettings, customerScopes, customerSource, ensureRepositoryHook, initializeRepository, grantedScopes, removeRepositoryHook, repositoryById, repositoryHookSecret, sealToken, unsealToken } from './customer-github.mjs';
+import { RECONNECT_GITHUB, refusedTokens, customerRepositoryProblem, projectNameFromRepository, uniqueProjectName, customerRepositorySettings, customerScopes, customerSource, ensureRepositoryHook, initializeRepository, grantedScopes, removeRepositoryHook, repositoryById, repositoryHookSecret, sealToken, unsealToken } from './customer-github.mjs';
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
@@ -751,10 +751,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       for (let page = 1; page <= 3; page++) {
         const batch = await apiRequest('/user/repos?affiliation=owner,organization_member&sort=updated&per_page=100&page=' + page, token);
         for (const repo of batch) {
-          const name = String(repo.name).toLowerCase(), held = taken.get(name);
-          const reason = customerRepositoryProblem(repo, slug) || (stagingResourceName.test(name) || reservedNames.has(name) || name.startsWith('saas-') ? 'Reserved name' :
-            held && held.repositoryId !== String(repo.id) ? 'Project name already in use' : held ? 'Already a project' : '');
-          repositories.push({ id: String(repo.id), name: repo.full_name, host: name + '.' + config.provisioning.baseDomain, branch: 'PRD', reason });
+          // A project already linked to this repository keeps its name; otherwise derive a free one.
+          const linked = [...taken].find(([, data]) => data.repositoryId === String(repo.id));
+          const unusable = name => stagingResourceName.test(name) || reservedNames.has(name) || name.startsWith('saas-');
+          const name = linked ? linked[0] : uniqueProjectName(repo.name, candidate => unusable(candidate) || taken.has(candidate));
+          const reason = customerRepositoryProblem(repo, slug) || (linked ? 'Already a project' : '');
+          repositories.push({ id: String(repo.id), name: repo.full_name, host: name + '.' + config.provisioning.baseDomain, branch: 'PRD', projectName: name, reason });
         }
         if (batch.length < 100) break;
       }
@@ -820,12 +822,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     catch (error) { console.error('Project creator repository invitation:', fullName, error.status || error.message); }
   }
 
-  async function deployInitialBranch(repo, branch, access) {
+  async function deployInitialBranch(repo, branch, access, project = repo.name.toLowerCase()) {
     const path = '/repos/' + repo.full_name;
     const head = await apiRequest(path + '/branches/' + encodeURIComponent(branch), access);
     try { if (!config.provisioning.buildsEnabled) await apiRequest(path + '/contents/addons/hmlab_build_probe?ref=' + head.commit.sha, access); }
     catch (error) {
-      if (error.status === 404) return { project: repo.name.toLowerCase() };
+      if (error.status === 404) return { project };
       throw error;
     }
     let failure;
@@ -833,7 +835,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       repository: { id: repo.id, full_name: repo.full_name }, ref: 'refs/heads/' + branch,
       after: head.commit.sha, head_commit: { message: head.commit.commit.message }
     }, (status, body) => { if (![200, 202].includes(status)) failure = body; });
-    return failure || { project: repo.name.toLowerCase() };
+    return failure || { project };
   }
 
   async function ensureBranch(repoPath, branch, sha, access) {
@@ -851,7 +853,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   // `customer` ({ token }): a repository on the creator's own GitHub account (customer-github.mjs).
   async function createDynamicProject(id, fullName, code, releaseId, creator = null, customer = null) {
     if (!/^[0-9]{1,20}$/.test(id || '') || typeof fullName !== 'string' ||
-        !/^[a-zA-Z0-9-]+\/[a-zA-Z0-9-]{1,30}$/.test(fullName) || customer && !creator) return null;
+        !(customer ? /^[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]{1,100}$/ : /^[a-zA-Z0-9-]+\/[a-zA-Z0-9-]{1,30}$/).test(fullName) || customer && !creator) return null;
     const release = selectedRelease(config.provisioning, releaseId);
     if (!releaseAllowed(release, { account: fullName.split('/')[0], creator: Boolean(creator || customer) })) return { error: 'This Odoo version is not available for this account.' };
     const access = customer ? customer.token : await installationToken(ownerAccount(fullName.split('/')[0]) ? fullName : undefined);
@@ -859,11 +861,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const repo = await apiRequest(repoPath, access);
     if (String(repo.id) !== id) return null;
     if (customer) {
-      const problem = customerRepositoryProblem(repo, slug) || (ownerAccount(repo.owner?.login) ||
-        stagingResourceName.test(repo.name.toLowerCase()) || reservedNames.has(repo.name.toLowerCase()) ? 'This repository name is reserved.' : '');
+      const problem = customerRepositoryProblem(repo, slug) || (ownerAccount(repo.owner?.login) ? 'This repository name is reserved.' : '');
       if (problem) return { error: problem };
     } else if (!eligible(repo)) return null;
-    const name = repo.name.toLowerCase();
+    // A customer repository keeps its GitHub name; the project name is derived from it or chosen.
+    const name = customer ? (customer.projectName || projectNameFromRepository(repo.name)) : repo.name.toLowerCase();
+    if (customer && (!slug.test(name) || stagingResourceName.test(name) || reservedNames.has(name)))
+      return { error: 'Use a project name of up to 30 lowercase letters, numbers or hyphens.' };
     if (name.startsWith('saas-')) return {error:'This repository name is reserved for managed SaaS projects.'};
     if ((await dynamicProjects()).some(pilot => pilot.project !== name && pilot.host?.split('.')[0] === name)) {
       return { error: 'This project name is already reserved.' };
@@ -883,7 +887,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (!existing.data && await deletedName(name)) return deletedNameError;
     if (existing.data?.data.provisioned) {
       if (existing.data.data.subscriptionCode !== code) return { error: 'This project is already active.' };
-      return deployInitialBranch(repo, existing.data.data.branch, access);
+      return deployInitialBranch(repo, existing.data.data.branch, access, name);
     }
     const capacityPlan=existing.data?.data.capacityPlan ? JSON.parse(existing.data.data.capacityPlan) : await admitStaging({project:name,production:true,projects:await dynamicProjects()});
     if (!await storageAvailable(name)) return noStorage;
@@ -943,7 +947,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (update.status === 409 && (await catalogRequest(path)).data?.data.provisioned) return pilot;
     if (update.status !== 200) throw new Error('Could not save the project status. Retry from Create Project.');
     if (!created) {
-      const deployment = await deployInitialBranch(repo, record.data.branch, access);
+      const deployment = await deployInitialBranch(repo, record.data.branch, access, name);
       if (deployment.error) return deployment;
     }
     return pilot;
@@ -4035,7 +4039,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
               send(400, { error: 'Choose an available Odoo version and edition.' });
               return true;
             }
+            const chosen = customerAccess && !url.searchParams.has('newRepository') ? url.searchParams.get('projectName') : null;
             const name = url.searchParams.has('newRepository') ? url.searchParams.get('newRepository')
+              : chosen !== null ? chosen.toLowerCase()
+              : customerAccess ? projectNameFromRepository(String(url.searchParams.get('name') || '').split('/')[1] || '')
               : String(url.searchParams.get('name') || '').split('/')[1]?.toLowerCase();
             const [status, body] = await locked([CAPACITY], {by:session.login, label:'creating project ' + String(name || '').slice(0, 60)}, async () => {
               // Refused before any trial or quota is used.
@@ -4058,7 +4065,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
               const owned = creator && { id: session.id, login: session.login, trial: Boolean(trial) };
               const pilot = customerAccess ? (url.searchParams.has('newRepository')
                 ? await createCustomerRepository(name, url.searchParams.get('account'), code, releaseId, owned, customerAccess)
-                : await createDynamicProject(url.searchParams.get('repository'), url.searchParams.get('name'), code, releaseId, owned, { token: customerAccess }))
+                : await createDynamicProject(url.searchParams.get('repository'), url.searchParams.get('name'), code, releaseId, owned, { token: customerAccess, projectName: name }))
                 : url.searchParams.has('newRepository')
                 ? await createRepository(name, code, releaseId, owned, !creator && url.searchParams.get('account') || config.owner)
                 : await createDynamicProject(url.searchParams.get('repository'), url.searchParams.get('name'), code, releaseId);
