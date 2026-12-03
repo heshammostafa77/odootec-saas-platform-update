@@ -95,6 +95,26 @@ class ImportZipTests(unittest.TestCase):
                 run(Modules([base,studio]))
                 with self.assertRaisesRegex(ValueError,'missing: lost$'):run(Modules([base,studio,lost]))
                 with self.assertRaisesRegex(ValueError,'missing: lost$'):run(WithoutField([base,lost]))
+    def test_attachments_move_to_the_database_one_row_at_a_time(self):
+        import hashlib,os,re
+        source=worker.PREPARE;start=source.index("env.cr.execute('SELECT id,store_fname");loop=source[start:source.index('env.invalidate_all()',start)]
+        def run(rows,files):
+            with tempfile.TemporaryDirectory() as d:
+                for name,content in files.items():
+                    path=Path(d)/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(content)
+                class Cursor:
+                    updates=[]
+                    def execute(self,query,params=None):
+                        if params:Cursor.updates.append(params)
+                    def fetchall(self):return rows
+                env=type('Env',(),{'cr':Cursor()})()
+                exec(loop.replace("Path('/work/data/filestore/odoo')","Path(root)"),{'env':env,'re':re,'hashlib':hashlib,'Path':Path,'Binary':bytes,'root':d})
+                return Cursor.updates
+        digest=hashlib.sha1(b'pdf').hexdigest();name=digest[:2]+'/'+digest
+        empty=hashlib.sha1(b'').hexdigest();blank=empty[:2]+'/'+empty
+        self.assertEqual(run([(1,name,digest),(2,blank,None)],{name:b'pdf',blank:b''}),[(b'pdf',digest,3,1),(None,empty,0,2)])
+        with self.assertRaisesRegex(ValueError,'checksum differs: 1'):run([(1,name,digest)],{name:b'other'})
+        with self.assertRaisesRegex(ValueError,'missing filestore attachment 1'):run([(1,name,digest)],{})
     def test_odoo_shell_uses_target_not_validation_database(self):
         from unittest.mock import patch
         with patch.dict('os.environ',{'HOST':'target-db-rw','PASSWORD':'target-password','PGHOST':'127.0.0.1','PGPASSWORD':'unused-local-trust','IMPORT_ADDONS_PATH':'/addons'},clear=True),patch.object(worker.subprocess,'run') as run:

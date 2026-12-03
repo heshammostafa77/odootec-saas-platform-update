@@ -20,9 +20,12 @@ note and that action preserve deployment and verification history.
   apply and build restores now empty the database without dropping extensions `odoo` does not own (`clearSchema`), and
   skip their comments. Tested in a throwaway PGlite database. Each database that needs `vector` still needs it created
   once by a superuser: `CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public` in database `odoo`. Done for the Alfares PRD.
-- **Not deployed:** the second upload's check failed with "Installed addon code is missing: studio_customization". Odoo
+- **Live (PR 698, main `d7f94e1`, `platform-setup` 378; rollback 377):** the second upload's check failed with "Installed addon code is missing: studio_customization". Odoo
   Studio keeps that module in the database only (`imported` is set on `ir.module.module`). The import check now skips
   imported modules, in both import workers.
+- **Not deployed:** the third upload's check ran out of memory (1 GiB limit): the filestore holds 2 GB of attachments and
+  the check wrote them through the ORM, which kept them all in memory and indexed the PDFs again. It now copies one row at
+  a time in SQL. The import also keeps fewer copies of the dump, so it fits the pod's 10 GiB scratch space.
 - **Open, not tested:** creating a Staging branch from a Production that uses `vector` (the CloudNativePG import), and
   restoring SaaS seeds that contain it. New projects do not get `vector` automatically for that reason.
 - **Disks:** the PRD database and rollback disks were each grown from 2 to 5 GiB (owner approved).

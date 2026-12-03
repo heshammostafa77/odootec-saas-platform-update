@@ -159,12 +159,14 @@ def restore(source,replace=False):
         connection.cursor().execute('SELECT pg_advisory_lock(704821914241)')
         if replace:subprocess.run(['psql','-X','-v','ON_ERROR_STOP=1','-c',CLEAR_SCHEMA],check=True,stdout=subprocess.DEVNULL)
         restricted_sql(source,ROOT/'restricted.sql',skip_extension_comments=replace)
+        source.unlink()  # Attachments make the SQL large; keep one copy within the pod's scratch space.
         # Each dump statement commits on its own; waiting for a disk flush per commit made a 34 MB dump take
         # 152 s instead of 5 s (measured 2026-11-26). synchronous_commit=off for this session only skips that
         # wait and, unlike --single-transaction, holds no lock per created table, so large databases cannot run
         # out of lock slots. A failed replay is handled as before (throwaway check database; safety backup).
         subprocess.run(['psql','-X','-v','ON_ERROR_STOP=1','-f',str(ROOT/'restricted.sql')],check=True,stdout=subprocess.DEVNULL,
                        env={**os.environ,'PGOPTIONS':(os.environ.get('PGOPTIONS','')+' -c synchronous_commit=off').strip()})
+        (ROOT/'restricted.sql').unlink()
         # One synchronous commit flushes the whole replay to disk before the next step relies on it.
         connection.cursor().execute('CREATE TEMP TABLE hmlab_restore_flush(); DROP TABLE hmlab_restore_flush')
     finally:connection.close()
@@ -173,6 +175,7 @@ def restore(source,replace=False):
 PREPARE='''
 import os,hashlib,re
 from pathlib import Path
+from psycopg2 import Binary
 from odoo.modules.module import get_modules
 p=env['ir.config_parameter'].sudo()
 get=getattr(p,'get_str',None) or p.get_param
@@ -185,17 +188,18 @@ if missing:raise ValueError('Installed addon code is missing: '+', '.join(missin
 base=installed.filtered(lambda m:m.name=='base').latest_version
 if not base.startswith(os.environ['ODOO_VERSION']+'.'):raise ValueError('Restored database version does not match the project')
 set_parameter('ir_attachment.location','db')
-env.cr.execute('SELECT id FROM ir_attachment WHERE store_fname IS NOT NULL')
-for attachment in env['ir.attachment'].sudo().browse([row[0] for row in env.cr.fetchall()]):
-    name=attachment.store_fname
+# One row at a time in SQL: writing through the ORM keeps every file in memory and indexes every PDF again.
+env.flush_all()
+env.cr.execute('SELECT id,store_fname,checksum FROM ir_attachment WHERE store_fname IS NOT NULL ORDER BY id')
+for attachment_id,name,expected in env.cr.fetchall():
     if not re.fullmatch(r'[0-9a-f]{2}/[0-9a-f]{40}',name):raise ValueError('Unsupported attachment storage path')
     path=Path('/work/data/filestore/odoo')/name
-    if not path.is_file():raise ValueError('The backup is missing filestore attachment '+str(attachment.id))
+    if not path.is_file():raise ValueError('The backup is missing filestore attachment '+str(attachment_id))
     content=path.read_bytes()
     checksum=hashlib.sha1(content).hexdigest()
-    if attachment.checksum and checksum!=attachment.checksum:raise ValueError('Attachment checksum differs: '+str(attachment.id))
-    attachment.with_context(image_no_postprocess=True).write({'raw':content})
-    if attachment.checksum!=checksum:raise ValueError('Migrated attachment checksum differs: '+str(attachment.id))
+    if expected and checksum!=expected:raise ValueError('Attachment checksum differs: '+str(attachment_id))
+    env.cr.execute('UPDATE ir_attachment SET db_datas=%s,store_fname=NULL,checksum=%s,file_size=%s WHERE id=%s',(Binary(content) if content else None,checksum,len(content),attachment_id))
+env.invalidate_all()
 set_parameter('ir_attachment.location','db')
 env['ir.attachment'].sudo().force_storage()
 env.flush_all()
@@ -245,9 +249,12 @@ def finalize():
             cursor.execute('SELECT count(*) FROM res_partner');partners=cursor.fetchone()[0]
             cursor.execute("SELECT md5(string_agg(id::text || '|' || coalesce(checksum,'') || '|' || md5(db_datas::text), ',' ORDER BY id)) FROM ir_attachment WHERE db_datas IS NOT NULL");attachment_hash=cursor.fetchone()[0]
     report={'id':os.environ['IMPORT_ID'],'version':os.environ['ODOO_VERSION'],'attachmentCount':count,'attachmentBytes':size,'partnerCount':partners,'attachmentDigest':attachment_hash,'moduleCount':len(modules),'revision':os.environ['IMPORT_REVISION'],'mailServersDisabled':os.environ.get('IMPORT_RESTORE_BACKUP')!='true'}
-    subprocess.run(['pg_dump','--no-owner','--no-acl','--file=/work/normalized.sql'],check=True)
+    shutil.rmtree(ROOT/'data/filestore',ignore_errors=True)  # Now in the database.
     with zipfile.ZipFile(ROOT/'validated.zip','w',compression=zipfile.ZIP_DEFLATED,allowZip64=True) as archive:
-        archive.write(ROOT/'normalized.sql','dump.sql');archive.writestr('manifest.json',json.dumps({'odoo_dump':'1','major_version':report['version'],'version':report['version'],'modules':modules,'hmlab':report}))
+        dump=subprocess.Popen(['pg_dump','--no-owner','--no-acl'],stdout=subprocess.PIPE)
+        with archive.open('dump.sql','w',force_zip64=True) as out:shutil.copyfileobj(dump.stdout,out,1024*1024)
+        if dump.wait():raise subprocess.CalledProcessError(dump.returncode,'pg_dump')
+        archive.writestr('manifest.json',json.dumps({'odoo_dump':'1','major_version':report['version'],'version':report['version'],'modules':modules,'hmlab':report}))
     digest=hashlib.sha256()
     with (ROOT/'validated.zip').open('rb') as stream:
         for block in iter(lambda:stream.read(1024*1024),b''):digest.update(block)
@@ -265,6 +272,7 @@ def main(mode):
             (ROOT/'upgrade.tar.gz').unlink()
         else:download(os.environ['IMPORT_SOURCE_KEY'],ROOT/'source.zip',os.environ['IMPORT_SOURCE_SHA256'])
         extract_zip(ROOT/'source.zip',ROOT,os.environ['ODOO_VERSION'],int(os.environ.get('IMPORT_MAX_EXPANDED','10737418240')),upgraded=bool(member))
+        (ROOT/'source.zip').unlink()
     elif mode=='restore-test':
         subprocess.run(['createdb','odoo'],check=True)
         restore(ROOT/'dump.sql')
@@ -281,6 +289,7 @@ def main(mode):
     elif mode in ('apply','rollback'):
         download(os.environ['IMPORT_APPLY_KEY'],ROOT/'source.zip',os.environ.get('IMPORT_APPLY_SHA256'))
         extract_zip(ROOT/'source.zip',ROOT,os.environ['ODOO_VERSION'],int(os.environ.get('IMPORT_MAX_EXPANDED','10737418240')))
+        (ROOT/'source.zip').unlink()
         restore(ROOT/'dump.sql',replace=True)
         print('IMPORT_DATABASE_RESTORED',flush=True)
     elif mode=='connect':
