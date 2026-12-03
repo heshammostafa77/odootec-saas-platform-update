@@ -35,9 +35,11 @@ env:
   SEGMENT_DOWNLOAD_TIMEOUT_MINS: '2'
   # git (actions/checkout) waits indefinitely on a stalled fetch; on the HMLAB link evening fetches
   # hung for 7-9 minutes (2026-11-24/25), once hitting the 10-minute job limit. Abort a fetch that
-  # moves under 1 KB/s for 60 s so actions/checkout's own retry starts on a new connection.
-  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
-  GIT_HTTP_LOW_SPEED_TIME: '60'
+  # moves under 100 KB/s for 30 s so actions/checkout's own retry starts on a new connection. The
+  # earlier limit (1 KB/s for 60 s) never triggered on 2026-12-02: fetches of about 29 MB took up to
+  # 13 minutes, so they were slow rather than stopped. A normal fetch runs at 500 KB/s or more.
+  GIT_HTTP_LOW_SPEED_LIMIT: '100000'
+  GIT_HTTP_LOW_SPEED_TIME: '30'
   # 'true' when the jobs run on GitHub-hosted runners (same rule as runs-on). Only those use the
   # GitHub npm/pip cache; the Proxmox runners get packages from the VM's own cache (pkgcache),
   # because GitHub cache lookups stall for minutes on the HMLAB link.
