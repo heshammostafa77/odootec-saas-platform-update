@@ -2,7 +2,7 @@ import { productionResources, productionPostgresParameters } from '../chart/app/
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {assertStorageSettings,databaseInstances,chooseCsiPlacement,choosePlacement,growableFree,withGrowableStorage,csiDemands,podRequest,quantity,stagingAdmission,storageMode,operatorReady,stagingResources} from '../chart/app/staging-capacity.mjs';
+import {assertStorageSettings,databaseInstances,chooseCsiPlacement,choosePlacement,stagingDisks,growableFree,withGrowableStorage,csiDemands,podRequest,quantity,stagingAdmission,storageMode,operatorReady,stagingResources} from '../chart/app/staging-capacity.mjs';
 import {provisionProject} from '../chart/app/project-workload.mjs';
 import {githubRoutes} from '../chart/app/github.mjs';
 import {saasProvisioningOverrides,saasSizingDefaults,saasWorkloadResources,demoSaasSizing} from '../chart/app/saas-sizing.mjs';
@@ -382,4 +382,39 @@ test('cpuRequests lowers only the booked CPU per environment type and is validat
  assert.equal(saasWorkloadResources(saasSizingDefaults).database.requests.cpu,'500m');
  for(const bad of ['0m','1.5','100','abc','3000m'])
   assert.throws(()=>resourceProfile({cpuRequests:{production:{database:bad}}},true),/millicore/);
+});
+test('a Staging copy of a large Production gets larger disks; small databases keep the configured sizes',()=>{
+ const settings={storageSize:'2Gi',buildBackupSize:'2Gi',buildTestDatabaseSize:'4Gi',growableStorageClass:'hmlab-lvm',growableNewEnvironments:true};
+ assert.equal(stagingDisks(settings,quantity('500Mi')),null);
+ assert.deepEqual(stagingDisks(settings,quantity('2Gi')),{storageSize:'7Gi',buildBackupSize:'7Gi'});
+ assert.deepEqual(stagingDisks({...settings,storageSize:'20Gi'},quantity('2Gi')),{storageSize:'20Gi',buildBackupSize:'7Gi'});
+ assert.equal(stagingDisks({...settings,growableNewEnvironments:false},quantity('2Gi')),null,'pool volumes keep the size check');
+ assert.equal(stagingDisks(settings,quantity('90Gi')),null,'too large to size: refused as before');
+});
+test('admission sizes a large Staging copy, except for trials and subscriptions',async()=>{
+ const f=growable();f.sourceBytes=quantity('2Gi');
+ const k=async path=>{
+  if(path.endsWith('/cnpg-controller-manager'))return{status:200,data:{metadata:{generation:1},status:{observedGeneration:1,availableReplicas:1}}};
+  const items=path.endsWith('/nodes')?f.nodes:path.endsWith('/pods')?f.pods:path.endsWith('/csistoragecapacities')?f.capacities:
+   path.endsWith('/clusters')?[{metadata:{name:'p-db'},status:{conditions:[{type:'Ready',status:'True'}]}}]:[];
+  return{status:200,data:{items}};
+ };
+ const metrics=async url=>{const q=url.searchParams.get('query');
+  return{ok:true,json:async()=>({status:'success',data:{resultType:'vector',result:q.includes('filesystem')?f.disk:q.includes('MemAvailable')?f.memory:[{value:[0,f.sourceBytes]}]}})};};
+ const admit=stagingAdmission(k,{prometheusUrl:'http://metrics',provisioning:{...f.settings,namespace:'test',stagingCapacity:{enabled:true}}},metrics);
+ const project=data=>[{project:'p',record:{data}}];
+ assert.deepEqual(await admit({project:'p',stages:[],projects:project({})}),{node:'worker',storageSize:'7Gi',buildBackupSize:'7Gi'});
+ await assert.rejects(admit({project:'p',stages:[],projects:project({trial:'true'})}),/too large/);
+ f.capacities=[capacity('worker','10Gi')];
+ await assert.rejects(admit({project:'p',stages:[],projects:project({})}),/enough free hmlab-lvm/);
+});
+test('provisioning uses the disk sizes in the Staging plan',async()=>{
+ const objects=[];
+ await provisionProject(async(path,o)=>{
+  if(path.endsWith('/deployments/production-odoo'))return{status:200,data:{spec:{template:{spec:{containers:[{name:'odoo',image:'image',args:['--addons-path=/mnt/extra-addons']}],volumes:[{name:'module',configMap:{name:'m'}}]}}}}};
+  objects.push(o);return{status:201};
+ },{owner:'admin',provisioning:{odooImage:'image',databaseInstances:1,buildsEnabled:true,storageSize:'2Gi',buildBackupSize:'2Gi',stagingCapacity:{enabled:true}}},
+  {project:'sample',workloadNamespace:'test',workloadDeployment:'sample-odoo',record:{data:{}}},'test','production',{node:'worker',storageSize:'7Gi',buildBackupSize:'8Gi'});
+ assert.equal(objects.find(o=>o.kind==='Cluster').spec.storage.size,'7Gi');
+ assert.equal(objects.find(o=>o.kind==='PersistentVolumeClaim').spec.resources.requests.storage,'8Gi');
 });

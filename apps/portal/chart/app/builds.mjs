@@ -19,14 +19,16 @@ import { trimArchive } from './source-archive.mjs';
 // Empties the application database as role odoo. Extensions another role installed in public (vector, for Odoo's ai module) stay:
 // odoo cannot create them again. Same text as CLEAR_SCHEMA in import-worker.py; no single quotes (shell) and no $$ (Kubernetes).
 export const clearSchema = `DO $hmlab$
-DECLARE q text; qs text[]; me oid := (SELECT oid FROM pg_roles WHERE rolname = current_user);
+DECLARE q text; qs text[]; keep oid[]; me oid := (SELECT oid FROM pg_roles WHERE rolname = current_user);
 BEGIN
   SELECT array_agg(format($q$DROP SCHEMA IF EXISTS %I CASCADE$q$, nspname)) INTO qs FROM pg_namespace WHERE nspowner = me AND nspname <> $q$public$q$ AND nspname !~ $q$^pg_$q$;
   FOREACH q IN ARRAY coalesce(qs, ARRAY[]::text[]) LOOP EXECUTE q; END LOOP;
-  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extnamespace = to_regnamespace($q$public$q$) AND extowner <> me) THEN
+  keep := ARRAY(SELECT e.oid FROM pg_extension e LEFT JOIN pg_available_extension_versions v ON v.name = e.extname AND v.version = e.extversion
+    WHERE e.extnamespace = to_regnamespace($q$public$q$) AND (e.extowner <> me OR (v.superuser AND NOT v.trusted)));
+  IF cardinality(keep) = 0 THEN
     DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo; RETURN;
   END IF;
-  SELECT array_agg(format($q$DROP EXTENSION IF EXISTS %I CASCADE$q$, extname)) INTO qs FROM pg_extension WHERE extnamespace = to_regnamespace($q$public$q$) AND extowner = me;
+  SELECT array_agg(format($q$DROP EXTENSION IF EXISTS %I CASCADE$q$, extname)) INTO qs FROM pg_extension WHERE extnamespace = to_regnamespace($q$public$q$) AND NOT oid = ANY(keep);
   FOREACH q IN ARRAY coalesce(qs, ARRAY[]::text[]) LOOP EXECUTE q; END LOOP;
   SELECT array_agg(format($q$DROP %s IF EXISTS public.%I CASCADE$q$, CASE relkind WHEN $q$v$q$ THEN $q$VIEW$q$ WHEN $q$m$q$ THEN $q$MATERIALIZED VIEW$q$ WHEN $q$S$q$ THEN $q$SEQUENCE$q$ WHEN $q$f$q$ THEN $q$FOREIGN TABLE$q$ ELSE $q$TABLE$q$ END, relname) ORDER BY relkind = $q$S$q$) INTO qs
     FROM pg_class c WHERE relnamespace = to_regnamespace($q$public$q$) AND relkind IN ($q$r$q$, $q$p$q$, $q$v$q$, $q$m$q$, $q$S$q$, $q$f$q$)
@@ -479,6 +481,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     : backupTemplate(environment, 'update', 'Before update to ' + state.sha.slice(0, 8));
   // Fresh Staging data: a dump of the Production database, written to Staging's rollback volume.
   const sourceDump = state => '/backups/' + state.id + '-source.dump';
+  // Dumping and restoring a large database takes longer: two more minutes per GiB of a database disk above the default.
+  const largeDatabaseSeconds = state => state.checkDatabaseSize ? Math.ceil(quantity(state.checkDatabaseSize) / 2 ** 30) * 120 : 0;
   function copySource(state) {
     // Shared backup lock: waits for a running Production upgrade, never blocks daily backups.
     const command = "find /backups -maxdepth 1 -name '*-source.dump' ! -name '" + state.id + "-source.dump' -delete; " +
@@ -619,7 +623,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     // Finished build Jobs (and the pod logs the portal shows) are kept for buildJobRetentionSeconds
     // (default 7 days), so failed builds stop alerting once they age out (L4).
-    await create(jobs, 'Job', name, state, { spec: { backoffLimit: 0, activeDeadlineSeconds: standardBuild(state) && type === 'check' ? developmentInstances.standardSeconds : settings.buildTimeoutSeconds || 900,
+    await create(jobs, 'Job', name, state, { spec: { backoffLimit: 0, activeDeadlineSeconds: standardBuild(state) && type === 'check' ? developmentInstances.standardSeconds : (settings.buildTimeoutSeconds || 900) + largeDatabaseSeconds(state),
       ttlSecondsAfterFinished: buildJobRetention(settings),
       template: { metadata: { labels: podLabels }, spec: hardenOdooPod(spec, state.version) } } }, 'batch/v1');
     return name;
@@ -1002,7 +1006,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
           state.emptyDatabase = true;
           state.databaseWaitStartedAt = state.databaseWaitStartedAt || new Date().toISOString();
         } else if (!database.status?.conditions?.some(c=>c.type==='Ready'&&c.status==='True')) {
-          if(state.databaseWaitStartedAt && Date.now()-Date.parse(state.databaseWaitStartedAt)>300000) return save(record,state,'failed','PostgreSQL did not become ready within five minutes. Check database health and volume availability, then retry.');
+          // A new Staging environment first copies Production's database, which takes longer when it is large.
+          const copying=database.spec.bootstrap?.initdb?.import&&!deployment.spec.template.metadata?.annotations?.['hmlab.io/git-revision'];
+          if(state.databaseWaitStartedAt && Date.now()-Date.parse(state.databaseWaitStartedAt)>(copying?2700000:300000)) return save(record,state,'failed','PostgreSQL did not become ready within '+(copying?'45':'five')+' minutes. Check database health and volume availability, then retry.');
           return save(record,{...state,databaseWaitStartedAt:state.databaseWaitStartedAt || new Date().toISOString()},'queued','Waiting for PostgreSQL readiness before starting checks');
         }
       }
