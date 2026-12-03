@@ -3,13 +3,14 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Not applied yet: failed Odoo upgrade requests no longer e-mail `KubeJobFailed` (2026-12-03)
+## Live: failed Odoo upgrade requests no longer e-mail `KubeJobFailed` (PR 705, main `4d9dff8`; 2026-12-03, owner approved)
 
 - **Found:** three failed test requests of `odoo18ee-test` in `odoo-upgrade` e-mailed every 12 hours: `up-mx51ojrm` (SSH key
   path in the runner, fixed in #663), `up-mx52cyee` (Odoo refused the subscription code, since replaced), `up-mx5wfkbv`
   (Odoo does not accept 20.0 yet, refused up front since #676). Their Jobs expire after 7 days (2026-12-08 and 09).
 - **Change:** `alerts.yaml` leaves `up-<time>-<random>` Jobs out of `KubeJobFailed`, like build steps. The Upgrade tab keeps
-  showing the error. Apply with `kubectl apply -f providers/hmlab/manifests/monitoring/alerts.yaml`; no Helm release changes.
+  showing the error. Applied with `kubectl apply` at 16:56 UTC (only this expression changed); the alert cleared at 16:58.
+  No Helm release changed.
 
 ## Live: database imports grow the disks, `platform-setup` 380 (PR 701, main `d0ffa52`; 2026-12-03, owner approved; rollback 379)
 
