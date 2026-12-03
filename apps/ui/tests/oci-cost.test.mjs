@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {defaultInputs,estimate,mergeInputs,odooSize,validInputs} from '../src/oci-cost.ts';
+import {defaultInputs,estimate,mergeInputs,odooShCost,odooSize,validInputs} from '../src/oci-cost.ts';
 
 const clone = value => JSON.parse(JSON.stringify(value));
 
@@ -71,4 +71,17 @@ test('cost-saving defaults: OKE Basic, Network LB, one volume per client, archiv
   assert.ok(estimate(defaultInputs).storageTotal < estimate(standard).storageTotal);
   const bad = clone(defaultInputs); bad.prices.archivedPercent = 101;
   assert.equal(validInputs(bad), false);
+});
+
+test('Odoo.sh comparison prices workers, storage and staging, and follows the billing period', () => {
+  const inputs = clone(defaultInputs); inputs.units.projects.workers = 2; inputs.units.projects.blockGb = 30; inputs.units.projects.extraEnvironments = 1;
+  assert.ok(Math.abs(odooShCost(inputs, 'projects') - (2 * 57.6 + 30 * 0.2 + 14.4)) < 1e-9);
+  inputs.odoosh.billing = 'monthly';
+  assert.ok(Math.abs(odooShCost(inputs, 'projects') - (2 * 72 + 30 * 0.25 + 18)) < 1e-9);
+  inputs.units.projects.hosting = 'dedicated';
+  assert.ok(Math.abs(odooShCost(inputs, 'projects') - (2 * 72 + 30 * 0.25 + 18 + 600)) < 1e-9);
+  const merged = mergeInputs({odoosh:{billing:'weekly', workerAnnual:60}});
+  assert.equal(merged.odoosh.billing, 'annual');
+  assert.equal(merged.odoosh.workerAnnual, 60);
+  assert.equal(validInputs(mergeInputs(null)), true);
 });
