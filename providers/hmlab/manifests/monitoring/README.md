@@ -82,7 +82,9 @@ used by the Store. If the egress IP changes, update the relay's allowed IPs in G
 - `KubeJobFailed` is the HMLAB version in `alerts.yaml` (group `hmlab-jobs`); the chart's own rule is
   disabled in `values.yaml` (`defaultRules.disabled`). It leaves out portal build steps
   `build-<id>-copy|check|backup|refresh|upgrade`: the portal keeps the serving environment unchanged or
-  rolls it back and the build card names the cause. Failed build `-restore` Jobs (recovery required),
+  rolls it back and the build card names the cause. It also leaves out Odoo upgrade requests
+  (`odoo-upgrade/up-<time>-<random>`): the Upgrade tab shows the error for the 7 days the Job is kept, and a
+  failed request never changes a database. Failed build `-restore` Jobs (recovery required),
   off-site backup Jobs and all other Jobs still alert. Apply `alerts.yaml` before the Helm upgrade so
   there is no gap.
 - `KubeContainerWaiting` is replaced the same way (group `hmlab-jobs`, chart rule disabled). It leaves
