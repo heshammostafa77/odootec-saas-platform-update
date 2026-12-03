@@ -50,13 +50,14 @@ class ImportZipTests(unittest.TestCase):
                                          ([('upgraded.zip',b'x',tarfile.REGTYPE)],'../upgraded.zip','Invalid')]:
                 with self.subTest(member=member,pattern=pattern):
                     with self.assertRaisesRegex(ValueError,pattern):worker.extract_member(pack(root,items),member,root/'out.zip',10)
-    def test_upgraded_zip_may_lack_manifest_but_not_the_dump(self):
+    def test_zip_may_lack_manifest_but_not_the_dump(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);p=root/'source.zip'
             with zipfile.ZipFile(p,'w') as z:z.writestr('dump.sql','SELECT 1;')
             self.assertEqual(worker.extract_zip(p,root,'19.0',10000,upgraded=True),{})
             self.assertEqual((root/'dump.sql').read_text(),'SELECT 1;')
-            with self.assertRaisesRegex(ValueError,'manifest.json and dump.sql; this ZIP holds: dump.sql'):worker.extract_zip(p,root,'19.0',10000)
+            # Odoo.sh downloads have no manifest.json either.
+            self.assertEqual(worker.extract_zip(p,root,'19.0',10000),{})
             with zipfile.ZipFile(p,'w') as z:z.writestr('db.dump','x');z.writestr('filestore/ab/'+'a'*40,'f')
             with self.assertRaisesRegex(ValueError,'containing dump.sql; this ZIP holds: db.dump, filestore'):worker.extract_zip(p,root,'19.0',10000,upgraded=True)
             with zipfile.ZipFile(p,'w') as z:z.writestr('dump.sql','x');z.writestr('manifest.json',json.dumps({'version':'18.0'}))
