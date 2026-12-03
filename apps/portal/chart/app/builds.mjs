@@ -15,6 +15,7 @@ import { DEVELOPMENT_BRANCH, DEVELOPMENT_BUILT_AT, DEVELOPMENT_OF, developmentFa
 import { effectiveDevelopmentSettings } from './development-settings.mjs';
 import { branchVersion, developmentRelease } from './branch-releases.mjs';
 import { cacheName, checkRequirements, dependencyJob, dependencyKey, dependencySettings, pipFailure, publishedResult, rootRequirements, unsupportedReason, validImage } from './python-deps.mjs';
+import { trimArchive } from './source-archive.mjs';
 
 export const buildLock = 'hmlab.io/build-lock';
 export const buildJobRetention = settings => {
@@ -296,18 +297,27 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   }
   async function packageSource(state) {
     const access = await installationToken(state.fullName);
-    const response = await fetch('https://api.github.com/repos/' + state.fullName + '/tarball/' + state.sha, {
-      headers: { Authorization: 'Bearer ' + access, Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(45000)
-    });
-    if (!response.ok) throw Error('Could not download the exact commit archive (' + response.status + ').');
+    const download = async timeout => {
+      const response = await fetch('https://api.github.com/repos/' + state.fullName + '/tarball/' + state.sha, {
+        headers: { Authorization: 'Bearer ' + access, Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(timeout)
+      });
+      if (!response.ok) throw Error('Could not download the exact commit archive (' + response.status + ').');
+      return response.body;
+    };
     const maxMiB = Math.max(1, Math.min(64, Number(settings.buildSourceArchiveMaxMiB) || 8));
-    const chunks = []; let size = 0;
-    for await (const chunk of response.body) {
+    const chunks = []; let size = 0, trimmed;
+    for await (const chunk of await download(45000)) {
       size += chunk.length;
-      if (size > maxMiB * 1024 * 1024) { throw Error('Compressed repository exceeds the ' + maxMiB + ' MiB build limit.'); }
+      if (size > maxMiB * 1024 * 1024) break;
       chunks.push(chunk);
     }
-    const archive = Buffer.concat(chunks);
+    let archive = Buffer.concat(chunks);
+    // Over the limit: download again without the modules' store videos and screenshots (source-archive.mjs).
+    if (size > maxMiB * 1024 * 1024) {
+      const result = await trimArchive(await download(300000), maxMiB * 1024 * 1024);
+      if (!result.archive) throw Error('Compressed repository exceeds the ' + maxMiB + ' MiB build limit, even without the large files in static/description.');
+      archive = result.archive; trimmed = { files: result.files, bytes: result.bytes };
+    }
     let requirements = null;
     try { requirements = rootRequirements(archive); } catch { /* The build runner reports an unreadable archive. */ }
     const parts = [];
@@ -322,7 +332,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     await create(maps, 'ConfigMap', state.id + '-runner', state, { immutable: true, data: {
       'runner.py': runner, ...(odooRuntime(state.version).legacy && { 'runner10.py': runner10 }), 'archive.json': JSON.stringify({ sha256: hash(archive), parts: parts.map(p => p.part) })
     } });
-    return { parts, requirements };
+    return { parts, requirements, trimmed };
   }
   function sourceSpec(state) {
     return {
@@ -1060,6 +1070,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       }
       const source = await packageSource(state);
       state.parts = source.parts;
+      state.trimmed = source.trimmed;
       const packages = await pythonPackages(record, state, source.requirements, environment.record.data);
       if (packages?.stopped) return;
       await create('/apis/networking.k8s.io/v1/namespaces/' + ns + '/networkpolicies', 'NetworkPolicy', state.environment + '-build-health', state, {
@@ -1111,6 +1122,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
           const tail = await k(core + '/pods/' + pods.items[0].metadata.name + '/log?container=odoo&tailLines=40', undefined, 'GET', { plainText: true });
           const lines = String(tail.data || '').split('\n');
           const warnings = [
+            ...(state.trimmed?.files ? ['The repository is over the build size limit, so ' + state.trimmed.files + ' large files in static/description (' + Math.round(state.trimmed.bytes / 1024 ** 2) + ' MiB of store images and videos) were left out of the build.'] : []),
             ...lines.filter(entry => entry.startsWith('BUILD_WARNING:')).map(entry => JSON.parse(entry.slice(14)))
               .filter(entry => typeof entry === 'string').map(entry => redactLog(entry).slice(0, 500)),
             ...lines.filter(entry => entry.startsWith('BUILD_INSTALL_WARNING:'))

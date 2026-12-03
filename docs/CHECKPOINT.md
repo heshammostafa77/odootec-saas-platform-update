@@ -3,6 +3,18 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Not deployed: large repositories build without their store media (2026-12-03)
+
+- **Found:** the first PRD build of `alfares-custom-addons-test` failed with "Compressed repository exceeds the 32 MiB build
+  limit" before any check ran. The repository archive is about 250 MiB; almost all of it is videos and GIFs in
+  `static/description`. Production never became Ready, so Backups → Upload your Database was refused.
+- **Change:** over the limit, `packageSource` downloads the archive again and leaves out files over 100 KiB in
+  `static/description`, except the module icon (`source-archive.mjs`, streamed). The build shows a warning. Repositories
+  under the limit keep their exact archive. A first Production build does not install custom modules, so module install
+  errors do not block it. The import refusal now says when an environment has no successful build yet.
+- **After deploy:** Rebuild PRD, then upload the dump. The database volume is 2 GiB and the dump holds about 1.3 GB
+  including attachments, which are stored in PostgreSQL: grow the database disk before confirming the replacement.
+
 ## Live: Development database volumes are deleted, not left Released, `platform-setup` 373 (PR 687; 2026-12-02, owner approved)
 
 - **Found:** the Storage page warned "2 logical volume(s) are not Ready, not Bound". Both were Released `hmlab-lvm` PVs on
