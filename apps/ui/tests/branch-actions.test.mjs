@@ -48,9 +48,15 @@ test('Create Staging explains an unusable name and blocks existing branches in a
  assert.equal(stagingNameProblem('feature-x','PRD',branches),'A branch named feature-x already exists. Choose another name.');
  assert.match(stagingNameProblem('stg-1','PRD',branches),/STG-1 already exists \(only the letter case differs\)/);
 });
+test('after a successful create the dialog keeps the success state and the submit lock',()=>{
+ const dialog=readFileSync(new URL('../src/BranchActions.tsx',import.meta.url),'utf8');
+ assert.match(dialog,/forking&&!finished&&!busy\?stagingNameProblem/);
+ assert.doesNotMatch(dialog,/finally\{lock\.current=false/);
+ assert.match(dialog,/catch\(e\)\{lock\.current=false;/);
+});
 test('the Create Staging dialog shows the name problem and gets the branch list',()=>{
  const dialog=readFileSync(new URL('../src/BranchActions.tsx',import.meta.url),'utf8'),workspace=readFileSync(new URL('../src/Workspace.tsx',import.meta.url),'utf8');
- assert.match(dialog,/stagingNameProblem\(name\.trim\(\),project\.branch,\[\.\.\.branches,\.\.\.project\.staging\.map\(s=>s\.branch\)\]\)/);
+ assert.match(dialog,/forking&&!finished&&!busy\?stagingNameProblem\(name\.trim\(\),project\.branch,\[\.\.\.branches,\.\.\.project\.staging\.map\(s=>s\.branch\)\]\)/);
  assert.match(dialog,/!nameProblem&&validStagingName/);
  assert.match(dialog,/role=\{nameProblem\?"alert":undefined\}>\{nameProblem\|\|/);
  assert.match(workspace,/branches=\{\(branches\.data\|\|\[\]\)\.map\(b=>b\.name\)\}/);
