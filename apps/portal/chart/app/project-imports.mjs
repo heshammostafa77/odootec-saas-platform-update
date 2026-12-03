@@ -8,6 +8,8 @@ import {projectSftpImports} from './project-sftp-imports.mjs';
 import {subscriptionPaused,pausedAnnotation} from './subscriptions.mjs';
 import {ensureJobDatabasePolicy,jobDatabaseLabel} from './job-database-policy.mjs';
 import {UPGRADE_BACKUP_TYPE} from './production-upgrade.mjs';
+import {importDisks} from './production-size.mjs';
+import {quantity} from './staging-capacity.mjs';
 const terminal=new Set(['completed','failed','rolled_back','recovery_required']);
 const importPhases = {
   uploading: ['INFO', 'Uploading the backup ZIP to private storage.'],
@@ -213,29 +215,49 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     await assertTarget(s,pilot);
     if(await hasActive(project)||await hasBuild(project))fail('Wait for the current build or import to finish.');
     if((await backups.list(project,pilot.parentStateName?undefined:branch)).running)fail('Wait until the current backup finishes.');
+    const disks=await importDisks({k,ns,environment:s.environment,data:pilot.record.data,bytes:s.report?.databaseBytes,grow:false});
+    if(disks.problem)fail(disks.problem);
     await save(record,s,'quiescing','Import confirmed; stopping application writes before the safety backup');
     return {id,phase:'quiescing'};
   }
+  // The checked database decides the disks (importDisks in production-size.mjs). They grow while the application still
+  // runs. Returns true when ready; otherwise stop() received the reason, or the next pass looks again.
+  async function disksReady(record,s,stop){
+    if(s.disksReady||!s.report?.databaseBytes)return true;
+    const pilot=await environment(s.project,s.branch);
+    const disks=await importDisks({k,ns,environment:s.environment,data:pilot.record.data,bytes:s.report.databaseBytes,grow:true});
+    if(disks.problem){await stop(disks.problem);return false;}
+    if(disks.waiting){
+      if(!s.growingSince){s.growingSince=new Date().toISOString();await save(record,s,s.phase,disks.waiting);return false;}
+      if(Date.now()-Date.parse(s.growingSince)<600000)return false;
+      if(!disks.fits){await stop('The database disk did not finish growing in 10 minutes. Try again later or contact support.');return false;}
+    }
+    s.disksReady=true;return true;
+  }
+  // Scratch space of an import pod: the configured size, or more when the upload (check) or the checked database needs it.
+  // Its dump holds attachments as text, about twice their size, and the restore keeps two copies.
+  const scratch=(s,mode)=>{const base=workspace(s).importScratchSize||'10Gi',need=['apply','rollback','connect'].includes(mode)?4.5*(s.report?.databaseBytes||0):8*(s.size||0);
+    return need>quantity(base)?Math.ceil(need/2**30)+'Gi':base;};
   const secrets=(s)=>[
     {name:'ACCESS_KEY_ID',valueFrom:{secretKeyRef:{name:storage.existingSecret,key:storage.accessKeyIdKey||'ACCESS_KEY_ID'}}},
     {name:'ACCESS_SECRET_KEY',valueFrom:{secretKeyRef:{name:storage.existingSecret,key:storage.secretAccessKeyKey||'ACCESS_SECRET_KEY'}}}
   ];
-  function podBase(s,apply=false){return {restartPolicy:'Never',automountServiceAccountToken:false,
+  function podBase(s,apply=false){const size=scratch(s,apply?'apply':'validate');return {restartPolicy:'Never',automountServiceAccountToken:false,
     securityContext:{runAsUser:26,runAsGroup:26,fsGroup:26,runAsNonRoot:true,seccompProfile:{type:'RuntimeDefault'}},
     imagePullSecrets:s.previous.template.spec.imagePullSecrets||[],
-    volumes:[{name:'import-runner',configMap:{name:'project-import-worker'}},{name:'import-work',emptyDir:{sizeLimit:workspace(s).importScratchSize||'10Gi'}},
+    volumes:[{name:'import-runner',configMap:{name:'project-import-worker'}},{name:'import-work',emptyDir:{sizeLimit:size}},
       ...(storage.caSecret?[{name:'import-ca',secret:{secretName:storage.caSecret,items:[{key:storage.caKey||'ca.crt',path:'ca.crt'}]}}]:[])]};}
   function common(s){return Object.entries({BACKUP_ENDPOINT:storage.endpoint,BACKUP_BUCKET:storage.bucket,BACKUP_REGION:storage.region||'us-east-1',IMPORT_ID:s.id,
     IMPORT_SOURCE_KEY:s.sourceKey,...((s.managedRestore||s.restoreBackup) && {IMPORT_SOURCE_SIZE:String(s.size)}),
     ...(s.upgradeResult && {IMPORT_SOURCE_SIZE:String(s.size),IMPORT_SOURCE_MEMBER:s.upgradeResult.member}),IMPORT_SOURCE_SHA256:s.sourceSha256,IMPORT_KEY_PREFIX:s.prefix,ODOO_VERSION:s.version,IMPORT_REVISION:s.revision,IMPORT_HOST:s.host,
-    IMPORT_STAGING:s.staging?'true':'false',IMPORT_MANAGED_RESTORE:s.managedRestore?'true':'false',IMPORT_RESTORE_BACKUP:s.restoreBackup&&!s.staging?'true':'false',IMPORT_MAX_EXPANDED:String(workspace(s).importMaxExpandedBytes||10737418240),TMPDIR:'/work',AWS_EC2_METADATA_DISABLED:'true',
+    IMPORT_STAGING:s.staging?'true':'false',IMPORT_MANAGED_RESTORE:s.managedRestore?'true':'false',IMPORT_RESTORE_BACKUP:s.restoreBackup&&!s.staging?'true':'false',IMPORT_MAX_EXPANDED:String(Math.max(workspace(s).importMaxExpandedBytes||10737418240,Math.ceil(3*(s.report?.databaseBytes||0)))),TMPDIR:'/work',AWS_EC2_METADATA_DISABLED:'true',
     PGHOST:'127.0.0.1',PGUSER:'odoo',PGDATABASE:'odoo',PGPASSWORD:'unused-local-trust'}).map(([name,value])=>({name,value}));}
   const mounts=[{name:'import-runner',mountPath:'/import-runner',readOnly:true},{name:'import-work',mountPath:'/work'}];
   // Odoo 10 (odoo-runtime.mjs): the steps that run in the Odoo image use the Python 2.7 runner.
   const workerCommand=(s,mode)=>['validate','connect'].includes(mode)&&odooRuntime(s.version).legacy
     ?['python','/import-runner/import10.py',mode]:['python3','/import-runner/import.py',mode];
   function worker(s,name,image,mode,env=[],volumeMounts=mounts){return {name,image,command:workerCommand(s,mode),env:[...new Map([...common(s),...env].map(e=>[e.name,e])).values()],volumeMounts,
-    resources:{requests:{cpu:'100m',memory:'256Mi','ephemeral-storage':s.sftp&&['download','validate','apply','rollback'].includes(mode)?workspace(s).importScratchSize:'256Mi'},limits:{cpu:'2',memory:'1Gi','ephemeral-storage':workspace(s).importScratchSize||'10Gi'}},
+    resources:{requests:{cpu:'100m',memory:'256Mi','ephemeral-storage':s.sftp&&['download','validate','apply','rollback'].includes(mode)?workspace(s).importScratchSize:'256Mi'},limits:{cpu:'2',memory:'1Gi','ephemeral-storage':scratch(s,mode)}},
     securityContext:{readOnlyRootFilesystem:true,allowPrivilegeEscalation:false,capabilities:{drop:['ALL']}}};}
   async function job(record,type){
     // Code and data rollback: validate and apply with the previous revision's code; return to the safety backup with the current code.
@@ -349,6 +371,7 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       const result=await jobState(s.id+'-validate');if(result==='failed')return s.productionUpgrade?stopUpgrade(record,s,'The upgraded database did not pass the check on Odoo '+s.productionUpgrade.target+': '+await jobError(s.id+'-validate')):save(record,s,'failed',await jobError(s.id+'-validate'));if(result!=='passed')return;
       s.report=await store.json(s.prefix+'/report.json');
       // Production is still in maintenance and the final backup is the safety backup: replace now.
+      if(s.productionUpgrade&&!await disksReady(record,s,message=>stopUpgrade(record,s,message+' Production was not changed.')))return;
       if(s.productionUpgrade)return save(record,s,'applying','The upgraded database passed the check. Replacing Production\'s database');
       if(s.managedRestore||s.rollback){
         await assertTarget(s,await environment(s.project,s.branch));
@@ -359,6 +382,10 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     }
     if(s.phase==='quiescing'){
       const d=await checked(path(s));if((d.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'')!==s.revision||await hasBuild(s.project))return save(record,s,'failed','Deployment changed before import. Upload and validate again.');
+      if(!s.disksReady&&s.report?.databaseBytes){
+        if(await disksReady(record,s,message=>save(record,s,'failed',message+' The database was not changed.')))await save(record,s,'quiescing','Disks are ready. Stopping application writes before the safety backup');
+        return;
+      }
       await deployment(s,0);await route(s,true);
       const pods=await checked(core+'/pods?labelSelector='+encodeURIComponent('hmlab.io/project='+s.environment));
       if(pods.items.some(p=>!p.metadata.labels['hmlab.io/build']&&p.spec.containers.some(c=>c.name==='odoo')&&!['Succeeded','Failed'].includes(p.status.phase)))return;

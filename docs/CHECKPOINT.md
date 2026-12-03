@@ -3,6 +3,20 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Not deployed: database imports grow the disks (2026-12-03)
+
+- **Rule:** the import check reports the database's real size in PostgreSQL (attachments included). The database disk grows
+  to twice that plus 2 GiB, the rollback disk to 3.5 times (a build needs room for twice the database next to the snapshot
+  it keeps). Disks never shrink; 200 GiB at most; only on growable storage with free space on its worker.
+- **When:** after the user confirms, before the application stops. A database that cannot fit is refused before anything
+  changes. Trials and subscriptions keep the disks of their plan. Import scratch space also grows with the upload.
+- **Builds:** the snapshot budget was always `buildBackupSize` (2 GiB), even when the disk had grown, so the next Alfares PRD
+  build would have been refused. It now follows the disk, and the check database's room follows the database disk.
+- **Open:** a new Staging environment keeps its fixed 2 GiB database disk, so a copy of the Alfares PRD will not fit in it.
+- **Found:** `hmlab3`'s network port runs at 100 Mb/s instead of 1000 (checked 2026-12-03). The Alfares restore from `k8s-w02`
+  (hmlab3) to its database on `k8s-w01` (hmlab2) ran at about 6 MB/s and took 15 min 20 s. Check the cable or switch port. A build that has to
+  restore that database could also pass its 15-minute limit.
+
 ## Live: large repositories build without their store media, `platform-setup` 375 (PR 695; 2026-12-03, owner approved)
 
 - **Found:** the first PRD build of `alfares-custom-addons-test` failed with "Compressed repository exceeds the 32 MiB build
@@ -28,7 +42,7 @@ note and that action preserve deployment and verification history.
   a time in SQL. The import also keeps fewer copies of the dump, so it fits the pod's 10 GiB scratch space.
 - **Imported (2026-12-03):** the customer's neutralised dump (8,619 attachments, 2 GB; 295 modules) replaced the PRD
   database. Upload 2 min 45 s, check 9 min 21 s, replacement 16 min 6 s (15 min 20 s of it the restore; the same restore took
-  under 2 min in a throwaway database on local disk, cause of the difference not investigated). Odoo is Ready; no mail server
+  under 2 min in a throwaway database on local disk; the difference is the 100 Mb/s port on `hmlab3`). Odoo is Ready; no mail server
   or payment provider is active. The database uses 2.9 GB of its disk.
 - **Open, not tested:** creating a Staging branch from a Production that uses `vector` (the CloudNativePG import), and
   restoring SaaS seeds that contain it. New projects do not get `vector` automatically for that reason.

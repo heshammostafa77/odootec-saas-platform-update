@@ -585,7 +585,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       if (type === 'check') {
         if (!state.development && !state.freshData && !state.emptyDatabase) spec.initContainers.push({ ...pg(state,
           'until pg_isready -h "$PGHOST" -U odoo -d odoo; do sleep 2; done; pg_dump --format=custom --no-owner --no-acl --file=/backups/' + state.id + '-check.tmp; mv /backups/' + state.id + '-check.tmp /backups/' + state.id + '-check.dump', true), name: 'snapshot' });
-        spec.volumes.push({ name: 'checkdb', emptyDir: { sizeLimit: settings.buildTestDatabaseSize || '4Gi' } });
+        spec.volumes.push({ name: 'checkdb', emptyDir: { sizeLimit: state.checkDatabaseSize || settings.buildTestDatabaseSize || '4Gi' } });
         const postgres = pg(state, 'if ! test -s /checkdb/data/PG_VERSION; then initdb -D /checkdb/data -U odoo -A trust --encoding=UTF8 --locale=C.UTF-8; fi; exec postgres -D /checkdb/data -h 127.0.0.1 -k /checkdb -c shared_buffers=64MB -c max_connections=50');
         spec.initContainers.push({ ...postgres, name: 'postgres', restartPolicy: 'Always',
           volumeMounts: [{ name: 'checkdb', mountPath: '/checkdb' }],
@@ -1107,6 +1107,17 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
           spec: { accessModes: ['ReadWriteOnce'], storageClassName: storage.storageClass,
             resources: { requests: { storage: state.backupVolumeSize || storage.buildBackupSize || '10Gi' } } }
         });
+      }
+      if (!state.development) {
+        // Disks that grew (a database import, Production size) raise the snapshot budget and the check database's room.
+        const larger = (size, limit) => size && quantity(size) > quantity(limit) ? size : undefined;
+        // Without an answer the configured sizes stay.
+        const read = path => k(path).catch(() => null);
+        const [claim, cluster] = await Promise.all([objectSnapshots ? null : read(core + '/persistentvolumeclaims/' + state.environment + '-build-backups'),
+          read('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + (state.freshData ? state.project : state.environment) + '-db')]);
+        state.backupVolumeSize = larger(claim?.status === 200 && claim.data?.spec?.resources?.requests?.storage,
+          state.backupVolumeSize || storage.buildBackupSize || '10Gi') || state.backupVolumeSize;
+        state.checkDatabaseSize = larger(cluster?.status === 200 && cluster.data?.spec?.storage?.size, settings.buildTestDatabaseSize || '4Gi');
       }
       if (state.freshData) {
         await job(state, 'copy');
