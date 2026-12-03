@@ -68,8 +68,27 @@ export function customerRepositoryProblem(repo, slug) {
   if (!repo || repo.archived || repo.disabled || !repo.default_branch && repo.size !== 0) return 'Choose an active repository with a default branch.';
   if (repo.permissions?.admin !== true) return 'You need admin rights on this repository.';
   if (repo.fork) return 'Forks are not supported. Create a repository of your own.';
-  if (!slug.test(String(repo.name).toLowerCase())) return 'Use a project name of up to 30 lowercase letters, numbers or hyphens.';
+  // The repository keeps its GitHub name (underscores, capitals, any length); the project name is derived.
+  if (!/^[A-Za-z0-9_.-]{1,100}$/.test(String(repo.name))) return 'This repository name cannot be used.';
   return '';
+}
+
+// A project name (also its address and Kubernetes name) from a repository name: lowercase letters,
+// numbers and hyphens, at most 30 characters, starting and ending with a letter or number.
+export function projectNameFromRepository(repoName) {
+  const name = String(repoName).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 30).replace(/-+$/, '');
+  return name || 'project';
+}
+
+// The derived name, or the same with -2, -3, ... when `isTaken(name)` says it is used already.
+export function uniqueProjectName(repoName, isTaken) {
+  const base = projectNameFromRepository(repoName);
+  for (let n = 1; n < 1000; n++) {
+    const suffix = n === 1 ? '' : '-' + n;
+    const name = base.slice(0, 30 - suffix.length).replace(/-+$/, '') + suffix;
+    if (!isTaken(name)) return name;
+  }
+  return base;
 }
 
 // Push webhook on the customer's repository (branch deletions arrive as pushes), created or repaired in place.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {customerRepositoryProblem,customerRepositorySettings,ensureRepositoryHook,githubAccountStore,grantedScopes,repositoryHookSecret,sealToken,unsealToken} from '../chart/app/customer-github.mjs';
+import {projectNameFromRepository,uniqueProjectName,customerRepositoryProblem,customerRepositorySettings,ensureRepositoryHook,githubAccountStore,grantedScopes,repositoryHookSecret,sealToken,unsealToken} from '../chart/app/customer-github.mjs';
 
 const slug=/^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/;
 test('customer tokens are sealed, bound to the GitHub ID and the project key, and never stored in plain text',()=>{
@@ -30,7 +30,18 @@ test('only active, administered, non-fork repositories with a usable name qualif
  assert.match(customerRepositoryProblem({...ok,permissions:{push:true}},slug),/admin rights/);
  assert.match(customerRepositoryProblem({...ok,archived:true},slug),/active/);
  assert.match(customerRepositoryProblem({...ok,fork:true},slug),/Forks/);
- assert.match(customerRepositoryProblem({...ok,name:'My_ERP'},slug),/project name/);
+ assert.equal(customerRepositoryProblem({...ok,name:'Angular_2026_assignment'},slug),'','underscores and capitals are fine: the project name is derived');
+ assert.match(customerRepositoryProblem({...ok,name:'bad name'},slug),/cannot be used/);
+});
+test('a project name is derived from any GitHub repository name and kept unique',()=>{
+ for(const repo of ['alfares_custom_addons_test','marketing_landing_page','Angular_2026_assignment','a'.repeat(60),'__x__','My.Repo_Name','___'])assert.match(projectNameFromRepository(repo),slug,repo);
+ assert.equal(projectNameFromRepository('alfares_custom_addons_test'),'alfares-custom-addons-test');
+ assert.equal(projectNameFromRepository('Angular_2026_assignment'),'angular-2026-assignment');
+ assert.equal(projectNameFromRepository('___'),'project');
+ const long='a'.repeat(30),taken=new Set([long,long.slice(0,28)+'-2']);
+ const next=uniqueProjectName('a'.repeat(40),name=>taken.has(name));
+ assert.match(next,slug);assert.equal(next,long.slice(0,28)+'-3');
+ assert.equal(uniqueProjectName('erp_one',name=>name==='erp-one'),'erp-one-2');
 });
 test('the webhook is created once and repaired in place on retry',async()=>{
  const calls=[];let hooks=[];
