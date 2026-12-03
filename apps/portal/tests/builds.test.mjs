@@ -1,6 +1,7 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildJobRetention, buildPipeline, updateBackupName } from '../chart/app/builds.mjs';
+import { readFileSync } from 'node:fs';
+import { buildJobRetention, buildPipeline, clearSchema, updateBackupName } from '../chart/app/builds.mjs';
 const sha = 'a'.repeat(40);
 const previous = { replicas: 2, template: { metadata: { annotations: {} }, spec: { containers: [
   { name: 'odoo', image: 'pinned-image', args: ['odoo', '--workers=4', '--addons-path=/mnt/extra-addons'], env: [] }
@@ -1322,4 +1323,15 @@ test('enqueue tags a branch-change build and keeps it apart from earlier builds 
  assert.notEqual(plain.build,tagged.build);
  assert.deepEqual(JSON.parse(created.at(-1).data.state).branchChange,change);
  assert.equal(JSON.parse(created[0].data.state).branchChange,undefined);
+});
+
+// Odoo's ai module needs the vector extension, which only a superuser can create (2026-12-03).
+test('restores empty the database without dropping extensions that odoo cannot create again', async()=>{
+ const worker=readFileSync(new URL('../chart/app/import-worker.py',import.meta.url),'utf8');
+ assert.equal(worker.split("CLEAR_SCHEMA='''")[1].split("'''")[0],clearSchema);
+ assert.doesNotMatch(clearSchema,/'|\$\$|\$\(|\\/);
+ const f=fixture('upgrading');await f.pipeline.step(f.record);
+ const command=f.writes.find(w=>w.path.endsWith('/jobs')).body.spec.template.spec.containers[0].command[2];
+ assert.match(command,/COMMENT - EXTENSION/);
+ assert.ok(command.includes('extowner <> me'));
 });

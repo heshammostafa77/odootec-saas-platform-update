@@ -62,6 +62,15 @@ class ImportZipTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'containing dump.sql; this ZIP holds: db.dump, filestore'):worker.extract_zip(p,root,'19.0',10000,upgraded=True)
             with zipfile.ZipFile(p,'w') as z:z.writestr('dump.sql','x');z.writestr('manifest.json',json.dumps({'version':'18.0'}))
             with self.assertRaisesRegex(ValueError,'does not match'):worker.extract_zip(p,root,'19.0',10000,upgraded=True)
+    def test_extension_comments_are_skipped_only_outside_table_data(self):
+        with tempfile.TemporaryDirectory() as d:
+            source=Path(d)/'source.sql';target=Path(d)/'restricted.sql'
+            comment="COMMENT ON EXTENSION vector IS 'x';\n"
+            source.write_text(comment+'COPY public.t (n) FROM stdin;\n'+comment+'\\.\n'+comment+'SELECT 1;\n')
+            worker.restricted_sql(source,target,skip_extension_comments=True)
+            self.assertEqual(target.read_text().count(comment),1)
+            worker.restricted_sql(source,target)
+            self.assertEqual(target.read_text().count(comment),3)
     def test_client_shell_command_remains_restricted(self):
         with tempfile.TemporaryDirectory() as d:
             source=Path(d)/'source.sql';target=Path(d)/'restricted.sql'

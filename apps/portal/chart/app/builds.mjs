@@ -16,6 +16,30 @@ import { effectiveDevelopmentSettings } from './development-settings.mjs';
 import { branchVersion, developmentRelease } from './branch-releases.mjs';
 import { cacheName, checkRequirements, dependencyJob, dependencyKey, dependencySettings, pipFailure, publishedResult, rootRequirements, unsupportedReason, validImage } from './python-deps.mjs';
 import { trimArchive } from './source-archive.mjs';
+// Empties the application database as role odoo. Extensions another role installed in public (vector, for Odoo's ai module) stay:
+// odoo cannot create them again. Same text as CLEAR_SCHEMA in import-worker.py; no single quotes (shell) and no $$ (Kubernetes).
+export const clearSchema = `DO $hmlab$
+DECLARE q text; qs text[]; me oid := (SELECT oid FROM pg_roles WHERE rolname = current_user);
+BEGIN
+  SELECT array_agg(format($q$DROP SCHEMA IF EXISTS %I CASCADE$q$, nspname)) INTO qs FROM pg_namespace WHERE nspowner = me AND nspname <> $q$public$q$ AND nspname !~ $q$^pg_$q$;
+  FOREACH q IN ARRAY coalesce(qs, ARRAY[]::text[]) LOOP EXECUTE q; END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extnamespace = to_regnamespace($q$public$q$) AND extowner <> me) THEN
+    DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo; RETURN;
+  END IF;
+  SELECT array_agg(format($q$DROP EXTENSION IF EXISTS %I CASCADE$q$, extname)) INTO qs FROM pg_extension WHERE extnamespace = to_regnamespace($q$public$q$) AND extowner = me;
+  FOREACH q IN ARRAY coalesce(qs, ARRAY[]::text[]) LOOP EXECUTE q; END LOOP;
+  SELECT array_agg(format($q$DROP %s IF EXISTS public.%I CASCADE$q$, CASE relkind WHEN $q$v$q$ THEN $q$VIEW$q$ WHEN $q$m$q$ THEN $q$MATERIALIZED VIEW$q$ WHEN $q$S$q$ THEN $q$SEQUENCE$q$ WHEN $q$f$q$ THEN $q$FOREIGN TABLE$q$ ELSE $q$TABLE$q$ END, relname) ORDER BY relkind = $q$S$q$) INTO qs
+    FROM pg_class c WHERE relnamespace = to_regnamespace($q$public$q$) AND relkind IN ($q$r$q$, $q$p$q$, $q$v$q$, $q$m$q$, $q$S$q$, $q$f$q$)
+    AND NOT EXISTS (SELECT 1 FROM pg_depend WHERE classid = to_regclass($q$pg_class$q$) AND objid = c.oid AND deptype = $q$e$q$);
+  FOREACH q IN ARRAY coalesce(qs, ARRAY[]::text[]) LOOP EXECUTE q; END LOOP;
+  SELECT array_agg(format($q$DROP ROUTINE IF EXISTS %s CASCADE$q$, p.oid::regprocedure)) INTO qs FROM pg_proc p WHERE pronamespace = to_regnamespace($q$public$q$)
+    AND NOT EXISTS (SELECT 1 FROM pg_depend WHERE classid = to_regclass($q$pg_proc$q$) AND objid = p.oid AND deptype = $q$e$q$);
+  FOREACH q IN ARRAY coalesce(qs, ARRAY[]::text[]) LOOP EXECUTE q; END LOOP;
+  SELECT array_agg(format($q$DROP TYPE IF EXISTS public.%I CASCADE$q$, typname)) INTO qs FROM pg_type t WHERE typnamespace = to_regnamespace($q$public$q$) AND typtype IN ($q$e$q$, $q$d$q$)
+    AND NOT EXISTS (SELECT 1 FROM pg_depend WHERE classid = to_regclass($q$pg_type$q$) AND objid = t.oid AND deptype = $q$e$q$);
+  FOREACH q IN ARRAY coalesce(qs, ARRAY[]::text[]) LOOP EXECUTE q; END LOOP;
+END $hmlab$;
+`;
 
 export const buildLock = 'hmlab.io/build-lock';
 export const buildJobRetention = settings => {
@@ -475,10 +499,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   const restoreCommand = (options, file, reset) =>
     '{ pg_restore --exit-on-error --single-transaction ' + options + ' ' + file + ' || { echo "Single-transaction restore failed; retrying object by object" >&2; ' +
     reset + '; pg_restore --exit-on-error ' + options + ' ' + file + '; }; }';
-  const resetPublic = 'psql -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo"';
+  const resetPublic = "psql -v ON_ERROR_STOP=1 -c '" + clearSchema + "'";
   // Replace the public schema from a custom-format dump and restore the metrics grants.
   const restoreFrom = (state, file, after = '') =>
-    'test -s ' + file + '; pg_restore --list ' + file + " | sed '/ SCHEMA - public /d' > /backups/" + state.id + '-restore.list; psql -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo"; ' +
+    'test -s ' + file + '; pg_restore --list ' + file + " | sed -e '/ SCHEMA - public /d' -e '/ COMMENT - EXTENSION /d' > /backups/" + state.id + '-restore.list; ' + resetPublic + '; ' +
     restoreCommand('--no-owner --no-acl --use-list=/backups/' + state.id + '-restore.list --dbname=odoo', file, resetPublic) + '; ' +
     "psql -v ON_ERROR_STOP=1 <<'HMLAB_RESTORE_ACL'\n" +
     "SELECT 'GRANT USAGE ON SCHEMA public TO cnpg_metrics_exporter; " +
