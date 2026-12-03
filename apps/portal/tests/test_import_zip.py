@@ -77,6 +77,24 @@ class ImportZipTests(unittest.TestCase):
             source.write_text('\\restrict predictable\n\\! touch /tmp/unsafe\n\\unrestrict predictable\nSELECT 1;')
             worker.restricted_sql(source,target);text=target.read_text();key=text.splitlines()[0].split()[1]
             self.assertNotEqual(key,'predictable');self.assertNotIn('predictable',text);self.assertIn('\\! touch',text);self.assertTrue(text.endswith('\\unrestrict '+key+'\n'))
+    def test_only_modules_imported_into_the_database_may_lack_code(self):
+        class Modules(list):
+            _fields={'imported'}
+            def filtered(self,name):return Modules(m for m in self if m[name])
+            def browse(self):return Modules()
+            def mapped(self,name):return [m[name] for m in self]
+            def __sub__(self,other):return Modules(m for m in self if m not in other)
+        class WithoutField(Modules):_fields=set()
+        studio={'name':'studio_customization','imported':True};base={'name':'base','imported':False};lost={'name':'lost','imported':False}
+        app=Path(__file__).parents[1]/'chart/app'
+        for file in ['import-worker.py','import-worker-10.py']:
+            source=(app/file).read_text();start=source.index('in_database')
+            check=source[start:source.index('base = ' if file.endswith('-10.py') else 'base=installed',start)]
+            run=lambda modules:exec(check,{'installed':modules,'get_modules':lambda:['base']})
+            with self.subTest(file=file):
+                run(Modules([base,studio]))
+                with self.assertRaisesRegex(ValueError,'missing: lost$'):run(Modules([base,studio,lost]))
+                with self.assertRaisesRegex(ValueError,'missing: lost$'):run(WithoutField([base,lost]))
     def test_odoo_shell_uses_target_not_validation_database(self):
         from unittest.mock import patch
         with patch.dict('os.environ',{'HOST':'target-db-rw','PASSWORD':'target-password','PGHOST':'127.0.0.1','PGPASSWORD':'unused-local-trust','IMPORT_ADDONS_PATH':'/addons'},clear=True),patch.object(worker.subprocess,'run') as run:

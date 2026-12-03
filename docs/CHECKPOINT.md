@@ -16,10 +16,13 @@ note and that action preserve deployment and verification history.
   the custom modules installed in the check. The PRD database disk was grown from 2 to 5 GiB (owner approved).
 - **Live (PR 696, `platform-setup` 376):** imports accept a ZIP without `manifest.json` (Odoo.sh downloads have none).
   The version is then checked on the restored database. Rollback: 375.
-- **Not deployed:** the dump uses the `vector` extension (Odoo `ai` module), which the `odoo` role cannot create. Import
+- **Live (PR 697, main `78a99a9`, `platform-setup` 377; rollback 376):** the dump uses the `vector` extension (Odoo `ai` module), which the `odoo` role cannot create. Import
   apply and build restores now empty the database without dropping extensions `odoo` does not own (`clearSchema`), and
   skip their comments. Tested in a throwaway PGlite database. Each database that needs `vector` still needs it created
-  once by a superuser: `CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public` in database `odoo`.
+  once by a superuser: `CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public` in database `odoo`. Done for the Alfares PRD.
+- **Not deployed:** the second upload's check failed with "Installed addon code is missing: studio_customization". Odoo
+  Studio keeps that module in the database only (`imported` is set on `ir.module.module`). The import check now skips
+  imported modules, in both import workers.
 - **Open, not tested:** creating a Staging branch from a Production that uses `vector` (the CloudNativePG import), and
   restoring SaaS seeds that contain it. New projects do not get `vector` automatically for that reason.
 - **Disks:** the PRD database and rollback disks were each grown from 2 to 5 GiB (owner approved).
