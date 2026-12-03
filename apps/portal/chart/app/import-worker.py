@@ -109,14 +109,45 @@ def download(key,destination,expected_hash=None):
         if digest.hexdigest()!=expected_hash:raise ValueError('Import archive checksum mismatch')
 
 
-def restricted_sql(source,target):
+# Empties the application database as role odoo. Extensions another role installed in public (vector, for Odoo's ai module) stay:
+# odoo cannot create them again. Same text as clearSchema in builds.mjs; no single quotes (shell) and no $$ (Kubernetes).
+CLEAR_SCHEMA='''DO $hmlab$
+DECLARE q text; qs text[]; me oid := (SELECT oid FROM pg_roles WHERE rolname = current_user);
+BEGIN
+  SELECT array_agg(format($q$DROP SCHEMA IF EXISTS %I CASCADE$q$, nspname)) INTO qs FROM pg_namespace WHERE nspowner = me AND nspname <> $q$public$q$ AND nspname !~ $q$^pg_$q$;
+  FOREACH q IN ARRAY coalesce(qs, ARRAY[]::text[]) LOOP EXECUTE q; END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extnamespace = to_regnamespace($q$public$q$) AND extowner <> me) THEN
+    DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo; RETURN;
+  END IF;
+  SELECT array_agg(format($q$DROP EXTENSION IF EXISTS %I CASCADE$q$, extname)) INTO qs FROM pg_extension WHERE extnamespace = to_regnamespace($q$public$q$) AND extowner = me;
+  FOREACH q IN ARRAY coalesce(qs, ARRAY[]::text[]) LOOP EXECUTE q; END LOOP;
+  SELECT array_agg(format($q$DROP %s IF EXISTS public.%I CASCADE$q$, CASE relkind WHEN $q$v$q$ THEN $q$VIEW$q$ WHEN $q$m$q$ THEN $q$MATERIALIZED VIEW$q$ WHEN $q$S$q$ THEN $q$SEQUENCE$q$ WHEN $q$f$q$ THEN $q$FOREIGN TABLE$q$ ELSE $q$TABLE$q$ END, relname) ORDER BY relkind = $q$S$q$) INTO qs
+    FROM pg_class c WHERE relnamespace = to_regnamespace($q$public$q$) AND relkind IN ($q$r$q$, $q$p$q$, $q$v$q$, $q$m$q$, $q$S$q$, $q$f$q$)
+    AND NOT EXISTS (SELECT 1 FROM pg_depend WHERE classid = to_regclass($q$pg_class$q$) AND objid = c.oid AND deptype = $q$e$q$);
+  FOREACH q IN ARRAY coalesce(qs, ARRAY[]::text[]) LOOP EXECUTE q; END LOOP;
+  SELECT array_agg(format($q$DROP ROUTINE IF EXISTS %s CASCADE$q$, p.oid::regprocedure)) INTO qs FROM pg_proc p WHERE pronamespace = to_regnamespace($q$public$q$)
+    AND NOT EXISTS (SELECT 1 FROM pg_depend WHERE classid = to_regclass($q$pg_proc$q$) AND objid = p.oid AND deptype = $q$e$q$);
+  FOREACH q IN ARRAY coalesce(qs, ARRAY[]::text[]) LOOP EXECUTE q; END LOOP;
+  SELECT array_agg(format($q$DROP TYPE IF EXISTS public.%I CASCADE$q$, typname)) INTO qs FROM pg_type t WHERE typnamespace = to_regnamespace($q$public$q$) AND typtype IN ($q$e$q$, $q$d$q$)
+    AND NOT EXISTS (SELECT 1 FROM pg_depend WHERE classid = to_regclass($q$pg_type$q$) AND objid = t.oid AND deptype = $q$e$q$);
+  FOREACH q IN ARRAY coalesce(qs, ARRAY[]::text[]) LOOP EXECUTE q; END LOOP;
+END $hmlab$;
+'''
+
+
+def restricted_sql(source,target,skip_extension_comments=False):
     # Strip pg_dump's transport guards and replace them with an unpredictable psql guard.
     # Uploaded SQL cannot run client-side shell commands or read container credentials.
     key=secrets.token_hex(32)
     with source.open('rb') as incoming,target.open('wb') as out:
         out.write(('\\restrict '+key+'\n').encode())
+        copying=False
         for line in incoming:
             if re.fullmatch(rb'\\(?:un)?restrict [A-Za-z0-9]+\s*',line):continue
+            # Only an extension's owner may comment on it (vector belongs to the superuser).
+            if skip_extension_comments and not copying and line.startswith(b'COMMENT ON EXTENSION '):continue
+            if copying:copying=line.rstrip(b'\r\n')!=b'\\.'
+            elif line.startswith(b'COPY ') and line.rstrip().endswith(b'FROM stdin;'):copying=True
             out.write(line)
         out.write(('\n\\unrestrict '+key+'\n').encode())
 
@@ -126,8 +157,8 @@ def restore(source,replace=False):
     connection=psycopg2.connect(connect_timeout=15);connection.autocommit=True
     try:
         connection.cursor().execute('SELECT pg_advisory_lock(704821914241)')
-        if replace:subprocess.run(['psql','-X','-v','ON_ERROR_STOP=1','-c','DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo;'],check=True,stdout=subprocess.DEVNULL)
-        restricted_sql(source,ROOT/'restricted.sql')
+        if replace:subprocess.run(['psql','-X','-v','ON_ERROR_STOP=1','-c',CLEAR_SCHEMA],check=True,stdout=subprocess.DEVNULL)
+        restricted_sql(source,ROOT/'restricted.sql',skip_extension_comments=replace)
         # Each dump statement commits on its own; waiting for a disk flush per commit made a 34 MB dump take
         # 152 s instead of 5 s (measured 2026-11-26). synchronous_commit=off for this session only skips that
         # wait and, unlike --single-transaction, holds no lock per created table, so large databases cannot run
