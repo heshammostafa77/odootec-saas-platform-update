@@ -3,6 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: repositories with underscores in New project, `platform-setup` 374 (PR 694; 2026-12-03, owner approved)
+
+- **What:** New project accepts GitHub repositories with underscores, capitals or long names. The project name is derived
+  from the repository name and can be edited.
+- **Deploy:** main `4b07bf8` (archive `~/deploy-694-4b07bf8` on `k8s-cp01`), 12:36:54–12:38:55 UTC, each upgrade guarded on
+  the previous revision: `hmlab-terminal-assets` 18 → **19** (modules `abaefa385e08`), `platform-setup` 373 → **374** (smoke
+  test passed), `platform-ui-preview` 170 → **171** (`VITE_UI_DESIGN=sh`). Dry runs showed only this change; values unchanged.
+- **Checked:** `/healthz`, `/projects`, `/infrastructure` 200, `/github/login` 303; `/projects` serves `index-BpeHYGJH.js`.
+- **Open:** the signed-in New project check (a repository with underscores is selectable, editable Project name) is not done.
+- **Rollback:** platform-ui-preview 170, then platform-setup 373, then hmlab-terminal-assets 18.
+
 ## Live: Development database volumes are deleted, not left Released, `platform-setup` 373 (PR 687; 2026-12-02, owner approved)
 
 - **Found:** the Storage page warned "2 logical volume(s) are not Ready, not Bound". Both were Released `hmlab-lvm` PVs on
