@@ -65,7 +65,9 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
         fail('This environment is reserved for its managed restore.');
       if(await hasBuild(project)||await hasActive(project))fail('Wait for the current build or import to finish.');
       const deployment=await checked('/apis/apps/v1/namespaces/'+ns+'/deployments/'+pilot.workloadDeployment);
-      if(deployment.metadata.annotations?.[buildLock]||!deployment.status?.availableReplicas)fail('Wait until this environment is Ready.');
+      if(deployment.metadata.annotations?.[buildLock]||!deployment.status?.availableReplicas)fail(
+        deployment.spec.template.metadata?.annotations?.['hmlab.io/git-revision']||deployment.metadata.annotations?.[buildLock]?'Wait until this environment is Ready.':
+        'This environment has no successful build yet. Open its latest build, fix the error and rebuild, then upload the database.');
       const id=fields.managedRestore ? 'import-restore-'+project.slice(5) :
         'import-'+project.slice(0,20)+'-'+Date.now().toString(36)+'-'+randomBytes(3).toString('hex');
       const prefix=storage.prefix+'-imports/'+pilot.project+'/'+id;
