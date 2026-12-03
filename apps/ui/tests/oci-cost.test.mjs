@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {defaultInputs,estimate,mergeInputs,odooShCost,odooSize,validInputs} from '../src/oci-cost.ts';
+import {billOfMaterials,defaultInputs,estimate,mergeInputs,odooShCost,odooSize,validInputs} from '../src/oci-cost.ts';
 
 const clone = value => JSON.parse(JSON.stringify(value));
 
@@ -84,4 +84,16 @@ test('Odoo.sh comparison prices workers, storage and staging, and follows the bi
   assert.equal(merged.odoosh.billing, 'annual');
   assert.equal(merged.odoosh.workerAnnual, 60);
   assert.equal(validInputs(mergeInputs(null)), true);
+});
+
+test('the bill of materials adds up to the estimate for whole nodes, exact capacity and non-default prices', () => {
+  const variants = [defaultInputs, (() => { const v = clone(defaultInputs); v.cluster.wholeNodes = false; return v; })(),
+   (() => { const v = clone(defaultInputs); v.prices.okeClusterHour = 0.1; v.prices.loadBalancerHour = 0.0113; v.prices.loadBalancerMbpsHour = 0.0001; v.prices.archivedPercent = 0; v.units.saas.count = 0; return v; })()];
+  for (const inputs of variants) {
+    const e = estimate(inputs), rows = billOfMaterials(inputs, e);
+    assert.ok(Math.abs(rows.reduce((t, r) => t + r.monthly, 0) - e.total) < 1e-6, rows.reduce((t, r) => t + r.monthly, 0) + ' vs ' + e.total);
+    assert.ok(rows.every(r => r.quantity > 0 && Math.abs(r.quantity * r.unitPrice - r.monthly) < 1e-9 || r.quantity === 1));
+  }
+  const names = billOfMaterials(defaultInputs, estimate(defaultInputs)).map(r => r.name);
+  assert.ok(names.includes('OKE cluster (Basic)') && names.includes('Network Load Balancer'));
 });

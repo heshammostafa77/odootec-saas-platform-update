@@ -199,3 +199,44 @@ export function odooShCost(i:Inputs, kind:Kind){
  const staging = monthly ? o.stagingMonthly : o.stagingAnnual, dedicated = monthly ? o.dedicatedMonthly : o.dedicatedAnnual;
  return u.workers * worker + u.blockGb * gb + u.extraEnvironments * staging + (u.hosting === 'dedicated' ? dedicated : 0);
 }
+
+// Bill of materials: the OCI components the inputs need, with quantity, unit price and monthly cost. The rows add
+// up to the estimate's total.
+export type BomRow = {group:string; name:string; detail:string; quantity:number; unit:string; unitPrice:number; monthly:number};
+export function billOfMaterials(i:Inputs, e:Estimate):BomRow[]{
+ const p = i.prices, c = i.cluster, usable = c.usablePercent / 100, rows:BomRow[] = [];
+ const add = (group:string, name:string, detail:string, quantity:number, unit:string, unitPrice:number) => {
+  if (quantity > 0) rows.push({group, name, detail, quantity, unit, unitPrice, monthly:quantity * unitPrice});
+ };
+ const tier = p.blockVpus === 10 ? 'Balanced' : p.blockVpus === 0 ? 'Lower Cost' : p.blockVpus + ' VPU';
+ const gb = (value:number) => value.toLocaleString('en-US', {maximumFractionDigits:1});
+ // Compute: whole worker nodes (E5 Flex OCPU and memory are billed separately), or the exact reserved capacity.
+ if (c.wholeNodes) {
+  const shape = e.nodes + ' × ' + e.nodeOcpus + ' OCPU / ' + e.nodeMemoryGb + ' GB' + (c.spareNode ? ', one is spare' : '');
+  add('Kubernetes', 'Worker nodes: OCPU', 'E5 Flex, ' + shape, e.nodes * e.nodeOcpus, 'OCPU', p.ocpuHour * HOURS_PER_MONTH);
+  add('Kubernetes', 'Worker nodes: memory', 'E5 Flex, ' + shape, e.nodes * e.nodeMemoryGb, 'GB', p.memoryGbHour * HOURS_PER_MONTH);
+ } else {
+  add('Kubernetes', 'Compute: OCPU', 'reserved capacity, no whole-node rounding', e.reservedCpu / 2 / usable, 'OCPU', p.ocpuHour * HOURS_PER_MONTH);
+  add('Kubernetes', 'Compute: memory', 'reserved capacity, no whole-node rounding', e.reservedMemoryGb / usable, 'GB', p.memoryGbHour * HOURS_PER_MONTH);
+ }
+ rows.push({group:'Kubernetes', name:p.okeClusterHour > 0 ? 'OKE cluster (Enhanced)' : 'OKE cluster (Basic)', detail:'control plane' + (p.okeClusterHour > 0 ? '' : ', free; can be upgraded to Enhanced in place'),
+  quantity:1, unit:'cluster', unitPrice:p.okeClusterHour * HOURS_PER_MONTH, monthly:p.okeClusterHour * HOURS_PER_MONTH});
+ const lbHour = p.loadBalancerHour + p.loadBalancerMbps * p.loadBalancerMbpsHour;
+ rows.push({group:'Network', name:lbHour > 0 ? 'Flexible Load Balancer' : 'Network Load Balancer', detail:lbHour > 0 ? p.loadBalancerMbps + ' Mbps' : 'no hourly charge; egress is free up to 10 TB',
+  quantity:1, unit:'load balancer', unitPrice:lbHour * HOURS_PER_MONTH, monthly:lbHour * HOURS_PER_MONTH});
+ const block = blockRate(p), object = objectRate(p);
+ add('Storage', 'Boot volumes', e.nodes + ' nodes × ' + c.bootVolumeGb + ' GB, ' + tier, e.nodes * c.bootVolumeGb, 'GB', block);
+ add('Storage', 'Platform block volumes', tier, c.platformBlockGb, 'GB', block);
+ const archived = p.archivedPercent / 100;
+ const objectRows = (group:string, name:string, totalGb:number) => {
+  add(group, name + ': Object Storage Standard', 'recent backups', totalGb * (1 - archived), 'GB', p.objectGbMonth);
+  add(group, name + ': Object Storage Archive', 'older backups', totalGb * archived, 'GB', p.archiveGbMonth);
+ };
+ objectRows('Storage', 'Platform backups', c.platformObjectGb);
+ for (const u of e.units) {
+  const unit = i.units[u.kind];
+  add('Storage', kindLabels[u.kind] + ': block volumes', unit.count + ' clients × ' + unit.volumes + ' volume' + (unit.volumes === 1 ? '' : 's') + ', ' + gb(u.blockGb) + ' GB billed each, ' + tier, u.blockGb * u.count, 'GB', block);
+  objectRows('Storage', kindLabels[u.kind] + ' backups', unit.objectGb * u.count);
+ }
+ return rows;
+}

@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import {Figure} from './DigitalOceanEstimate';
-import {estimate,kindLabels,kinds,mergeInputs,odooShCost,odooSize,usersFor,validInputs,type Cluster,type Inputs,type Kind,type OdooSh,type Prices,type Sizing,type Unit} from './oci-cost';
+import {billOfMaterials,estimate,kindLabels,kinds,mergeInputs,odooShCost,odooSize,usersFor,validInputs,type Cluster,type Inputs,type Kind,type OdooSh,type Prices,type Sizing,type Unit} from './oci-cost';
 
 const storageKey = 'oci-cost-estimate-v2';
 const readSaved = ():Inputs => { try { const raw = localStorage.getItem(storageKey); return mergeInputs(raw ? JSON.parse(raw) : null); } catch { return mergeInputs(null); } };
@@ -32,6 +32,8 @@ export function OciCostEstimate(){
  const named = (kind:Kind) => 'up to ' + userCount(kind).named;
  const totalConcurrent = (() => { const t = kinds.reduce((s, k) => { const u = userCount(k), n = inputs.units[k].count; return [s[0] + u.concurrentLow * n, s[1] + u.concurrentHigh * n]; }, [0, 0]); return t[0] === t[1] ? String(t[0]) : t[0] + '–' + t[1]; })();
  const totalNamed = 'up to ' + kinds.reduce((s, k) => s + userCount(k).named * inputs.units[k].count, 0);
+ const bom = result ? billOfMaterials(inputs, result) : [];
+ const bomTotal = bom.reduce((t, r) => t + r.monthly, 0);
  const sh = (kind:Kind) => odooShCost(inputs, kind);
  const shTotal = valid ? kinds.reduce((t, k) => t + sh(k) * inputs.units[k].count, 0) : 0;
  const saving = result ? shTotal - result.total : 0;
@@ -74,6 +76,16 @@ export function OciCostEstimate(){
     <td>{u ? money(other * u.count - u.total) : '—'}</td>
    </tr>; })}</tbody><tfoot><tr><th scope="row" colSpan={5}>Total</th><td><strong>{money(result.total)}</strong></td><td><strong>{money(shTotal)}</strong></td><td><strong>{money(saving)}</strong><small className="infra-resource-detail">{pct(saving, shTotal)}</small></td></tr></tfoot></table></div>
    <p className="infra-note">Odoo.sh price for the same client: its workers, its disk size as Odoo.sh storage, and its staging environments, at the {inputs.odoosh.billing} billing prices below. A positive saving means OCI is cheaper. A negative one means Odoo.sh is cheaper, which happens with few clients because the OCI platform cost is paid whatever the number of clients. Odoo.sh includes backups in three locations, monitoring, CI, shell and the online editor in its price. Our OCI cost leaves out our own support and operations time, VAT and profit, and the Odoo Enterprise licence is extra on both sides. Odoo.sh worker sizes are not published, so the comparison assumes one worker covers about the same load as ours.</p>
+  </>}
+
+  {result && <>
+   <h3>Oracle OCI components</h3>
+   <div className="infra-table-wrap"><table style={{minWidth:900}}><thead><tr>
+    <th scope="col" style={{overflowWrap:'normal'}}>Group</th><th scope="col" style={{overflowWrap:'normal'}}>Component</th><th scope="col">Size or shape</th><th scope="col" style={{overflowWrap:'normal'}}>Quantity</th><th scope="col" style={{overflowWrap:'normal'}}>Unit price per month</th><th scope="col" style={{overflowWrap:'normal'}}>Monthly cost</th>
+   </tr></thead><tbody>{bom.map((r, n) => <tr key={n}>
+    <td>{r.group}</td><th scope="row">{r.name}</th><td>{r.detail}</td><td>{fixed(r.quantity, 1)} {r.unit}</td><td>{money(r.unitPrice)}</td><td><strong>{money(r.monthly)}</strong></td>
+   </tr>)}</tbody><tfoot><tr><th scope="row" colSpan={5}>Total</th><td><strong>{money(bomTotal)}</strong><small className="infra-resource-detail">{Math.abs(bomTotal - result.total) < 1e-6 ? 'matches the estimate' : 'differs from the estimate'}</small></td></tr></tfoot></table></div>
+   <p className="infra-note">Each line is an Oracle product at its list price, so the list can be used to price the setup in Oracle's own cost estimator. PostgreSQL, the Odoo pods, the portal, Store, billing, Demos engine and monitoring run inside the worker nodes, so they add no separate Oracle charge. Outbound data up to 10 TB a month is free and not counted.</p>
   </>}
 
   <details className="infra-estimate-inputs" open>
