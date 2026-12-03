@@ -103,6 +103,8 @@ spec:
     # portal: the serving environment is unchanged or rolled back and the build card names the cause, so
     # they no longer e-mail for the 7 days their Jobs are kept. A failed build *restore* Job (the
     # environment stays in maintenance: recovery required), off-site backups and every other Job still alert.
+    # Odoo upgrade requests (namespace odoo-upgrade, `up-<time>-<random>`) are left out for the same reason: the
+    # Upgrade tab shows Odoo's error, and a failed request never changes a database.
     - name: hmlab-jobs
       rules:
         # Post-deploy smoke test of the Projects portal (docs/PORTAL-SMOKE-TESTS.md). The failed hook Job is
@@ -124,7 +126,7 @@ spec:
             runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/docs/PORTAL-SMOKE-TESTS.md
         - alert: KubeJobFailed
           expr: |
-            kube_job_failed{job="kube-state-metrics", job_name!~"build-[a-f0-9]{32}-(copy|check|backup|refresh|upgrade)|platform-setup-smoke"} > 0
+            kube_job_failed{job="kube-state-metrics", job_name!~"build-[a-f0-9]{32}-(copy|check|backup|refresh|upgrade)|up-[0-9a-z]{8,9}-[0-9a-f]{8}|platform-setup-smoke"} > 0
           for: 15m
           labels:
             severity: warning
