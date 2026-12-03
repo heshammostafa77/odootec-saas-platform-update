@@ -89,7 +89,7 @@ class ImportZipTests(unittest.TestCase):
         app=Path(__file__).parents[1]/'chart/app'
         for file in ['import-worker.py','import-worker-10.py']:
             source=(app/file).read_text();start=source.index('in_database')
-            check=source[start:source.index('base = ' if file.endswith('-10.py') else 'base=installed',start)]
+            check=source[start:source.index('\nbase',start)]
             run=lambda modules:exec(check,{'installed':modules,'get_modules':lambda:['base']})
             with self.subTest(file=file):
                 run(Modules([base,studio]))
