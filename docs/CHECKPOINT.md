@@ -3,13 +3,16 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Live: k8s-w03 has 20 vCPU and 48 GB (2026-12-04, owner approved)
+## Live: k8s-w03 resized and opened for shared clients (2026-12-04, owner approved)
 
-- **Change:** VM 205 on `hmlab3` went from 8 vCPU / 32 GB to 20 vCPU / 48 GB with one restart (22:10 EET). Nothing but system
-  DaemonSets ran there. The 400 GiB `hmlab-lvm` disk and the `odootec.io/pool=dedicated` taint are unchanged.
-- **Rollback:** shut down VM 205, restore `cores: 8` and `memory: 32768` (copy in `hmlab3:/root/205.conf.bak-20261204`), start it.
-- **Open:** the owner wants w03 opened for shared clients and a new k8s-w04 for dedicated hosting. Its disks are on
-  `nvme-dedicated`, which is not replicated to `hmlab2`.
+- **Change:** VM 205 on `hmlab3` went from 8 vCPU / 32 GB to 20 vCPU / 48 GB. Its disks moved from `nvme-dedicated` to
+  `nvme-fast`, with replication job `205-0` to `hmpve` every 15 minutes. The `odootec.io/pool=dedicated` taint and label were
+  removed from the node and from `/etc/default/kubelet`. A test pod with an `hmlab-lvm` volume ran on w03 before it was opened.
+- **Undo:** taint and label the node again (`/root/kubelet.default.bak-20261204` on w03). VM config copies are in `hmlab3:/root/`
+  (`205.conf.bak-20261204`, `205.conf.bak-20261204-move`); the old disks are kept as `nvme-dedicated/old-w03-disk-0` and `-1`.
+- **Not applied yet:** the higher `tenant-capacity` quota in `providers/hmlab/manifests/project-limits.yaml` (40 CPU, 72 GiB, 200
+  pods, 120 claims, 600 GiB). Apply after the owner approves: `kubectl apply -f providers/hmlab/manifests/project-limits.yaml`.
+- **Planned:** a new k8s-w04 for dedicated hosting.
 
 ## Live: Capacity tab plans any client size, `platform-setup` 385 (PR 713, main `e8e18f4`; 2026-12-04, owner approved)
 

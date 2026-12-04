@@ -31,7 +31,7 @@ SFP+ card; the Platinum has no 10 GbE card.
 | Storage ID | Where | Backing |
 | --- | --- | --- |
 | `nvme-fast` | both (same name, local to each) | Gold: 4x Samsung 980 PRO, two ZFS mirrors. Platinum: 4 TB WD SN5000. |
-| `nvme-dedicated` | `hmlab3` only | 2 TB Samsung 970 EVO, ZFS. Disks of k8s-w03. |
+| `nvme-dedicated` | `hmlab3` only | 2 TB Samsung 970 EVO, ZFS. Free since 2026-12-04 (only the old k8s-w03 disk copies `old-w03-disk-0/1`). |
 | `hdd-bulk` | `hmlab3` only | 14 TB HDD, ZFS. Slow VMs; dataset `hdd-bulk/rustfs-copy`. |
 | `hmlab-16tb` | `hmpve` only | 16 TB HDD (ext4). RustFS VM data and the PBS copy. |
 | `local`, `local-lvm` | both | Boot disks. |
@@ -45,7 +45,7 @@ SFP+ card; the Platinum has no 10 GbE card.
 | 202 | k8s-w01 (10.0.0.52) | hmpve | `nvme-fast` | `202-0` → hmlab3 |
 | 203 | k8s-w02 (10.0.0.53) | hmlab3 | `nvme-fast` | `203-0` → hmpve |
 | 204 | hmlab-backup / RustFS (10.0.0.54) | hmpve | `hmlab-16tb` | none (backed up by PBS) |
-| 205 | k8s-w03 (10.0.0.55) | hmlab3 | `nvme-dedicated` | none (no matching pool on the Gold); nightly PBS only |
+| 205 | k8s-w03 (10.0.0.55) | hmlab3 | `nvme-fast` | `205-0` → hmpve |
 | 210 | CI runner (10.0.0.80), 48 vCPU / 96 GiB, 20 runners of 4 CPU / 6 GiB | hmlab3 | `nvme-fast` | `210-0` → hmpve |
 | 211 | CI publish (10.0.0.81) | hmpve | `nvme-fast` | `211-0` → hmlab3 |
 
@@ -58,11 +58,10 @@ storage; since 2026-12-02 copies are also on `hmlab3`'s `local` (`/var/lib/vz/sn
 `k8s-cp01`, `k8s-w01`, `k8s-w02`, `k8s-w03`, all v1.37.2, Ubuntu 24.04, containerd 2.2.1. The cluster still has a
 single control plane; losing the Gold stops the API until k8s-cp01 is started from its replica on `hmlab3`.
 
-**k8s-w03** is the dedicated-hosting test node: 20 vCPU, 48 GB (since 2026-12-04; before: 8 vCPU, 32 GB), 100 GB system disk and a 400 GB `hmlab-lvm` data disk.
-Its kubelet registers with label `odootec.io/pool=dedicated` and taint `odootec.io/pool=dedicated:NoSchedule`
-(`/etc/default/kubelet`), so only pods that tolerate the taint (and system DaemonSets) run there. The OpenEBS LVM node
-plugin tolerates the taint (`openebs-lvm` Helm revision 2, `providers/hmlab/manifests/openebs-lvm/values.yaml`).
-Built by cloning template 9000 on the Gold to `nvme-fast`, then offline `qm migrate 205 hmlab3 --targetstorage nvme-dedicated`.
+**k8s-w03** is a shared worker since 2026-12-04: 20 vCPU, 48 GB, 100 GB system disk and a 400 GB `hmlab-lvm` data disk,
+both on `nvme-fast` and replicated to the Gold. It was the dedicated-hosting test node until then; its taint and label
+`odootec.io/pool=dedicated` are gone, also from `/etc/default/kubelet`. The OpenEBS LVM node plugin still tolerates that
+taint, for a future dedicated worker (k8s-w04, planned; the Gold has more free memory than the Platinum).
 
 ## Backups
 

@@ -10,7 +10,7 @@ preserve historical milestones and their original follow-ups.
 **Proxmox two-host cluster (2026-12-02).** HMLAB now runs on the two HP Z6 G4 hosts, `hmlab2` (Gold) and `hmlab3`
 (Platinum), as Proxmox cluster `hmlab`. The Mini PC `hmlab` only provides the cluster vote. VMs replicate between the
 hosts every 15 minutes, and Proxmox Backup Server on `hmlab3` takes nightly backups, copied to the Gold. `k8s-w02` and
-the dedicated test node `k8s-w03` run on `hmlab3`. Older paragraphs below that place all VMs on one host are
+the shared worker `k8s-w03` run on `hmlab3`. Older paragraphs below that place all VMs on one host are
 historical. See [handover 18](docs/handover/18-proxmox-two-host-cluster.md).
 
 **SaaS PostgreSQL CPU.** New SaaS instances default to a 1-core PostgreSQL
