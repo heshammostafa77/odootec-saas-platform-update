@@ -59,6 +59,20 @@ Known gaps: the PostgreSQL CPU and memory panels of a shared demo show no data (
 Production size screen, the subscription user count and the runtime facts read `<project>-db` and do not apply
 to shared demos.
 
+## Memory growth
+
+Hesham's rule (2026-12-04): when the shared cluster's memory use reaches 80%, give it 1 GiB more, and keep
+applying the same rule at the new size. The demo engine checks every 5 minutes: if the busiest instance has used
+at least 80% of its memory request for 15 minutes (Prometheus, `container_memory_working_set_bytes`), it raises
+the request and limit by 512 MiB per instance, so 1 GiB for the pair (3 GiB, then 4, 5, 6). It patches only
+`spec.resources.*.memory` on the live Cluster and then waits an hour; it does nothing while the cluster is not
+healthy. The ceiling is `github.demos.sharedDatabase.maxMemoryMi` per instance (3072 on HMLAB, so 6 GiB for both);
+leave it out to turn growth off. It never lowers memory.
+
+Each change restarts the instances one at a time with a switchover, so the demos reconnect for a few seconds.
+Alert `HMLABDemoDatabaseMemoryHigh` (over 90% of the request for 30 minutes) means it is at the ceiling or could
+not resize. To lower it by hand, patch the same fields (never re-apply the Cluster document).
+
 ## Moving existing demos
 
 Hesham chose to move the demos created before the shared cluster instead of waiting for them to expire. With

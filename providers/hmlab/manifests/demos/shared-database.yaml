@@ -70,6 +70,8 @@ spec:
   storage:
     storageClass: hmlab-lvm
     size: 15Gi
+  # Starting size. The demo engine raises the memory by 512 MiB per instance when one has used 80% of its
+  # request for 15 minutes, up to github.demos.sharedDatabase.maxMemoryMi; the live Cluster may be larger.
   resources:
     requests: {cpu: 250m, memory: 1536Mi}
     limits: {cpu: "2", memory: 2Gi}
@@ -199,6 +201,19 @@ spec:
             summary: A demo database on the shared demo cluster is above 2 GiB.
             description: >-
               {{ $labels.datname }} is {{ $value | humanize1024 }}B. Check the demo, or delete it if it is no longer needed.
+        # The engine adds memory at 80% of the request (up to its ceiling); 90% for 30 minutes means it could not.
+        - alert: HMLABDemoDatabaseMemoryHigh
+          expr: >-
+            max(container_memory_working_set_bytes{namespace="demos-projects",container="postgres",pod=~"demos-shared-db-[0-9]+"})
+            / max(kube_pod_container_resource_requests{namespace="demos-projects",container="postgres",pod=~"demos-shared-db-[0-9]+",resource="memory"}) > 0.9
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: The shared demo database is using over 90% of its memory request.
+            description: >-
+              The demo engine raises it automatically up to github.demos.sharedDatabase.maxMemoryMi. If this fires, it is at that
+              ceiling or could not resize (engine log "Shared demo database: memory"). Raise the ceiling or add capacity.
         - alert: HMLABDemoDatabaseNoStandby
           expr: max(cnpg_pg_replication_streaming_replicas{namespace="demos-projects",cnpg_cluster="demos-shared-db"}) < 1
           for: 15m

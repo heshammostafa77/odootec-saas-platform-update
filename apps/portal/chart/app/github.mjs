@@ -1,5 +1,5 @@
 import {saasSizingDefaults,validSaasSizing,saasProvisioningOverrides,saasWorkloadResources,demoSaasSizing} from './saas-sizing.mjs';
-import { databaseClusterPath, databaseTarget, sharedDatabaseReady, sharedDatabaseSettings, sharedDatabaseSupports } from './shared-database.mjs';
+import { databaseClusterPath, databaseTarget, sharedDatabaseMemory, sharedDatabaseReady, sharedDatabaseSettings, sharedDatabaseSupports } from './shared-database.mjs';
 import { moveCandidate, moveInProgress, sharedDatabaseMover } from './shared-database-move.mjs';
 import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
 import {saasRetirement} from './saas-retirement.mjs';
@@ -2630,7 +2630,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const databaseMover = demoMode && sharedDemoDatabase && sharedDatabaseMover({ kubernetes, settings: sharedDemoDatabase,
       save: (record, data) => saveManaged(record, data), postgresImage: config.provisioning?.postgresImage,
       busy: async project => Boolean(await builds.hasActive(project) || await imports?.hasActive(project)) });
+    // Raises the shared demo database's memory when it is nearly full (sharedDatabase.maxMemoryMi).
+    const databaseMemory = demoMode && sharedDemoDatabase?.maxMemoryMi && config.prometheusUrl && sharedDatabaseMemory({ kubernetes,
+      settings: sharedDemoDatabase, namespace: config.provisioning.namespace, prometheusUrl: config.prometheusUrl });
     const tick = async () => {
+      if (databaseMemory) await databaseMemory.check().catch(error =>
+        console.error('Shared demo database: memory check will retry:', String(error?.message || error).slice(0, 300)));
       try {
         const active = record => record?.data.saasOrderId && !record.data.deleting && ['queued','provisioning'].includes(record.data.saasPhase);
         const pending = (await dynamicProjects()).map(p => p.record).filter(active);
