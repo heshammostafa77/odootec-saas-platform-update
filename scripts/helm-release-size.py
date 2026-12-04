@@ -18,7 +18,8 @@ import tempfile
 
 LIMIT = 1048576
 # 94% since 2026-12-01 (owner's choice, live Development instances). github.mjs.gz moved to the terminal-assets
-# modules ConfigMap the same day (portal ~76%); move the next largest module there before raising this again.
+# modules ConfigMap the same day (portal ~76%), builds.mjs.gz on 2026-12-04 (shared demo database); move the next
+# largest module there before raising this again.
 BUDGET = int(LIMIT * 0.94)
 
 
