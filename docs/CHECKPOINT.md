@@ -3,6 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: Capacity tab plans client sizes, real clients, disk and imports, `platform-setup` 385 (PR 713, main `e8e18f4`; 2026-12-04, owner approved)
+
+- **Change:** Infrastructure → Capacity has client sizes, "Like" presets copied from running clients, disk and import sizes,
+  Development and Build kinds, and what still fits if a worker fails.
+- **Deploy:** `platform-setup` 384 → **385** (only `infrastructure.mjs` changed, values unchanged, smoke test passed),
+  `platform-ui-preview` 175 → **176**. `hmlab-terminal-assets` stays at 20. Source and UI build: `~/deploy-713` on `k8s-cp01`.
+  Rollback: `platform-ui-preview` 175, then `platform-setup` 384.
+- **Checked:** the signed-in tab loads with no console errors and `/api/infrastructure` returns `capacityPlan` with no errors.
+- **Found (17:27 UTC):** 23 more Production projects or 44 Staging copies fit now, but 0 and 1 if a worker fails (about 1 GiB of
+  memory left). New environments go to `k8s-w01` and `k8s-w02` only; `k8s-w03` is tainted `odootec.io/pool=dedicated`.
+
 ## Live: Running environments shows Odoo and PostgreSQL separately, `platform-setup` 384 (PRs 710, 711, main `5e48032`; 2026-12-04, owner approved)
 
 - **Change:** Infrastructure → Running environments has separate Odoo and database columns for memory and CPU, the database
