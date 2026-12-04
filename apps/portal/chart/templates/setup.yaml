@@ -67,6 +67,8 @@ data:
 {{ .Files.Get "app/tenant-password.mjs" | indent 4 }}
   shared-database.mjs: |
 {{ .Files.Get "app/shared-database.mjs" | indent 4 }}
+  shared-database-move.mjs: |
+{{ .Files.Get "app/shared-database-move.mjs" | indent 4 }}
   project-audit.mjs: |
 {{ .Files.Get "app/project-audit.mjs" | indent 4 }}
   session-revocations.mjs: |

@@ -3,9 +3,11 @@
 // (providers/hmlab/manifests/demos/shared-database.yaml), both named demo_<project>. The cluster's pg_hba
 // lets a login open only the database with its own name ("sameuser") and rejects everything else, so one
 // demo can never reach another's data. The login is a CloudNativePG managed role whose password lives only
-// in the demo's own Secret <project>-db-app; the database is a CloudNativePG Database owned by that role.
+// in the demo's own Secret <project>-shared-db (not <project>-db-app, which a demo moved from its own cluster still
+// has until that cluster is deleted); the database is a CloudNativePG Database owned by that role.
 // A demo record keeps the cluster it was created on (sharedDatabase), so turning the setting off only
-// changes new demos; demos created before keep their own cluster until they are deleted.
+// changes new demos; demos created before keep their own cluster until they are deleted or moved
+// (shared-database-move.mjs).
 import { newTenantCredential } from './tenant-secrets.mjs';
 
 const projectLabel = 'hmlab.io/project';
@@ -13,18 +15,20 @@ const api = '/apis/postgresql.cnpg.io/v1/namespaces/';
 const droppedRetentionMs = 86400000;
 const namePattern = /^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$/;
 
-// github.demos.sharedDatabase → null (off) or { cluster, connectionLimit }.
+// github.demos.sharedDatabase → null (off) or { cluster, connectionLimit, moveExisting }.
+// moveExisting: move demos that still have their own cluster onto the shared one (shared-database-move.mjs).
 export function sharedDatabaseSettings(input) {
   if (input === undefined || input === null || input.enabled === false) return null;
   if (typeof input !== 'object' || Array.isArray(input) || input.enabled !== true ||
-      Object.keys(input).some(key => !['enabled', 'cluster', 'connectionLimit'].includes(key)))
-    throw Error('github.demos.sharedDatabase must be {enabled, cluster, connectionLimit}.');
+      Object.keys(input).some(key => !['enabled', 'cluster', 'connectionLimit', 'moveExisting'].includes(key)))
+    throw Error('github.demos.sharedDatabase must be {enabled, cluster, connectionLimit, moveExisting}.');
+  if (![undefined, true, false].includes(input.moveExisting)) throw Error('github.demos.sharedDatabase.moveExisting must be true or false.');
   const cluster = input.cluster ?? 'demos-shared-db';
   const connectionLimit = input.connectionLimit ?? 20;
   if (!namePattern.test(cluster)) throw Error('github.demos.sharedDatabase.cluster must be a Kubernetes name.');
   if (!Number.isInteger(connectionLimit) || connectionLimit < 5 || connectionLimit > 100)
     throw Error('github.demos.sharedDatabase.connectionLimit must be between 5 and 100.');
-  return { cluster, connectionLimit };
+  return { cluster, connectionLimit, moveExisting: input.moveExisting === true };
 }
 
 // The login and database name of a demo in the shared cluster: demo_ + the project name, '-' → '_'.
@@ -39,7 +43,7 @@ export function databaseTarget(environment, data, project = environment) {
   const cluster = environment === project && data?.sharedDatabase;
   if (!cluster) return { shared: false, cluster: environment + '-db', host: environment + '-db-rw', name: 'odoo', user: 'odoo', secret: environment + '-db-app' };
   const role = sharedDatabaseRole(environment);
-  return { shared: true, cluster, host: cluster + '-rw', name: role, user: role, secret: environment + '-db-app', resource: environment + '-db' };
+  return { shared: true, cluster, host: cluster + '-rw', name: role, user: role, secret: environment + '-shared-db', resource: environment + '-db' };
 }
 export const databaseClusterPath = (namespace, target) => api + namespace + '/clusters/' + target.cluster;
 
@@ -47,7 +51,8 @@ export const databaseClusterPath = (namespace, target) => api + namespace + '/cl
 export function deploymentDatabase(env = []) {
   const value = name => env.find(item => item.name === name)?.value;
   const name = value('HMLAB_DATABASE') || 'odoo';
-  return { host: value('HOST'), user: value('USER') || 'odoo', name, shared: name !== 'odoo' };
+  const secret = env.find(item => item.name === 'PASSWORD')?.valueFrom?.secretKeyRef?.name;
+  return { host: value('HOST'), user: value('USER') || 'odoo', name, secret, shared: name !== 'odoo' };
 }
 
 const roleSpec = (target, settings) => ({

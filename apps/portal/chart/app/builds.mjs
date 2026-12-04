@@ -17,7 +17,7 @@ import { effectiveDevelopmentSettings } from './development-settings.mjs';
 import { branchVersion, developmentRelease } from './branch-releases.mjs';
 import { cacheName, checkRequirements, dependencyJob, dependencyKey, dependencySettings, pipFailure, publishedResult, rootRequirements, unsupportedReason, validImage } from './python-deps.mjs';
 import { trimArchive } from './source-archive.mjs';
-// Empties the application database as role odoo. Extensions another role installed in public (vector, for Odoo's ai module) stay:
+// Empties the application database as its owner (odoo, or a demo login on the shared demo database). Extensions another role installed in public (vector, for Odoo's ai module) stay:
 // odoo cannot create them again. Same text as CLEAR_SCHEMA in import-worker.py; no single quotes (shell) and no $$ (Kubernetes).
 export const clearSchema = `DO $hmlab$
 DECLARE q text; qs text[]; keep oid[]; me oid := (SELECT oid FROM pg_roles WHERE rolname = current_user);
@@ -27,7 +27,7 @@ BEGIN
   keep := ARRAY(SELECT e.oid FROM pg_extension e LEFT JOIN pg_available_extension_versions v ON v.name = e.extname AND v.version = e.extversion
     WHERE e.extnamespace = to_regnamespace($q$public$q$) AND (e.extowner <> me OR (v.superuser AND NOT v.trusted)));
   IF cardinality(keep) = 0 THEN
-    DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo; RETURN;
+    DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION CURRENT_USER; RETURN;
   END IF;
   SELECT array_agg(format($q$DROP EXTENSION IF EXISTS %I CASCADE$q$, extname)) INTO qs FROM pg_extension WHERE extnamespace = to_regnamespace($q$public$q$) AND NOT oid = ANY(keep);
   FOREACH q IN ARRAY coalesce(qs, ARRAY[]::text[]) LOOP EXECUTE q; END LOOP;
@@ -464,8 +464,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   function productionDatabase(state) {
     const env = state.previous?.template?.spec?.containers?.find(c => c.name === 'odoo')?.env;
     const live = deploymentDatabase(env);
-    return live.shared ? { ...live, cluster: live.host.replace(/-rw$/, '') }
-      : { host: state.environment + '-db-rw', user: 'odoo', name: 'odoo', shared: false, cluster: state.environment + '-db' };
+    return live.shared ? { ...live, cluster: live.host.replace(/-rw$/, ''), secret: live.secret || state.environment + '-shared-db' }
+      : { host: state.environment + '-db-rw', user: 'odoo', name: 'odoo', shared: false, cluster: state.environment + '-db', secret: state.environment + '-db-app' };
   }
   function pg(state, command, production = false) {
     const locked = production && settings.backups?.enabled;
@@ -479,7 +479,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       securityContext: { runAsNonRoot: true, runAsUser: 26, runAsGroup: 26, allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
       env: [{ name: 'PGHOST', value: production ? productionDatabase(state).host : '127.0.0.1' },
         { name: 'PGUSER', value: production ? productionDatabase(state).user : 'odoo' }, { name: 'PGDATABASE', value: production ? productionDatabase(state).name : 'odoo' },
-        ...(production ? [secretEnv('PGPASSWORD', state.environment + '-db-app', 'password')] : [])],
+        ...(production ? [secretEnv('PGPASSWORD', productionDatabase(state).secret, 'password')] : [])],
       resources: { requests: { cpu: '50m', memory: '64Mi' }, limits: { cpu: '1', memory: '512Mi' } },
       volumeMounts: [{ name: 'backups', mountPath: '/backups' }] };
   }

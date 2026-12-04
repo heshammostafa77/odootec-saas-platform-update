@@ -1,6 +1,7 @@
 # Shared PostgreSQL for demos
 
-Status: built 2026-12-04, plan approved by Hesham (thread "Move demos to a shared database"). Not yet deployed.
+Status: built 2026-12-04 (PR 716, merged), plan approved by Hesham (thread "Move demos to a shared database"). Moving
+the existing demos added in a second PR. Not yet deployed.
 
 ## What it does
 
@@ -22,7 +23,8 @@ Measured 2026-12-04: six idle demos used 497 MiB together on average (689 MiB pe
 - `pg_hba`: `host sameuser all all scram-sha-256`, then `host all all all reject`. A login can open only the
   database with its own name; every other network connection is refused before CloudNativePG's default rule.
 - Each login is a CloudNativePG managed role: login only, no superuser, createdb, createrole, replication or
-  bypassrls, connection limit 20. Its random password lives only in the demo's Secret `<project>-db-app`.
+  bypassrls, connection limit 20. Its random password lives only in the demo's Secret `<project>-shared-db`
+  (`<project>-db-app` is CloudNativePG's Secret of a demo's own cluster, which a moved demo keeps until it is deleted).
 - Each database is a CloudNativePG `Database` owned by that login (reclaim policy `delete`), connection limit 20.
 - Odoo runs with `--no-database-list` (admission policy) and `--db_maxconn=14`.
 - Network: the cluster admits port 5432 only from demo Odoo pods and the engine's labelled build jobs, plus
@@ -40,10 +42,40 @@ Measured 2026-12-04: six idle demos used 497 MiB together on average (689 MiB pe
 - `project-delete.mjs`: after Odoo and the jobs stop, the `Database` is deleted (PostgreSQL drops it), then the
   login is marked absent (CloudNativePG drops it) and the Secret is deleted. Absent logins older than a day are
   removed from the list.
+- `shared-database-move.mjs`: moves demos that still have their own cluster (below).
 - Projects, Staging, Development and managed SaaS are unchanged: they never have `sharedDatabase`.
 
 Known gaps: the PostgreSQL CPU and memory panels of a shared demo show no data (the server is shared); the
-Production size screen does not apply to shared demos.
+Production size screen, the subscription user count and the runtime facts read `<project>-db` and do not apply
+to shared demos.
+
+## Moving existing demos
+
+Hesham chose to move the demos created before the shared cluster instead of waiting for them to expire. With
+`github.demos.sharedDatabase.moveExisting: true` the engine moves them one at a time (`shared-database-move.mjs`).
+The move state is in the demo record (`sharedDatabaseMove`, JSON with `phase`):
+
+| Phase | What happens |
+| --- | --- |
+| `stopping` | Odoo is scaled to 0 under the rollout lock (`hmlab.io/build-lock: shared-database-move`). The Demos portal shows the demo as busy. |
+| `preparing` | The login, database and Secret `<project>-shared-db` are created in the shared cluster. |
+| `copying` | Job `<project>-db-move` (policy `<project>-db-move`: DNS and port 5432 of both clusters only) dumps `<project>-db`, restores it as the demo login in one transaction, and compares the counts of users, partners, attachments and installed modules. |
+| `switching` | Odoo's container gets the shared host, login, database and Secret (the same settings a new shared demo gets); policy `<project>-shared-db-egress` lets Odoo reach the shared cluster; `<project>-job-db` is removed so builds recreate it; the record gets `sharedDatabase`. |
+| `starting`, `verifying` | Odoo starts with its old replica count. Once it is available, `<project>-db` is hibernated (`cnpg.io/hibernation: on`): its volume stays as the way back until the demo is deleted, which removes it. |
+| `done` | Moved. |
+
+Each demo is down for about a minute or two. Before `switching`, a failed copy, different counts, a build or
+import during the copy, or 30 minutes without finishing put Odoo back on its own cluster untouched (`failing`),
+drop the new database and login, and stop at `failed`; that demo is not tried again and keeps its own cluster
+until it expires. If Odoo is not available 15 minutes after the switch, the phase is `unavailable` and the old
+cluster stays running for a look. A move under way finishes even if `moveExisting` is turned off.
+
+Watch: `kubectl get jobs -n demos-projects -l hmlab.io/database-move` and the engine log
+(`Shared demo database: moving ...`, `moved ...`). The Job's log prints both sets of counts.
+
+Way back for one moved demo (manual, owner only): remove the hibernation annotation from `<project>-db`, wait
+for it to be ready, and set the record's `sharedDatabase` to empty and the Odoo container back to
+`<project>-db-rw` / `odoo` (a new demo is usually quicker).
 
 ## Rollout (each step needs Hesham's approval)
 
@@ -52,8 +84,8 @@ Production size screen does not apply to shared demos.
 3. Engine deploy with `github.demos.sharedDatabase.enabled: true` (`environments/hmlab-demos/engine.yaml`).
 4. Live test: create a demo, sign in, check that its login cannot open another demo's database, stop, start,
    delete, and check that its database and login are gone.
-
-Existing demos keep their own cluster until they expire (at most 15 days).
+5. Turn on `moveExisting` (`environments/hmlab-demos/engine.yaml`) and deploy the engine. Check each demo after
+   its move: sign in, and see that its data is there. Then the old clusters' memory bookings are free.
 
 ## Rollback
 

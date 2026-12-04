@@ -77,6 +77,9 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
     group('networking.k8s.io/v1', 'networkpolicies') + '/' + name + '-odoo',
     group('networking.k8s.io/v1', 'networkpolicies') + '/' + jobDatabasePolicyName(name),
     group('networking.k8s.io/v1', 'networkpolicies') + '/' + databaseImportPolicyName(name),
+    // A demo moved onto the shared demo database (shared-database-move.mjs).
+    group('networking.k8s.io/v1', 'networkpolicies') + '/' + name + '-shared-db-egress',
+    group('networking.k8s.io/v1', 'networkpolicies') + '/' + name + '-db-move',
     core + '/secrets/' + name + '-connect',
     ...(settings.backups?.enabled ? [group('batch/v1', 'cronjobs') + '/' + name + '-daily'] : [])
   ];
@@ -169,6 +172,13 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
   // A demo on the shared demo database: drop its database and login there; the shared cluster stays.
   const target = databaseTarget(name, pilot.parentStateName ? null : pilot.record?.data);
   if (target.shared) await wait(() => removeSharedDatabase(kubernetes, namespace, target, name), 'the demo database to be dropped');
+  // A move onto the shared cluster that never switched may have left a login and database there.
+  let move = null;
+  try { move = JSON.parse(pilot.record?.data?.sharedDatabaseMove || 'null'); } catch {}
+  if (!target.shared && !pilot.parentStateName && move?.cluster && move.phase !== 'failed') {
+    const leftover = databaseTarget(name, { sharedDatabase: move.cluster });
+    await wait(() => removeSharedDatabase(kubernetes, namespace, leftover, name), 'the unused demo database to be dropped');
+  }
   // Keep PostgreSQL ingress closed until its pods are gone.
   const databasePolicy = group('networking.k8s.io/v1', 'networkpolicies') + '/' + databasePolicyName(name);
   const policy = await owned(databasePolicy);

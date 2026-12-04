@@ -10,7 +10,7 @@ const project = 'saas-6558530a';
 const role = 'demo_saas_6558530a';
 const clusterPath = '/apis/postgresql.cnpg.io/v1/namespaces/demos-projects/clusters/demos-shared-db';
 const databasePath = '/apis/postgresql.cnpg.io/v1/namespaces/demos-projects/databases/' + project + '-db';
-const secretPath = '/api/v1/namespaces/demos-projects/secrets/' + project + '-db-app';
+const secretPath = '/api/v1/namespaces/demos-projects/secrets/' + project + '-shared-db';
 
 // A tiny API server: objects by path, collection POSTs, merge PATCH with resourceVersion checks, DELETE.
 function fakeKubernetes(initial = {}) {
@@ -49,7 +49,9 @@ const sharedCluster = (roles = []) => ({ apiVersion: 'postgresql.cnpg.io/v1', ki
 test('the setting is off unless enabled, and its values are bounded', () => {
   assert.equal(sharedDatabaseSettings(undefined), null);
   assert.equal(sharedDatabaseSettings({ enabled: false }), null);
-  assert.deepEqual(sharedDatabaseSettings({ enabled: true }), { cluster: 'demos-shared-db', connectionLimit: 20 });
+  assert.deepEqual(sharedDatabaseSettings({ enabled: true }), { cluster: 'demos-shared-db', connectionLimit: 20, moveExisting: false });
+  assert.equal(sharedDatabaseSettings({ enabled: true, moveExisting: true }).moveExisting, true);
+  assert.throws(() => sharedDatabaseSettings({ enabled: true, moveExisting: 'yes' }));
   assert.throws(() => sharedDatabaseSettings({ enabled: true, connectionLimit: 1000 }));
   assert.throws(() => sharedDatabaseSettings({ enabled: true, cluster: 'Bad Name' }));
   assert.throws(() => sharedDatabaseSettings({ enabled: true, superuser: true }));
@@ -62,7 +64,7 @@ test('every project, Staging and Development target keeps its own cluster, datab
       host: environment + '-db-rw', name: 'odoo', user: 'odoo', secret: environment + '-db-app' });
   }
   assert.deepEqual(databaseTarget(project, { sharedDatabase: 'demos-shared-db' }), { shared: true, cluster: 'demos-shared-db',
-    host: 'demos-shared-db-rw', name: role, user: role, secret: project + '-db-app', resource: project + '-db' });
+    host: 'demos-shared-db-rw', name: role, user: role, secret: project + '-shared-db', resource: project + '-db' });
   assert.equal(sharedDatabaseRole('saas-a'), 'demo_saas_a');
   assert.throws(() => sharedDatabaseRole('x;drop'));
 });
@@ -85,7 +87,7 @@ test('a shared demo gets its own login, database and Secret, and no cluster of i
   assert.equal(secret.metadata.labels['hmlab.io/project'], project);
   const roles = k.store.get(clusterPath).spec.managed.roles;
   assert.deepEqual(roles.map(r => [r.name, r.ensure, r.login, r.superuser, r.createdb, r.createrole, r.replication, r.connectionLimit, r.passwordSecret.name]),
-    [[role, 'present', true, false, false, false, false, 20, project + '-db-app']]);
+    [[role, 'present', true, false, false, false, false, 20, project + '-shared-db']]);
   const database = k.store.get(databasePath);
   assert.deepEqual(database.spec, { name: role, owner: role, cluster: { name: 'demos-shared-db' }, ensure: 'present',
     databaseReclaimPolicy: 'delete', connectionLimit: 20 });
@@ -96,13 +98,13 @@ test('a shared demo gets its own login, database and Secret, and no cluster of i
   assert.equal(env.USER, role);
   assert.equal(env.HMLAB_DATABASE, role);
   assert.equal(env.HMLAB_SESSION_DSN, 'postgresql://' + role + ':$(PASSWORD)@demos-shared-db-rw:5432/' + role);
-  assert.deepEqual(odoo.env.find(e => e.name === 'PASSWORD').valueFrom.secretKeyRef, { name: project + '-db-app', key: 'password' });
+  assert.deepEqual(odoo.env.find(e => e.name === 'PASSWORD').valueFrom.secretKeyRef, { name: project + '-shared-db', key: 'password' });
   assert.deepEqual(odoo.args.slice(0, 4), ['odoo', '-d', role, '--no-database-list']);
   assert.ok(odoo.args.includes('--db_maxconn=14'));
   assert.match(odoo.command[2], new RegExp('-d ' + role + ' -qAt'));
   const policy = k.calls.find(call => call.body?.kind === 'NetworkPolicy' && call.body.metadata.name === project + '-odoo').body;
   assert.deepEqual(policy.spec.egress[0], { to: [{ podSelector: { matchLabels: { 'cnpg.io/cluster': 'demos-shared-db' } } }], ports: [{ port: 5432 }] });
-  assert.deepEqual(deploymentDatabase(odoo.env), { host: 'demos-shared-db-rw', user: role, name: role, shared: true });
+  assert.deepEqual(deploymentDatabase(odoo.env), { host: 'demos-shared-db-rw', user: role, name: role, secret: project + '-shared-db', shared: true });
   // Provisioning again changes nothing and keeps one role.
   await provisionProject(k.api, config, pilot, 'key');
   assert.equal(k.store.get(clusterPath).spec.managed.roles.length, 1);
@@ -125,7 +127,7 @@ test('a project without the shared database renders exactly as before', async ()
   assert.equal(env.HMLAB_SESSION_DSN, 'postgresql://odoo:$(PASSWORD)@sample-db-rw:5432/odoo');
   assert.ok(objects.some(o => o.kind === 'Cluster' && o.metadata.name === 'sample-db'));
   assert.ok(!objects.some(o => o.kind === 'Database'));
-  assert.deepEqual(deploymentDatabase(odoo.env), { host: 'sample-db-rw', user: 'odoo', name: 'odoo', shared: false });
+  assert.deepEqual(deploymentDatabase(odoo.env), { host: 'sample-db-rw', user: 'odoo', name: 'odoo', secret: 'sample-db-app', shared: false });
 });
 
 test('a demo record on the shared database refuses to provision when no shared cluster can be named', async () => {
@@ -178,8 +180,8 @@ test('deleting a demo drops its database first, then its login, then its Secret,
   const target = databaseTarget(project, { sharedDatabase: 'demos-shared-db' });
   const old = new Date(Date.now() - 2 * 86400000).toISOString(), recent = new Date().toISOString();
   const k = fakeKubernetes({
-    [clusterPath]: sharedCluster([{ name: 'demo_saas_other', ensure: 'present', passwordSecret: { name: 'saas-other-db-app' } },
-      { name: role, ensure: 'present', passwordSecret: { name: project + '-db-app' } },
+    [clusterPath]: sharedCluster([{ name: 'demo_saas_other', ensure: 'present', passwordSecret: { name: 'saas-other-shared-db' } },
+      { name: role, ensure: 'present', passwordSecret: { name: project + '-shared-db' } },
       { name: 'demo_saas_gone', ensure: 'absent', comment: 'dropped:' + old },
       { name: 'demo_saas_going', ensure: 'absent', comment: 'dropped:' + recent }]),
     [databasePath]: { metadata: { uid: 'db-uid', labels: { 'hmlab.io/project': project } }, spec: { name: role, cluster: { name: 'demos-shared-db' } } },
@@ -223,7 +225,7 @@ test('the shared cluster manifest isolates demos and the engine turns it on for 
   assert.match(manifest, /instances: 2/);
   assert.match(manifest, /podAntiAffinityType: required/);
   const engine = readFileSync(new URL('../../../environments/hmlab-demos/engine.yaml', import.meta.url), 'utf8');
-  assert.match(engine, /sharedDatabase: \{enabled: true, cluster: demos-shared-db, connectionLimit: 20\}/);
+  assert.match(engine, /sharedDatabase: \{enabled: true, cluster: demos-shared-db, connectionLimit: 20, moveExisting: false\}/);
   const github = readFileSync(new URL('../chart/app/github.mjs', import.meta.url), 'utf8');
   assert.match(github, /\.\.\.\(sharedDemoDatabase && !order\.restore && \{sharedDatabase:sharedDemoDatabase\.cluster\}\)/);
 });

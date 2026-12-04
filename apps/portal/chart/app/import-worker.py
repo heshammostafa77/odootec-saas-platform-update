@@ -109,7 +109,7 @@ def download(key,destination,expected_hash=None):
         if digest.hexdigest()!=expected_hash:raise ValueError('Import archive checksum mismatch')
 
 
-# Empties the application database as role odoo. Extensions another role installed in public (vector, for Odoo's ai module) stay:
+# Empties the application database as its owner (odoo, or a demo login on the shared demo database). Extensions another role installed in public (vector, for Odoo's ai module) stay:
 # odoo cannot create them again. Same text as clearSchema in builds.mjs; no single quotes (shell) and no $$ (Kubernetes).
 CLEAR_SCHEMA='''DO $hmlab$
 DECLARE q text; qs text[]; keep oid[]; me oid := (SELECT oid FROM pg_roles WHERE rolname = current_user);
@@ -119,7 +119,7 @@ BEGIN
   keep := ARRAY(SELECT e.oid FROM pg_extension e LEFT JOIN pg_available_extension_versions v ON v.name = e.extname AND v.version = e.extversion
     WHERE e.extnamespace = to_regnamespace($q$public$q$) AND (e.extowner <> me OR (v.superuser AND NOT v.trusted)));
   IF cardinality(keep) = 0 THEN
-    DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo; RETURN;
+    DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION CURRENT_USER; RETURN;
   END IF;
   SELECT array_agg(format($q$DROP EXTENSION IF EXISTS %I CASCADE$q$, extname)) INTO qs FROM pg_extension WHERE extnamespace = to_regnamespace($q$public$q$) AND NOT oid = ANY(keep);
   FOREACH q IN ARRAY coalesce(qs, ARRAY[]::text[]) LOOP EXECUTE q; END LOOP;
