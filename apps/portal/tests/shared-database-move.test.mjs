@@ -69,10 +69,10 @@ test('the copy job compares counts, restores in one transaction and has no Kuber
 });
 
 test('only ready demos on their own cluster are moved', () => {
-  const ready = { saasOrderId: 'o1', saasPhase: 'ready', provisioned: 'true' };
+  const ready = { saasOrderId: 'o1', saasPhase: 'ready', provisioned: 'true', odooVersion: '20.0' };
   assert.equal(moveCandidate(ready), true);
   for (const extra of [{ sharedDatabase: 'demos-shared-db' }, { deleting: 'true' }, { saasRetirement: '{}' }, { saasPhase: 'provisioning' },
-    { sharedDatabaseMove: JSON.stringify({ phase: 'failed' }) }])
+    { sharedDatabaseMove: JSON.stringify({ phase: 'failed' }) }, { odooVersion: '19.0' }, { odooVersion: '18.0' }])
     assert.equal(moveCandidate({ ...ready, ...extra }), false, JSON.stringify(extra));
   assert.equal(moveInProgress({ sharedDatabaseMove: JSON.stringify({ phase: 'copying' }) }), true);
   assert.equal(moveInProgress({ sharedDatabaseMove: JSON.stringify({ phase: 'done' }) }), false);
@@ -119,7 +119,7 @@ function cluster(before) {
 
 async function mover(before, { busy = false } = {}) {
   const k = cluster(before);
-  let record = { metadata: { resourceVersion: '1' }, data: { name: project, saasOrderId: 'o1', saasPhase: 'ready', provisioned: 'true' } };
+  let record = { metadata: { resourceVersion: '1' }, data: { name: project, saasOrderId: 'o1', saasPhase: 'ready', provisioned: 'true', odooVersion: '20.0' } };
   let time = Date.parse('2026-12-05T10:00:00Z');
   const engine = sharedDatabaseMover({ kubernetes: k.api, settings, busy: async () => busy, now: () => time,
     save: async (current, data) => { record = { ...current, data: { ...current.data, ...data } }; return record; } });

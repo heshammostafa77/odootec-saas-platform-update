@@ -20,8 +20,14 @@ Measured 2026-12-04: six idle demos used 497 MiB together on average (689 MiB pe
 
 ## Isolation
 
-- `pg_hba`: `host sameuser all all scram-sha-256`, then `host all all all reject`. A login can open only the
-  database with its own name; every other network connection is refused before CloudNativePG's default rule.
+- `pg_hba`: `host sameuser all all scram-sha-256`, `host postgres all all scram-sha-256`, then
+  `host all all all reject`. A login can open only the database with its own name, and `postgres`; every other
+  network connection is refused before CloudNativePG's default rule. `postgres` is open because the Odoo images'
+  `wait-for-psql.py` checks the server there before Odoo starts (found in the first live test, 2026-12-04:
+  demotest-3's install stopped on it). Nothing is stored or notified there:
+- Odoo 20 runs with `PGDATABASE_SYSTEM=demo_<project>` (`--db-system`), so its bus and cron LISTEN/NOTIFY stay in
+  the demo's own database. Odoo 18 and 19 always use `postgres` for that, which every demo would share, so a demo
+  on Odoo 18 or 19 gets its own cluster even with the setting on (`sharedDatabaseSupports`), and is never moved.
 - Each login is a CloudNativePG managed role: login only, no superuser, createdb, createrole, replication or
   bypassrls, connection limit 20. Its random password lives only in the demo's Secret `<project>-shared-db`
   (`<project>-db-app` is CloudNativePG's Secret of a demo's own cluster, which a moved demo keeps until it is deleted).
@@ -84,11 +90,19 @@ for it to be ready, and set the record's `sharedDatabase` to empty and the Odoo 
 3. Engine deploy with `github.demos.sharedDatabase.enabled: true` (`environments/hmlab-demos/engine.yaml`).
 4. Live test: create a demo, sign in, check that its login cannot open another demo's database, stop, start,
    delete, and check that its database and login are gone.
+   After the `postgres` fix (2026-12-04): `kubectl apply -f shared-database.yaml` first (pg_hba), then the engine
+   deploy without the `enabled=false` override, then create a new Odoo 20 demo and repeat this test.
 5. Turn on `moveExisting` (`environments/hmlab-demos/engine.yaml`) and deploy the engine. Check each demo after
    its move: sign in, and see that its data is there. Then the old clusters' memory bookings are free.
 
 ## Rollback
 
-Set `github.demos.sharedDatabase.enabled: false` (or helm rollback the engine). New demos go back to their own
-cluster at once. Demos already on the shared cluster keep working until deleted; delete the cluster only when
-`kubectl get databases -n demos-projects` is empty.
+Set `github.demos.sharedDatabase.enabled: false` (preferred to a helm rollback: an engine from before PR 716 cannot
+delete a shared demo). New demos go back to their own cluster at once. Demos already on the shared cluster keep
+working and can still be deleted (the engine keeps its `databases` permission while the setting is present);
+delete the cluster only when `kubectl get databases -n demos-projects` is empty. Turn `moveExisting` off and let a
+move under way finish before turning the whole setting off: with it off, the engine does not run moves.
+
+Done once, 2026-12-04 (engine revision 35, `--set github.demos.sharedDatabase.enabled=false`), after the first
+live test found the `postgres` connection of `wait-for-psql.py`. Before that fix, demos-engine revision 34
+created demotest-3 on the shared cluster; its install failed and it was kept to test deletion.

@@ -31,6 +31,14 @@ export function sharedDatabaseSettings(input) {
   return { cluster, connectionLimit, moveExisting: input.moveExisting === true };
 }
 
+// Odoo 20 and later take --db-system (PGDATABASE_SYSTEM): the database their bus and cron use for LISTEN/NOTIFY,
+// "postgres" by default. On the shared cluster that is the demo's own database, so no demo hears another's
+// notifications. Odoo 18 and 19 always use "postgres", which every demo would share: they keep their own cluster.
+export function sharedDatabaseSupports(version) {
+  const major = Number.parseInt(String(version ?? ''), 10);
+  return Number.isInteger(major) && major >= 20;
+}
+
 // The login and database name of a demo in the shared cluster: demo_ + the project name, '-' → '_'.
 export function sharedDatabaseRole(project) {
   if (!namePattern.test(project)) throw Error('Invalid project name for a shared database.');

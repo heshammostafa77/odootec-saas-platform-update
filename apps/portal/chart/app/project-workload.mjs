@@ -9,7 +9,7 @@ import { selectedRelease } from './odoo-releases.mjs';
 import { developmentResources } from './development-instances.mjs';
 import { odooRuntime } from './odoo-runtime.mjs';
 import { databaseImportPolicyName, databaseImportPolicySpec, databasePolicyName, databasePolicySpec } from './database-policy.mjs';
-import { databaseTarget, ensureSharedDatabase, sharedDatabaseSettings } from './shared-database.mjs';
+import { databaseTarget, ensureSharedDatabase, sharedDatabaseSettings, sharedDatabaseSupports } from './shared-database.mjs';
 
 const projectLabel = 'hmlab.io/project';
 
@@ -115,12 +115,13 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   const shared = target.shared && sharedDatabaseSettings(config.demos?.sharedDatabase ?? {enabled:true, cluster:target.cluster});
   if (target.shared && !shared) throw new Error('The shared demo database is not configured.');
   if (target.shared && !settings.buildsEnabled) throw new Error('The shared demo database needs push builds.');
+  if (target.shared && !sharedDatabaseSupports(release.version)) throw new Error('The shared demo database needs Odoo 20 or later.');
   const postgres = target.host;
   const service = name + '-odoo';
   const databaseSelector = { 'cnpg.io/cluster': target.cluster };
   const env = Object.entries({
     HOST: development ? '127.0.0.1' : postgres, USER: target.user,
-    ...(target.shared && { HMLAB_DATABASE: target.name }),
+    ...(target.shared && { HMLAB_DATABASE: target.name, PGDATABASE_SYSTEM: target.name }),
     HMLAB_ENVIRONMENT: development ? 'development' : sourceProject ? 'staging' : 'production',
     HMLAB_SESSION_DSN: development ? 'postgresql://odoo@127.0.0.1:5432/odoo' : 'postgresql://' + target.user + ':$(PASSWORD)@' + postgres + ':5432/' + target.name,
     HMLAB_CONNECT_ORIGIN: config.origin, HMLAB_CONNECT_HOST: pilot.host, HMLAB_CONNECT_USER: config.owner.toLowerCase()

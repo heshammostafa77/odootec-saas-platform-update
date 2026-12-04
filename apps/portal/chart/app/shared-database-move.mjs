@@ -17,7 +17,7 @@
 import { buildLock, clearSchema } from './builds.mjs';
 import { reportUrlStart, reportUrlStartFor } from './project-workload.mjs';
 import { jobDatabasePolicyName } from './job-database-policy.mjs';
-import { databaseClusterPath, databaseTarget, ensureSharedDatabase, removeSharedDatabase, sharedDatabaseReady } from './shared-database.mjs';
+import { databaseClusterPath, databaseTarget, ensureSharedDatabase, removeSharedDatabase, sharedDatabaseReady, sharedDatabaseSupports } from './shared-database.mjs';
 
 export const moveStateKey = 'sharedDatabaseMove';
 export const moveLock = 'shared-database-move';
@@ -36,7 +36,7 @@ export function moveState(data) {
 
 // A ready demo on its own cluster, with nothing else running on it.
 export function moveCandidate(data) {
-  return Boolean(data?.saasOrderId && data.saasPhase === 'ready' && data.provisioned && !data.sharedDatabase &&
+  return Boolean(data?.saasOrderId && data.saasPhase === 'ready' && data.provisioned && !data.sharedDatabase && sharedDatabaseSupports(data.odooVersion) &&
     !data.deleting && !data.saasRetirement && !data.saasRestore && !moveState(data));
 }
 export const moveInProgress = data => ['stopping', 'preparing', 'copying', 'switching', 'starting', 'verifying', 'failing']
@@ -144,15 +144,16 @@ export function movedPodSpec(spec, target, connectionLimit) {
   args.splice(proxy + 1, 0, '--db_maxconn=' + Math.max(2, connectionLimit - 6));
   odoo.args = args;
   if (odoo.startupProbe?.httpGet?.path?.startsWith('/web/login?db=')) odoo.startupProbe.httpGet.path = '/web/login?db=' + target.name;
-  const values = { HOST: target.host, USER: target.user, HMLAB_DATABASE: target.name,
+  const values = { HOST: target.host, USER: target.user, HMLAB_DATABASE: target.name, PGDATABASE_SYSTEM: target.name,
     HMLAB_SESSION_DSN: 'postgresql://' + target.user + ':$(PASSWORD)@' + target.host + ':5432/' + target.name };
   for (const container of [...next.containers, ...(next.initContainers || [])]) {
     if (!container.env?.some(item => item.name === 'HOST')) continue;
     // PASSWORD, and PGPASSWORD (pod-hardening.mjs), come from the old cluster's Secret <project>-db-app.
-    const env = container.env.filter(item => item.name !== 'HMLAB_DATABASE').map(item =>
+    const env = container.env.filter(item => !['HMLAB_DATABASE', 'PGDATABASE_SYSTEM'].includes(item.name)).map(item =>
       item.valueFrom?.secretKeyRef?.name === target.resource + '-app' ? { name: item.name, valueFrom: { secretKeyRef: { name: target.secret, key: item.valueFrom.secretKeyRef.key } } }
         : item.name in values ? { name: item.name, value: values[item.name] } : item);
-    env.splice(env.findIndex(item => item.name === 'USER') + 1 || env.length, 0, { name: 'HMLAB_DATABASE', value: target.name });
+    env.splice(env.findIndex(item => item.name === 'USER') + 1 || env.length, 0, { name: 'HMLAB_DATABASE', value: target.name },
+      { name: 'PGDATABASE_SYSTEM', value: target.name });
     container.env = env;
   }
   return next;
