@@ -1,4 +1,5 @@
 import {saasSizingDefaults,validSaasSizing,saasProvisioningOverrides,saasWorkloadResources,demoSaasSizing} from './saas-sizing.mjs';
+import { databaseClusterPath, databaseTarget, sharedDatabaseReady, sharedDatabaseSettings } from './shared-database.mjs';
 import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
 import {saasRetirement} from './saas-retirement.mjs';
 import {saasSteps} from './saas-steps.mjs';
@@ -89,6 +90,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const demoSizing = demoMode ? demoSaasSizing(config.demos?.sizing) : null;
   if (demoMode && config.demos?.sizing !== undefined && config.demos?.sizing !== null && !demoSizing)
     throw Error('github.demos.sizing has an unknown key or a value out of range.');
+  // New demos get a database and login in the shared demo cluster instead of a cluster each (shared-database.mjs).
+  const sharedDemoDatabase = sharedDatabaseSettings(config.demos?.sharedDatabase);
+  if (sharedDemoDatabase && !demoMode) throw Error('github.demos.sharedDatabase needs the demo engine (github.demos.enabled).');
   // GitHub accounts (users or organizations) whose installations of the App may supply demo templates.
   const demoAccounts = demoMode ? (Array.isArray(config.demos?.accounts) && config.demos.accounts.length ? config.demos.accounts : [config.owner])
     .map(login => String(login).toLowerCase()) : [];
@@ -1245,7 +1249,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         saasPackage:release.package, ...(release.bootstrapModule && {saasKitRepositoryId:release.repositoryId}),
         saasOrderId:order.id, saasFingerprint:fingerprint, saasEmail:order.customerEmail, saasTerm:String(order.term),
         ...(order.restore && {saasRestore:JSON.stringify(order.restore)}),
-        saasSeed:JSON.stringify(release), saasSizing:JSON.stringify(demoSizing || (await managedSizingDefaults()).body.values), saasPhase:'queued', saasCreatedAt:new Date().toISOString() }
+        saasSeed:JSON.stringify(release), saasSizing:JSON.stringify(demoSizing || (await managedSizingDefaults()).body.values), saasPhase:'queued', saasCreatedAt:new Date().toISOString(),
+        ...(sharedDemoDatabase && !order.restore && {sharedDatabase:sharedDemoDatabase.cluster}) }
     });
     if (![201,409].includes(result.status)) throw Error('Could not reserve a managed project.');
     const saved = result.status === 201 ? result.data : await managedRecord(order.id);
@@ -1359,8 +1364,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         await provisionProject(kubernetes,config,pilot,credentials.projectKey,undefined,capacityPlan);
         record = await saveManaged(record,{saasDemoWorkload:'true'},['workload']);
       }
-      const database = await kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' + pilot.workloadNamespace + '/clusters/' + pilot.project + '-db');
-      if (database.status !== 200 || !(database.data.status?.readyInstances >= 1)) return;
+      const target = databaseTarget(pilot.project, record.data);
+      if (target.shared) {
+        if (!await sharedDatabaseReady(kubernetes, pilot.workloadNamespace, target)) return;
+      } else {
+        const database = await kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' + pilot.workloadNamespace + '/clusters/' + pilot.project + '-db');
+        if (database.status !== 200 || !(database.data.status?.readyInstances >= 1)) return;
+      }
       await saveManaged(record,{provisioned:'true'},['database']);
       return;
     }
@@ -1458,8 +1468,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const update = (() => { try { return JSON.parse(data.saasUpdate || 'null'); } catch { return null; } })();
     const [list, cluster] = await Promise.all([
       builds && data.saasRevision ? builds.list(pilot.project,data.branch).catch(() => []) : [],
-      data.provisioned || data.saasDemoWorkload ? kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' + pilot.workloadNamespace +
-        '/clusters/' + pilot.project + '-db').catch(() => null) : null
+      data.provisioned || data.saasDemoWorkload ? kubernetes(databaseClusterPath(pilot.workloadNamespace, databaseTarget(pilot.project, data))).catch(() => null) : null
     ]);
     const attempts = list.filter(item => item.sha === data.saasRevision && item.environment === pilot.project)
       .sort((a,b) => b.createdAt.localeCompare(a.createdAt));
@@ -1608,7 +1617,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       const pilot = dynamicPilot(record);
       const [live, database] = await Promise.all([
         kubernetes(workload(pilot)),
-        kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' + pilot.workloadNamespace + '/clusters/' + pilot.project + '-db')
+        kubernetes(databaseClusterPath(pilot.workloadNamespace, databaseTarget(pilot.project, record.data)))
       ]);
       if (live.status !== 200 || database.status !== 200) return [409, {error:'The subscription workload or database is unavailable.'}];
       const data = record.data;

@@ -91,6 +91,10 @@ github:
     # supply templates. The App is installable on any account; only these are accepted. Add an
     # organization here after installing the App on it.
     accounts: [heshammostafa07, OdooTec]
+    # Shared demo database (docs/demos-portal/SHARED-DATABASE.md): new demos get their own database and login in
+    # the CNPG cluster demos-shared-db (providers/hmlab/manifests/demos/shared-database.yaml) instead of a cluster
+    # each. Demos created before keep their own cluster until deleted. false = rollback for new demos.
+    sharedDatabase: {enabled: true, cluster: demos-shared-db, connectionLimit: 20}
   provisioning:
     # CPU booked per demo (2026-11-30, see environments/hmlab/values-hmlab-platform-modules.yaml). Demos
     # averaged 0.08 cores for Odoo and 0.04 for PostgreSQL over 7 days; limits are unchanged.

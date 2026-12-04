@@ -56,6 +56,8 @@ CA_SECRET = ('kube-system', SECRET)
 SCOPES = {
     'demos-engine': ('hmlab-demos-engine', ['demos-engine/']),
     'odootec-demos': ('hmlab-odootec-demos', ['odootec-demos/']),
+    # The shared demo database's Barman archive (providers/hmlab/manifests/demos/shared-database.yaml).
+    'demos-projects': ('hmlab-demos-projects', ['demos-shared-db/']),
     'odootec-store': ('hmlab-odootec-store', ['odootec-store-db/']),
     'odootec-billing': ('hmlab-odootec-billing', ['odootec-billing-db/']),
     'kube-system': ('hmlab-etcd-snapshot', ['hmlab-etcd/']),

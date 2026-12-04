@@ -1,0 +1,201 @@
+# Shared PostgreSQL for demos (docs/demos-portal/SHARED-DATABASE.md). One CloudNativePG cluster, primary and
+# standby on different workers, holds every new demo as its own database and login (demo_<project>); the
+# demo engine adds and drops them (apps/portal/chart/app/shared-database.mjs). Demos created before keep
+# their own <project>-db cluster until they are deleted.
+#
+# Prerequisites (not in Git): the hmlab-rustfs Secret in demos-projects with the scoped key for the
+# demos-shared-db/ prefix:  python3 providers/hmlab/rustfs/scoped_keys.py apply demos-projects
+#
+# Apply (approved):  kubectl apply -f shared-database.yaml
+# Then wait for `kubectl get cluster demos-shared-db -n demos-projects` to show 2/2 ready before the engine
+# deploy that turns github.demos.sharedDatabase on. Delete it only when it holds no demo database
+# (`kubectl get databases -n demos-projects` is empty).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: demos-shared-db
+  namespace: demos-projects
+  labels:
+    hmlab.io/shared-database: demos
+spec:
+  instances: 2
+  # Shutdown bounds: stopDelay is also the Pod grace period and caps the CNPG 1.30 old-primary
+  # shutdown hang after a failover (docs/security/CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md).
+  stopDelay: 300
+  smartShutdownTimeout: 15
+  primaryUpdateStrategy: unsupervised
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
+  enableSuperuserAccess: false
+  postgresql:
+    parameters:
+      # Measured 2026-12-04: six idle demos used 497 MiB together (689 MiB peak) as six servers.
+      shared_buffers: 384MB
+      effective_cache_size: 1GB
+      work_mem: 4MB
+      maintenance_work_mem: 64MB
+      # Each demo login and database allows 20 connections (github.demos.sharedDatabase.connectionLimit);
+      # 16 demos (github.demos.maxRunning) need at most 320.
+      max_connections: "400"
+      # One demo must not hold locks or fill the disk for the others.
+      idle_in_transaction_session_timeout: 10min
+      temp_file_limit: 1GB
+      max_wal_size: 1GB
+    # A commit waits for the standby while it is up; 'preferred' keeps demos writing while it is not.
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: preferred
+    # Isolation: a login may open only the database with its own name (demo_<project>). Everything else
+    # over the network is refused before CloudNativePG's default rule; replication and the operator use
+    # its fixed rules above these.
+    pg_hba:
+      - host sameuser all all scram-sha-256
+      - host all all all reject
+  # The engine adds one managed role per demo here; this list starts empty.
+  managed:
+    roles: []
+  monitoring:
+    enablePodMonitor: false
+  affinity:
+    podAntiAffinityType: required
+    topologyKey: kubernetes.io/hostname
+  storage:
+    storageClass: hmlab-lvm
+    size: 15Gi
+  resources:
+    requests: {cpu: 250m, memory: 1536Mi}
+    limits: {cpu: "2", memory: 2Gi}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: hmlab-rustfs
+---
+# Who may reach the shared demo database: demo Odoo pods and the build jobs the engine labels for a demo
+# (port 5432), its own instances (replication), the operator, and Prometheus. The namespace denies all
+# other ingress (project-default-deny-ingress).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: demos-shared-db
+  namespace: demos-projects
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: demos-shared-db}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: demos-shared-db}
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: hmlab.io/project, operator: Exists}
+              - {key: cnpg.io/cluster, operator: DoesNotExist}
+        - podSelector:
+            matchExpressions:
+              - {key: hmlab.io/job-database, operator: Exists}
+      ports: [{port: 5432, protocol: TCP}]
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: cnpg-system}
+      ports: [{port: 8000, protocol: TCP}]
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: hmlab-monitoring}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: prometheus}
+      ports: [{port: 9187, protocol: TCP}]
+---
+# Database pods in demos-projects may otherwise reach only DNS, the API server and each other
+# (project-database-egress); the shared cluster also archives WAL and base backups to RustFS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: demos-shared-db-backup-egress
+  namespace: demos-projects
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: demos-shared-db}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: {cidr: 10.0.0.54/32}
+      ports: [{port: 9000, protocol: TCP}]
+---
+# WAL archive and nightly base backups, kept 7 days: the whole cluster can be restored to a point in time.
+# A single demo is restored with a dump of its database from a restored copy (demos are disposable).
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: hmlab-rustfs
+  namespace: demos-projects
+spec:
+  retentionPolicy: "7d"
+  configuration:
+    destinationPath: s3://hmlab-postgres/demos-shared-db/
+    endpointURL: https://10.0.0.54:9000
+    endpointCA:
+      name: hmlab-rustfs
+      key: ca.crt
+    s3Credentials:
+      accessKeyId:
+        name: hmlab-rustfs
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: hmlab-rustfs
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+  instanceSidecarConfiguration:
+    resources:
+      requests: {cpu: 10m, memory: 128Mi}
+      limits: {memory: 512Mi}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: demos-shared-db-daily
+  namespace: demos-projects
+spec:
+  # 00:55 UTC, after the demo app databases (00:45, 00:50).
+  schedule: "0 55 0 * * *"
+  immediate: true
+  backupOwnerReference: none
+  cluster:
+    name: demos-shared-db
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+---
+# One demo database above 2 GiB is unusual (past demos used under 700 MiB) and slows the others.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: demos-shared-db
+  namespace: hmlab-monitoring
+  labels:
+    release: hmlab-monitor
+spec:
+  groups:
+    - name: demos-shared-db
+      rules:
+        - alert: HMLABDemoDatabaseLarge
+          expr: max by (datname) (cnpg_pg_database_size_bytes{namespace="demos-projects",cnpg_cluster="demos-shared-db",datname=~"demo_.+"}) > 2 * 1024 * 1024 * 1024
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: A demo database on the shared demo cluster is above 2 GiB.
+            description: >-
+              {{ $labels.datname }} is {{ $value | humanize1024 }}B. Check the demo, or delete it if it is no longer needed.
+        - alert: HMLABDemoDatabaseNoStandby
+          expr: max(cnpg_pg_replication_streaming_replicas{namespace="demos-projects",cnpg_cluster="demos-shared-db"}) < 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: The shared demo database has no streaming standby.
+            description: Every demo depends on demos-shared-db; restore its standby before the primary fails.

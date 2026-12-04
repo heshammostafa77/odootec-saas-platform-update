@@ -34,6 +34,12 @@ rules:
   - apiGroups: ["postgresql.cnpg.io"]
     resources: ["clusters"]
     verbs: ["get", "list", "create", "patch", "delete"]
+{{- with $.Values.github.demos }}{{ if and .sharedDatabase .sharedDatabase.enabled }}
+  # Shared demo database (app/shared-database.mjs): one CloudNativePG Database per demo in the shared cluster.
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["databases"]
+    verbs: ["get", "create", "delete"]
+{{- end }}{{ end }}
   - apiGroups: ["gateway.networking.k8s.io"]
     resources: ["httproutes"]
     verbs: ["get", "list", "create", "patch", "delete"]

@@ -3,7 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 export const jobDatabaseLabel = 'hmlab.io/job-database';
 export const jobDatabasePolicyName = environment => environment + '-job-db';
 
-export async function ensureJobDatabasePolicy(kubernetes, namespace, environment) {
+// `cluster`: the CloudNativePG cluster the job uses; a demo on the shared demo database names that cluster.
+export async function ensureJobDatabasePolicy(kubernetes, namespace, environment, cluster = environment + '-db') {
   const path = '/apis/networking.k8s.io/v1/namespaces/' + namespace + '/networkpolicies';
   const name = jobDatabasePolicyName(environment);
   const labels = { 'hmlab.io/project': environment };
@@ -11,7 +12,7 @@ export async function ensureJobDatabasePolicy(kubernetes, namespace, environment
     podSelector: { matchLabels: { [jobDatabaseLabel]: environment } },
     policyTypes: ['Egress'],
     egress: [{
-      to: [{ podSelector: { matchLabels: { 'cnpg.io/cluster': environment + '-db' } } }],
+      to: [{ podSelector: { matchLabels: { 'cnpg.io/cluster': cluster } } }],
       ports: [{ port: 5432, protocol: 'TCP' }]
     }]
   };

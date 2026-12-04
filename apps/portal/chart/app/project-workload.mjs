@@ -9,6 +9,7 @@ import { selectedRelease } from './odoo-releases.mjs';
 import { developmentResources } from './development-instances.mjs';
 import { odooRuntime } from './odoo-runtime.mjs';
 import { databaseImportPolicyName, databaseImportPolicySpec, databasePolicyName, databasePolicySpec } from './database-policy.mjs';
+import { databaseTarget, ensureSharedDatabase, sharedDatabaseSettings } from './shared-database.mjs';
 
 const projectLabel = 'hmlab.io/project';
 
@@ -27,20 +28,21 @@ env.invalidate_all()
 // Odoo container points the in-pod report.url at the port that matches its own arguments, then starts
 // Odoo unchanged. Only the platform's 127.0.0.1 value is touched; one-off runs (--stop-after-init,
 // --no-http) skip it; a failure only warns.
-export const reportUrlStart = ['/bin/sh', '-c', [
+export const reportUrlStartFor = database => ['/bin/sh', '-c', [
   'w=0; g=8072; serve=1',
   'for a in "$@"; do case "$a" in --workers=*) w="${a#*=}";; --gevent-port=*) g="${a#*=}";; --stop-after-init|--no-http|--no-xmlrpc) serve=0;; esac; done',
   "case \"$w\" in ''|*[!0-9]*) w=0;; esac",
   "case \"$g\" in ''|*[!0-9]*) g=8072;; esac",
   'p=8069; [ "$w" -gt 0 ] && p="$g"',
   'if [ "$serve" = 1 ]; then',
-  '  PGPASSWORD="$PASSWORD" PGCONNECT_TIMEOUT=5 psql -h "$HOST" -U "$USER" -d odoo -qAt -v ON_ERROR_STOP=1 -c ' +
+  '  PGPASSWORD="$PASSWORD" PGCONNECT_TIMEOUT=5 psql -h "$HOST" -U "$USER" -d ' + database + ' -qAt -v ON_ERROR_STOP=1 -c ' +
     "\"UPDATE ir_config_parameter SET value='http://127.0.0.1:$p' WHERE key='report.url' " +
     "AND value ~ '^http://127[.]0[.]0[.]1:[0-9]+\\$' AND value <> 'http://127.0.0.1:$p'\" >/dev/null 2>&1 || " +
     "echo 'report.url was not synchronized; PDF reports can stall with HTTP workers' >&2",
   'fi',
   'exec /entrypoint.sh "$@"'
 ].join('\n'), 'hmlab-odoo'];
+export const reportUrlStart = reportUrlStartFor('odoo');
 
 // `_key` (PROJECT_CONNECT_KEY) no longer derives tenant credentials; kept for call compatibility.
 // `development: true` (development-instances.mjs): a live Development instance of sourceProject's branch. Its
@@ -94,7 +96,7 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   const add = async (path, apiVersion, kind, resourceName, fields) => {
     const {metadata:extra,...rest}=fields;
     const object={apiVersion,kind,metadata:{...extra,name:resourceName,labels},...rest};
-    if(direct&&kind==='Deployment'){const pod=object.spec.template.spec,o=pod.containers.find(c=>c.name==='odoo');pod.containers=[o];pod.volumes=pod.volumes.filter(v=>v.name!=='gateway');o.args.push(odooCli.httpInterface+'=0.0.0.0');o.ports=[{name:'web',containerPort:8069},{name:'websocket',containerPort:8072}];o.startupProbe={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5,failureThreshold:90};o.readinessProbe={tcpSocket:{port:8069},periodSeconds:5};}
+    if(direct&&kind==='Deployment'){const pod=object.spec.template.spec,o=pod.containers.find(c=>c.name==='odoo');pod.containers=[o];pod.volumes=pod.volumes.filter(v=>v.name!=='gateway');o.args.push(odooCli.httpInterface+'=0.0.0.0');o.ports=[{name:'web',containerPort:8069},{name:'websocket',containerPort:8072}];o.startupProbe={httpGet:{path:'/web/login?db='+target.name,port:8069},periodSeconds:5,failureThreshold:90};o.readinessProbe={tcpSocket:{port:8069},periodSeconds:5};}
     if(kind==='Deployment')hardenOdooPod(object.spec.template.spec, release.version);
     const result = await kubernetes(path, object);
     if (result.status === 201) return;
@@ -107,18 +109,25 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   };
   const secret = tenantSecretName(name);
   const database = name + '-db';
-  const postgres = database + '-rw';
+  // A demo created on the shared demo database (shared-database.mjs) has its own login and database in that
+  // cluster instead of a cluster of its own. Everything else keeps <environment>-db with database and login odoo.
+  const target = development || sourceProject ? databaseTarget(name, null) : databaseTarget(name, pilot.record?.data);
+  const shared = target.shared && sharedDatabaseSettings(config.demos?.sharedDatabase ?? {enabled:true, cluster:target.cluster});
+  if (target.shared && !shared) throw new Error('The shared demo database is not configured.');
+  if (target.shared && !settings.buildsEnabled) throw new Error('The shared demo database needs push builds.');
+  const postgres = target.host;
   const service = name + '-odoo';
-  const databaseSelector = { 'cnpg.io/cluster': database };
+  const databaseSelector = { 'cnpg.io/cluster': target.cluster };
   const env = Object.entries({
-    HOST: development ? '127.0.0.1' : postgres, USER: 'odoo',
+    HOST: development ? '127.0.0.1' : postgres, USER: target.user,
+    ...(target.shared && { HMLAB_DATABASE: target.name }),
     HMLAB_ENVIRONMENT: development ? 'development' : sourceProject ? 'staging' : 'production',
-    HMLAB_SESSION_DSN: development ? 'postgresql://odoo@127.0.0.1:5432/odoo' : 'postgresql://odoo:$(PASSWORD)@' + postgres + ':5432/odoo',
+    HMLAB_SESSION_DSN: development ? 'postgresql://odoo@127.0.0.1:5432/odoo' : 'postgresql://' + target.user + ':$(PASSWORD)@' + postgres + ':5432/' + target.name,
     HMLAB_CONNECT_ORIGIN: config.origin, HMLAB_CONNECT_HOST: pilot.host, HMLAB_CONNECT_USER: config.owner.toLowerCase()
   }).map(([name, value]) => ({ name, value }));
   const fromSecret = (name, secret, key) => ({ name, valueFrom: { secretKeyRef: { name: secret, key } } });
   // The in-pod PostgreSQL of a Development instance listens on 127.0.0.1 only and trusts local connections.
-  env.unshift(development ? { name: 'PASSWORD', value: 'unused-local-trust' } : fromSecret('PASSWORD', database + '-app', 'password'));
+  env.unshift(development ? { name: 'PASSWORD', value: 'unused-local-trust' } : fromSecret('PASSWORD', target.secret, 'password'));
   env.push(fromSecret('HMLAB_CONNECT_KEY', secret, 'signing-key'),
     fromSecret('HMLAB_CONNECT_PASSWORD', secret, 'odoo-password'));
   const legacyBuild = !settings.buildsEnabled;
@@ -142,7 +151,8 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
       ]
     }
   });
-  if (!development) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
+  // The shared demo database's own policy (providers/hmlab/manifests/demos/shared-database.yaml) admits demo pods.
+  if (!development && !target.shared) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
     databasePolicyName(name), { spec: databasePolicySpec(name, settings) });
   if (runtime.smtpEgress) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
     smtpEgressPolicyName(name), { spec: smtpEgressPolicySpec(name) });
@@ -158,7 +168,8 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
     'signing-key': newTenantCredential(),
     'odoo-password': newTenantCredential()
   } });
-  if (!development) await add(group('postgresql.cnpg.io/v1', 'clusters'), 'postgresql.cnpg.io/v1', 'Cluster', database, { spec: {
+  if (target.shared) await ensureSharedDatabase(kubernetes, namespace, target, shared);
+  if (!development && !target.shared) await add(group('postgresql.cnpg.io/v1', 'clusters'), 'postgresql.cnpg.io/v1', 'Cluster', database, { spec: {
     ...(budgets && {resources:budgets.database}),
     instances,
     smartShutdownTimeout: tenantSmartShutdownSeconds,
@@ -264,7 +275,9 @@ PY
         `]
       }] }),
       containers: [
-        { ...odoo, name: 'odoo', command: reportUrlStart, args: ['odoo', '-d', 'odoo', '--no-database-list', '--proxy-mode',
+        { ...odoo, name: 'odoo', command: target.shared ? reportUrlStartFor(target.name) : reportUrlStart, args: ['odoo', '-d', target.name, '--no-database-list', '--proxy-mode',
+          // A shared-database login has a connection limit: keep Odoo's own pool below it.
+          ...(target.shared ? ['--db_maxconn=' + Math.max(2, shared.connectionLimit - 6)] : []),
           '--max-cron-threads=' + runtime.cronThreads, '--addons-path=' + addonsPath, '--load=base,web,hmlab_shared_state'],
           readinessProbe: { tcpSocket: { port: 8069 }, periodSeconds: 5 } },
         { name: 'gateway', ...(budgets && {resources:budgets.gateway}), image: settings.nginxImage, ports: [{ name: 'web', containerPort: 8080 }],

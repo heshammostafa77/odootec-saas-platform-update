@@ -16,6 +16,8 @@ import xml.etree.ElementTree as ET
 WORK = Path('/work')
 RUNNER = Path('/runner')
 BUNDLE = Path('/bundle')
+# The Odoo database: 'odoo', or a demo's own database on the shared demo database (shared-database.mjs).
+DATABASE = os.environ.get('HMLAB_DATABASE') or 'odoo'
 
 
 def requirement_lines(content):
@@ -136,7 +138,7 @@ env.cr.commit()
 
 
 def neutralize(addons):
-    subprocess.run(['/entrypoint.sh', 'odoo', 'shell', '-d', 'odoo', '--no-http',
+    subprocess.run(['/entrypoint.sh', 'odoo', 'shell', '-d', DATABASE, '--no-http',
                     '--workers=0', '--max-cron-threads=0', '--addons-path=' + addons],
                    input=NEUTRALIZE, text=True, check=True)
 
@@ -223,7 +225,7 @@ def restore_saas_seed():
             raise ValueError('SaaS database seed checksum mismatch')
         pg = dict(os.environ, PGHOST=os.environ['HOST'], PGUSER=os.environ['USER'], PGPASSWORD=os.environ['PASSWORD'])
         subprocess.run(['pg_restore', '--single-transaction', '--no-owner', '--no-acl',
-                        '--dbname=odoo', dump.name], env=pg, check=True)
+                        '--dbname=' + DATABASE, dump.name], env=pg, check=True)
     if 'base' not in database_modules():
         raise ValueError('The SaaS seed does not contain an initialized Odoo database')
 
@@ -245,7 +247,7 @@ def install_failure_reason(output):
 def install_trial(modules, addons):
     """Odoo.sh-style warning: try installing repository addons that are not installed yet on the check copy.
     The check database is thrown away; a failure never fails the build, it is reported as a warning."""
-    command = ['/entrypoint.sh', 'odoo', '-d', 'odoo', '--workers=0', '--max-cron-threads=0', '--stop-after-init',
+    command = ['/entrypoint.sh', 'odoo', '-d', DATABASE, '--workers=0', '--max-cron-threads=0', '--stop-after-init',
                '--without-demo=all', '--load=base,web,hmlab_shared_state', '--addons-path=' + addons,
                '-i', ','.join(sorted(modules)), '--http-interface=127.0.0.1']
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -406,7 +408,7 @@ def _execute(check):
     if os.environ.get('BUILD_REQUIRE_NO_CHANGES') == 'true' and (plan['install'] or plan['upgrade']):
         raise ValueError('Modules changed since the check (install: ' + (', '.join(plan['install']) or 'none') +
                          '; upgrade: ' + (', '.join(plan['upgrade']) or 'none') + '); retry the build for a full upgrade with backups')
-    command = ['/entrypoint.sh', 'odoo', '-d', 'odoo', '--workers=0', '--max-cron-threads=0',
+    command = ['/entrypoint.sh', 'odoo', '-d', DATABASE, '--workers=0', '--max-cron-threads=0',
                '--stop-after-init', demo_option(fresh), '--load=base,web,hmlab_shared_state',
                '--addons-path=' + addons]
     command = [arg for arg in command if arg is not None]
@@ -488,7 +490,7 @@ if env.cr.fetchone():
     env.cr.execute("GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter")
 env.cr.commit()
 '''
-    subprocess.run(['/entrypoint.sh', 'odoo', 'shell', '-d', 'odoo', '--no-http', '--addons-path=' + addons], input=setup, text=True, check=True)
+    subprocess.run(['/entrypoint.sh', 'odoo', 'shell', '-d', DATABASE, '--no-http', '--addons-path=' + addons], input=setup, text=True, check=True)
     # New/updated modules can introduce integrations: reapply their native SQL.
     if neutralized:
         neutralize(addons)
@@ -569,7 +571,7 @@ def develop():
         print('BUILD_DEVELOPMENT_UPDATED', flush=True)
         return
     _execute(False)
-    subprocess.run(['/entrypoint.sh', 'odoo', 'shell', '-d', 'odoo', '--no-http', '--workers=0', '--max-cron-threads=0',
+    subprocess.run(['/entrypoint.sh', 'odoo', 'shell', '-d', DATABASE, '--no-http', '--workers=0', '--max-cron-threads=0',
                     '--addons-path=' + os.environ['BUILD_ADDONS_PATH'] + ',/work/addons'],
                    input=LOCK_DEMO_LOGINS, text=True, check=True)
     development_revision(revision)

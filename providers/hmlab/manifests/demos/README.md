@@ -30,6 +30,7 @@ is a separate, approved operation.
 | Demo volume pool PVs, `hmlab-demos-<worker>-pool-NN` | cluster | `pool-pvs.py` (generated) |
 | CNPG `demos-engine-catalog` and `odootec-demos-db` | `demos-engine`, `odootec-demos` | `databases.yaml` |
 | RustFS ObjectStores and daily ScheduledBackups for the two app databases | same | `backups.yaml` |
+| Shared demo database `demos-shared-db` (primary + standby), its network policies, backups and alerts (docs/demos-portal/SHARED-DATABASE.md) | `demos-projects` | `shared-database.yaml` |
 | Certificate `hmlab-demos-wildcard` for `*.demos.dev.odootec.com` | `metallb-test` | `certificate.yaml` |
 | **Shared:** a new `https-demos` listener on `hmlab-gateway`; the existing listeners are unchanged | `metallb-test` | `gateway-listener.json` |
 | DNS: A `*.demos` → `41.32.30.29`, DNS only | Cloudflare zone `odootec.com` | by hand |
