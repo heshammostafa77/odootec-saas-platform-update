@@ -3,6 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: Running environments shows Odoo and PostgreSQL separately, `platform-setup` 384 (PRs 710, 711, main `5e48032`; 2026-12-04, owner approved)
+
+- **Change:** Infrastructure → Running environments has separate Odoo and database columns for memory and CPU, the database
+  volume, the cluster room under the Memory and CPU cards, an Idle CPU booking filter and a PRD/STG badge on each name.
+- **Deploy:** `platform-setup` 383 → **384** (only `project-monitor.mjs` changed, values unchanged), `platform-ui-preview`
+  174 → **175**. `hmlab-terminal-assets` stays at 20 (pages and modules unchanged). Rollback: `platform-ui-preview` 174, then
+  `platform-setup` 383.
+- **Checked:** the signed-in page shows all of it for 27 running environments, with no console errors. `scripts/check.sh`
+  passed in CI on `5e48032`. On the Mac it fails in `test_worker_metrics.py` (reads `/proc`) and in the CI runner's
+  `GitWatchdogTest`, and Helm is not installed there.
+
 ## Live: GitHub token refresh at sign-in and 12 GiB backup scratch space, `platform-setup` 383 (PR 708, main `b282ac3`; 2026-12-04, owner approved)
 
 - **Found:** GitHub refused heshammostafa77's saved Connect GitHub token on 2026-12-03 at 20:19 UTC (the cause is not in the
