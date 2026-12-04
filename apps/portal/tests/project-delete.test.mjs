@@ -96,3 +96,37 @@ test('deletion hands retained growable (hmlab-lvm) volumes to their CSI driver i
   const other=fixture();volume.spec.csi.driver='other.csi';
   await assert.rejects(deleteEnvironment(other.k,settings,'',pilot),/administrator cleanup/);volume.spec.csi.driver='local.csi.openebs.io';
 });
+// demotest-3 (2026-12-04): a demo on the shared demo database has no cluster of its own, so its retained
+// build-backups volume was never scrubbed and deletion stopped before its shared database was dropped.
+test('deleting a demo on the shared database scrubs its retained volume and drops its database and login',async()=>{
+  const labels={'hmlab.io/project':'saas-abc'};
+  const meta=(name,uid)=>({name,uid,labels});
+  const claim={metadata:meta('saas-abc-build-backups','claim-uid')};
+  const volume={metadata:{...meta('pvc-lvm','volume-uid'),resourceVersion:'5'},spec:{persistentVolumeReclaimPolicy:'Retain',storageClassName:'hmlab-lvm',
+    csi:{driver:'local.csi.openebs.io',volumeHandle:'pvc-lvm'},claimRef:{namespace:'demos-projects',name:claim.metadata.name,uid:'claim-uid'}}};
+  const shared='/apis/postgresql.cnpg.io/v1/namespaces/demos-projects/clusters/demos-shared-db';
+  const calls=[];let claimGone=false,volumeGone=false,scrub=null,roles=[{name:'demo_saas_abc',ensure:'present',passwordSecret:{name:'saas-abc-shared-db'}}];
+  const k=async(path,body,method=body?'POST':'GET')=>{
+    calls.push({path,method,body});
+    if(method==='POST'&&path.endsWith('/jobs')){scrub={...body,metadata:{...body.metadata,uid:'scrub-uid'},status:{succeeded:1}};return {status:201,data:scrub};}
+    if(method==='DELETE'){if(path.endsWith('/saas-abc-build-backups'))claimGone=true;return {status:200,data:{}};}
+    if(method==='PATCH'&&path===shared){roles=body.spec.managed.roles;return {status:200,data:{}};}
+    if(method==='PATCH'&&path.endsWith('/persistentvolumes/pvc-lvm')){volumeGone=true;return {status:200,data:volume};}
+    if(path===shared)return {status:200,data:{metadata:{resourceVersion:'9'},spec:{managed:{roles}}}};
+    if(path==='/api/v1/persistentvolumes')return {status:200,data:{items:volumeGone?[]:[volume]}};
+    if(path.endsWith('/persistentvolumes/pvc-lvm'))return {status:volumeGone?404:200,data:volumeGone?null:volume};
+    if(path.includes('/persistentvolumeclaims?'))return {status:200,data:{items:claimGone?[]:[claim]}};
+    if(path.includes('/jobs?'))return {status:200,data:{items:[]}};
+    if(path.endsWith('/jobs/scrub-claim-uid'))return scrub?{status:200,data:scrub}:{status:404,data:null};
+    if(/\/(pods|configmaps)\?/.test(path))return {status:200,data:{items:[]}};
+    return {status:404,data:null};
+  };
+  const pilot={project:'saas-abc',workloadNamespace:'demos-projects',workloadDeployment:'saas-abc-odoo',host:'demo.example.com',
+    record:{data:{name:'saas-abc',sharedDatabase:'demos-shared-db'}}};
+  await deleteEnvironment(k,{storageClass:'hmlab-lvm',growableStorageClass:'hmlab-lvm',postgresImage:'pg:18'},'',pilot);
+  assert.equal(scrub.spec.template.spec.containers[0].image,'pg:18','the scrub image comes from the settings');
+  assert.equal(scrub.spec.template.spec.volumes[0].persistentVolumeClaim.claimName,'saas-abc-build-backups');
+  assert.ok(!calls.some(c=>c.method==='PATCH'&&c.path.endsWith('/clusters/saas-abc-db')),'no cluster of its own to hibernate');
+  assert.equal(roles.find(r=>r.name==='demo_saas_abc').ensure,'absent','its login is dropped');
+  assert.ok(volumeGone&&claimGone);
+});
