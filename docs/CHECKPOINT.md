@@ -3,6 +3,19 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: GitHub token refresh at sign-in and 12 GiB backup scratch space, `platform-setup` 383 (PR 708, main `b282ac3`; 2026-12-04, owner approved)
+
+- **Found:** GitHub refused heshammostafa77's saved Connect GitHub token on 2026-12-03 at 20:19 UTC (the cause is not in the
+  logs). The first daily backup of `alfares-custom-addons-test` (2026-12-04 01:00 UTC) was evicted twice for exceeding 4 GiB.
+- **Change:** a creator's sign-in refreshes the saved token when GitHub grants the same scopes, a disconnected project shows its
+  creator **Reconnect GitHub**, and project backups get 12 GiB of scratch space.
+- **Deploy:** `hmlab-terminal-assets` 19 → **20** (modules `a2fb87d68d81`), `platform-setup` 382 → **383** (smoke test passed; only
+  `scratchSize` changed in the settings), `platform-ui-preview` 173 → **174**. Rollback: `platform-ui-preview` 173, then
+  `platform-setup` 382.
+- **Backup checked:** `alfares-custom-addons-test-manual-12041100`, made from the daily CronJob, succeeded in about 13 minutes.
+  Sampled scratch use peaked at 5.7 GiB. All 14 daily backup CronJobs have the 12 GiB limit.
+- **Open:** the limit is fixed, so a much larger database could exceed it. The job's time limit is 30 minutes.
+
 ## Not applied yet: failed Odoo upgrade requests no longer e-mail `KubeJobFailed` (2026-12-03)
 
 - **Found:** three failed test requests of `odoo18ee-test` in `odoo-upgrade` e-mailed every 12 hours: `up-mx51ojrm` (SSH key
