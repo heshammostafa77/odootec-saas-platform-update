@@ -105,7 +105,7 @@ sys.exit(0 if ok else 'The workload policy must admit digest-pinned project-deps
   # Tenant Odoo hardening (Odoo deployment checklist): the web server runs with the database manager off,
   # the tenant gateway blocks /web/database and /xmlrpc/db and throttles sign-in POSTs per client address,
   # and the Odoo 10 module refuses master-password calls while the manager is off (Odoo 10 never checks list_db).
-  grep -q "args: \['odoo', '-d', 'odoo', '--no-database-list', '--proxy-mode'," apps/portal/chart/app/project-workload.mjs &&
+  grep -q "args: \['odoo', '-d', target.name, '--no-database-list', '--proxy-mode'," apps/portal/chart/app/project-workload.mjs &&
     [ "$(grep -c 'location ^~ /web/database { return 404; }' apps/portal/chart/templates/project-provisioning.yaml)" = 1 ] &&
     [ "$(grep -cF 'location ~ ^/xmlrpc/(2/)?db(/|$) { return 404; }' apps/portal/chart/templates/project-provisioning.yaml)" = 1 ] &&
     grep -q "route=='/xmlrpc/db' or route=='/xmlrpc/2/db'" apps/portal/chart/app/project-envoy.mjs &&
@@ -141,9 +141,10 @@ sys.exit(0 if ok else 'The workload policy must admit digest-pinned project-deps
                /^  instanceSidecarConfiguration:/ {side=1} /^[^ #]|^  [^ ]/ && !/^  instanceSidecarConfiguration:/ {side=0}
                side && /^      limits: \{memory: / {ok=1}
                END { if (kind) print ns, ok }' \
-    providers/hmlab/manifests/postgres-backup-store.yaml providers/hmlab/manifests/demos/backups.yaml apps/store/infra/hmlab-backup.yaml)
-  [ "$(printf '%s\n' "$stores" | grep -c ' 1$')" = 4 ] && ! printf '%s\n' "$stores" | grep -q ' 0$' ||
-    { echo "Every HMLAB Barman ObjectStore (4 expected) must set a sidecar memory limit:"; printf '%s\n' "$stores"; exit 1; }
+    providers/hmlab/manifests/postgres-backup-store.yaml providers/hmlab/manifests/demos/backups.yaml apps/store/infra/hmlab-backup.yaml \
+    providers/hmlab/manifests/demos/shared-database.yaml)
+  [ "$(printf '%s\n' "$stores" | grep -c ' 1$')" = 5 ] && ! printf '%s\n' "$stores" | grep -q ' 0$' ||
+    { echo "Every HMLAB Barman ObjectStore (5 expected) must set a sidecar memory limit:"; printf '%s\n' "$stores"; exit 1; }
   # Portal workload admission policy (security review N7, workload-policy.yaml): it must render for
   # both HMLAB portals, and every image their values name must be on its allow list.
   for target in "platform-setup hmlab-platform environments/hmlab/values-hmlab.yaml environments/hmlab/values-hmlab-github.yaml environments/hmlab/values-hmlab-platform-modules.yaml" \
