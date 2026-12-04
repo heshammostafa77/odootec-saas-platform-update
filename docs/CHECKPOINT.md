@@ -10,8 +10,8 @@ note and that action preserve deployment and verification history.
   removed from the node and from `/etc/default/kubelet`. A test pod with an `hmlab-lvm` volume ran on w03 before it was opened.
 - **Undo:** taint and label the node again (`/root/kubelet.default.bak-20261204` on w03). VM config copies are in `hmlab3:/root/`
   (`205.conf.bak-20261204`, `205.conf.bak-20261204-move`); the old disks are kept as `nvme-dedicated/old-w03-disk-0` and `-1`.
-- **Not applied yet:** the higher `tenant-capacity` quota in `providers/hmlab/manifests/project-limits.yaml` (40 CPU, 72 GiB, 200
-  pods, 120 claims, 600 GiB). Apply after the owner approves: `kubectl apply -f providers/hmlab/manifests/project-limits.yaml`.
+- **Shared client limits (PR 726, owner approved):** quota `tenant-capacity` applied on 2026-12-04: 40 CPU, 72 GiB, 200 pods, 120
+  claims, 600 GiB (before: 20 CPU, 40 GiB, 100 pods, 60 claims, 300 GiB). It restarted nothing.
 - **Planned:** a new k8s-w04 for dedicated hosting.
 
 ## Live: Capacity tab plans any client size, `platform-setup` 385 (PR 713, main `e8e18f4`; 2026-12-04, owner approved)
