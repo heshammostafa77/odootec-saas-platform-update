@@ -1,7 +1,10 @@
 # Shared PostgreSQL for demos
 
-Status: built 2026-12-04 (PR 716, merged), plan approved by Hesham (thread "Move demos to a shared database"). Moving
-the existing demos added in a second PR. Not yet deployed.
+Status: deployed on HMLAB 2026-12-04 (PRs 716, 717, 719), currently OFF for new demos (see below); plan approved by Hesham
+(thread "Move demos to a shared database"). Live-tested with demotest-4 (Odoo 20): install, isolation and stop/start passed.
+Deleting demotest-3 stopped before its shared database was dropped (its retained build-backups volume was never
+scrubbed: the scrub ran only for demos with a cluster of their own), so the setting is off again
+until that fix is deployed. Moving the existing demos (`moveExisting`) is still off.
 
 ## What it does
 
@@ -86,12 +89,21 @@ for it to be ready, and set the record's `sharedDatabase` to empty and the Odoo 
 ## Rollout (each step needs Hesham's approval)
 
 1. `python3 providers/hmlab/rustfs/scoped_keys.py apply demos-projects` (scoped key for `demos-shared-db/`).
-2. `kubectl apply -f providers/hmlab/manifests/demos/shared-database.yaml`; wait for 2/2 ready.
+2. `kubectl apply -f providers/hmlab/manifests/demos/shared-database.yaml` (first creation only, see below); wait
+   for 2/2 ready.
 3. Engine deploy with `github.demos.sharedDatabase.enabled: true` (`environments/hmlab-demos/engine.yaml`).
 4. Live test: create a demo, sign in, check that its login cannot open another demo's database, stop, start,
    delete, and check that its database and login are gone.
-   After the `postgres` fix (2026-12-04): `kubectl apply -f shared-database.yaml` first (pg_hba), then the engine
-   deploy without the `enabled=false` override, then create a new Odoo 20 demo and repeat this test.
+   After the `postgres` fix (2026-12-04): pg_hba patched on the live Cluster first, then the engine deploy without
+   the `enabled=false` override, then a new Odoo 20 demo (demotest-4) passed this test.
+
+Done 2026-12-04: demos-terminal-assets revisions 3 and 4, demos-engine revisions 34 (on), 35 (off after
+demotest-3 failed on the `postgres` connection), 36 (fix, on).
+
+Changing the shared cluster later: never `kubectl apply` its Cluster document once demos exist. Its
+`managed.roles: []` would remove every demo login the engine added. Patch only the changed fields
+(`kubectl patch cluster demos-shared-db -n demos-projects --type merge -p ...`), keep the file in step, and
+apply the other documents on their own.
 5. Turn on `moveExisting` (`environments/hmlab-demos/engine.yaml`) and deploy the engine. Check each demo after
    its move: sign in, and see that its data is there. Then the old clusters' memory bookings are free.
 

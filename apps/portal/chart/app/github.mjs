@@ -1738,7 +1738,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         const marked = await catalogRequest(path, {metadata:{resourceVersion:record.metadata.resourceVersion},data:{deleting:'true'}}, 'PATCH');
         if (marked.status !== 200) return [409, {error:'The demo changed. Retry.'}];
       }
-      await deleteEnvironment(kubernetes, config.provisioning, credentials.cloudflareDnsToken, pilot);
+      try { await deleteEnvironment(kubernetes, config.provisioning, credentials.cloudflareDnsToken, pilot); }
+      catch (error) { console.error('Demo removal', pilot.project + ':', String(error?.message || error).slice(0, 300)); throw error; }
       await projectSubscriptions?.retire(record.data.name);
       const removed = await catalogRequest(path, {preconditions:{uid:record.metadata.uid}}, 'DELETE');
       if (![200,202,404].includes(removed.status)) throw Error('Could not remove the demo record. Retry.');

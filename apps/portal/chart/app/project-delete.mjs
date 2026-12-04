@@ -110,31 +110,35 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
     return !ownedPods.length;
   }, 'build pods to release the backup volume');
 
-  if (cluster && retained.length) {
-    if (cluster.metadata.annotations?.['cnpg.io/hibernation'] !== 'on') {
+  // A demo on the shared demo database has no cluster of its own, but its retained build-backups volume
+  // still needs emptying (its scrub image then comes from the settings).
+  if (retained.length) {
+    if (cluster && cluster.metadata.annotations?.['cnpg.io/hibernation'] !== 'on') {
       await checked(clusterPath, { metadata: { resourceVersion: cluster.metadata.resourceVersion,
         annotations: { 'cnpg.io/hibernation': 'on' } } }, 'PATCH', [200]);
     }
-    await wait(async () => {
+    if (cluster) await wait(async () => {
       const current = await owned(clusterPath);
       return current?.status?.conditions?.some(condition =>
         condition.type === 'cnpg.io/hibernation' && condition.status === 'True') &&
         !(await checked(core + '/pods' + selector)).items.length;
     }, 'PostgreSQL to stop');
 
+    const scrubImage = settings.postgresImage || cluster?.status?.image;
     await Promise.all(retained.map(async volume => {
       const claim = volume.spec.claimRef;
       const jobName = 'scrub-' + claim.uid;
       const jobs = group('batch/v1', 'jobs');
       const path = jobs + '/' + jobName;
       if (!await owned(path)) {
+        if (!scrubImage) throw new Error('No PostgreSQL image is configured for the volume cleanup job.');
         await checked(jobs, {
           apiVersion: 'batch/v1', kind: 'Job',
           metadata: { name: jobName, labels: { 'hmlab.io/project': name } },
           spec: { backoffLimit: 0, activeDeadlineSeconds: 120, template: { spec: {
             restartPolicy: 'Never', automountServiceAccountToken: false,
             securityContext: { runAsUser: 26, runAsGroup: 26, runAsNonRoot: true, seccompProfile: { type: 'RuntimeDefault' } },
-            containers: [{ name: 'scrub', image: settings.postgresImage || cluster.status?.image,
+            containers: [{ name: 'scrub', image: scrubImage,
               resources:{requests:{cpu:'25m',memory:'16Mi','ephemeral-storage':'16Mi'},limits:{cpu:'250m',memory:'128Mi','ephemeral-storage':'64Mi'}},
               command: ['sh', '-ec', scrubCommand],
               securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
