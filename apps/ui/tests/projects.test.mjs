@@ -20,3 +20,8 @@ test('a creator project whose GitHub token is gone is marked disconnected; anyth
  assert.equal(projects[0].githubDisconnected,true);
  assert.equal(projects[1].githubDisconnected,false);
 });
+test('the Reconnect GitHub button is offered only on a disconnected project the server marks as the viewer\'s own',()=>{
+ const base=demoForGithub.projects[0];
+ const projects=parseCatalogForGithub({...demoForGithub,projects:[{...base,githubDisconnected:true,githubReconnect:true},{...base,name:'b',githubDisconnected:false,githubReconnect:true},{...base,name:'c',githubDisconnected:true,githubReconnect:'yes'}]}).projects;
+ assert.deepEqual(projects.map(p=>p.githubReconnect),[true,false,false]);
+});

@@ -12,7 +12,9 @@ export function ProjectOwner({project,compact=false}:{project:Project;compact?:b
 }
 export function GithubWarning({project}:{project:Project}){
  if(!project.githubDisconnected)return null;
- return <p className="rd-github-warning" role="note"><Icon name="alert"/><span>GitHub disconnected. {project.createdBy?project.createdBy+' must':'Its creator must'} reconnect GitHub from Projects.</span></p>;
+ return <p className="rd-github-warning" role="note"><Icon name="alert"/>{project.githubReconnect
+  ?<><span>GitHub disconnected. Pushes won't deploy until you reconnect.</span><a className="rd-github-reconnect" href="/github/connect-repositories">Reconnect GitHub</a></>
+  :<span>GitHub disconnected. {project.createdBy?project.createdBy+' must':'Its creator must'} reconnect GitHub from Projects.</span>}</p>;
 }
 // Renders the user's own projects, then "Projects by GitHub users" when the administrator sees any.
 export function ProjectSections({projects,render,title=(label,count)=><h2 className="rd-group-title">{label} <small>({count})</small></h2>}:{projects:Project[];render:(list:Project[],group:'own'|'users')=>ReactNode;title?:(label:string,count:number)=>ReactNode}){

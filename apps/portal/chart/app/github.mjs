@@ -15,7 +15,7 @@ import {auditAction,auditCsv,auditResult,auditScreenDays,auditRetentionDays,repe
 // The parsed body is kept on the request so the audit log can record its safe fields (project-audit.mjs).
 const smallJson=async(req,...rest)=>{const value=await readSmallJson(req,...rest);req.hmlabAuditInput=value;return value;};
 import { selfServiceSettings, trialRemovalDate } from './project-creators.mjs';
-import { RECONNECT_GITHUB, refusedTokens, customerRepositoryProblem, projectNameFromRepository, uniqueProjectName, customerRepositorySettings, customerScopes, customerSource, ensureRepositoryHook, initializeRepository, grantedScopes, removeRepositoryHook, repositoryById, repositoryHookSecret, sealToken, unsealToken } from './customer-github.mjs';
+import { RECONNECT_GITHUB, refreshCreatorToken, refusedTokens, customerRepositoryProblem, projectNameFromRepository, uniqueProjectName, customerRepositorySettings, customerScopes, customerSource, ensureRepositoryHook, initializeRepository, grantedScopes, removeRepositoryHook, repositoryById, repositoryHookSecret, sealToken, unsealToken } from './customer-github.mjs';
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
@@ -3079,7 +3079,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             state.data.createdBy.toLowerCase()!==config.owner.toLowerCase())item.createdBy=state.data.createdBy;
           // A project in a creator's own GitHub account needs that creator's Connect GitHub token.
           if(state?.data.githubAccount==='user'&&githubAccounts&&(ownerSession(session)||state.data.githubUserId===String(session.id))&&
-            !await githubAccounts.get(Number(state.data.githubUserId)))item.githubDisconnected=true;
+            !await githubAccounts.get(Number(state.data.githubUserId))){item.githubDisconnected=true;
+            // Only the creator can reconnect: the button is theirs, the owner sees who must.
+            if(customerRepos&&state.data.githubUserId===String(session.id)&&!ownerSession(session))item.githubReconnect=true;}
           if(r==='developer'){const stages=item.staging.map(stage=>({...stage,role:r,canDelete:false,canForkStaging:false}));visible.push(developerCatalog(item,stages));}
           else visible.push(item);
           const shown=visible.at(-1);
@@ -3992,6 +3994,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         if (!projectAccess && !saasViewer) {
           send(403, { error: 'This GitHub account has no access to OdooTec Projects.' });
           return true;
+        }
+        // A creator's sign-in token replaces their saved Connect GitHub token when it carries the same access.
+        if (creator && customerRepos && credentials.projectKey) {
+          try {
+            if (await refreshCreatorToken({ accounts: githubAccounts, user, scope: auth.scope,
+              seal: id => sealToken(credentials.projectKey, id, auth.access_token) })) console.info('Refreshed the saved GitHub token of ' + user.login + ' at sign-in.');
+          } catch (error) { console.warn('Could not refresh the saved GitHub token of ' + user.login + ': ' + error.message); }
         }
         res.setHeader('Set-Cookie', [cookie(OAUTH_COOKIE, '', 0),
           cookie(SESSION_COOKIE, pack({ login: user.login, id:user.id, iat: Date.now(), exp: Date.now() + SESSION_MS }), SESSION_MS / 1000)]);
