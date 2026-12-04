@@ -12,7 +12,8 @@
 //   verifying  once Odoo is available, the old cluster is hibernated: its volume stays as the way back
 //              until the demo is deleted, which removes it with the rest.
 //
-// Before switching, any failure or a 30-minute timeout puts Odoo back on its own cluster, untouched, and
+// A demo whose Odoo template the move cannot rewrite is marked failed before it is stopped (and, if its
+// template changed meanwhile, put back at switching). Before switching, any failure or a 30-minute timeout puts Odoo back on its own cluster, untouched, and
 // drops what was created in the shared cluster ("failing", then "failed"). A failed demo is not tried again.
 import { buildLock, clearSchema } from './builds.mjs';
 import { reportUrlStart, reportUrlStartFor } from './project-workload.mjs';
@@ -205,6 +206,11 @@ export function sharedDatabaseMover({ kubernetes, settings, save, busy, postgres
         !(cluster.data.status?.readyInstances >= 1) || cluster.data.metadata.annotations?.['cnpg.io/hibernation'] === 'on') return record;
     const live = (await checked(deploymentPath(pilot))).data;
     if (live.metadata.annotations?.[buildLock] || await busy(pilot.project)) return record;
+    // A demo whose Odoo command or options the move does not know is skipped before it is stopped.
+    try { movedPodSpec(live.spec.template.spec, targetFor(pilot), settings.connectionLimit); } catch (error) {
+      console.error('Shared demo database: not moving', pilot.project + ':', error.message);
+      return write(record, { phase: 'failed', cluster: settings.cluster, error: String(error.message).slice(0, 300), failedAt: new Date(now()).toISOString() });
+    }
     const replicas = live.spec.replicas ?? 0;
     // Saved first: a restart after the scale-down still knows how many replicas to give back.
     const saved = await write(record, { phase: 'stopping', cluster: settings.cluster, replicas, startedAt: new Date(now()).toISOString() });
@@ -272,7 +278,9 @@ export function sharedDatabaseMover({ kubernetes, settings, save, busy, postgres
     if (state.phase === 'switching') {
       const live = (await checked(deploymentPath(pilot))).data;
       if (live.metadata.annotations?.[buildLock] !== moveLock) throw Error('The rollout lock was taken away.');
-      const spec = movedPodSpec(live.spec.template.spec, target, settings.connectionLimit);
+      let spec;
+      // Nothing has changed on Odoo yet: a template the move cannot rewrite puts the demo back instead of retrying forever.
+      try { spec = movedPodSpec(live.spec.template.spec, target, settings.connectionLimit); } catch (error) { return fail(record, pilot, state, error.message); }
       await checked(deploymentPath(pilot), { metadata: { resourceVersion: live.metadata.resourceVersion },
         spec: { template: { spec: { containers: spec.containers, ...(spec.initContainers && { initContainers: spec.initContainers }) } } } }, 'PATCH');
       await ensure(policies(pilot), movedEgressPolicy(pilot.project, live.spec.template.metadata.labels, target));
