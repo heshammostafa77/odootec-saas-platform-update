@@ -52,7 +52,10 @@ test('resource snapshot counts only running SaaS pods, and preserves unavailable
   assert.equal(result.partial,true);
   assert.deepEqual(result.instances,[{
     id:'one',cpuCores:5,cpuRequestCores:2.4,cpuLimitCores:3,memoryBytes:5,memoryRequestBytes:528*2**20,
-    memoryLimitBytes:null,databaseBytes:45,diskUsedBytes:75,diskCapacityBytes:10*2**30,
+    memoryLimitBytes:null,
+    odoo:{memoryBytes:3,memoryLimitBytes:2**30,cpuCores:3,cpuLimitCores:1},
+    postgres:{memoryBytes:2,memoryLimitBytes:null,cpuCores:2,cpuLimitCores:2},
+    databaseBytes:45,diskUsedBytes:75,diskCapacityBytes:10*2**30,
     receiveBytesPerSecond:5,transmitBytesPerSecond:null
   }]);
   delete pods[1].spec.containers[0].resources.limits.cpu;

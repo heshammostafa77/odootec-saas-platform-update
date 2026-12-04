@@ -70,15 +70,21 @@ export async function projectResourceSnapshot({projects, namespace, kubernetes, 
     storage.map(claim => ({claim, pods:postgres, cluster}))));
   const instances = runningInstances.map(({id,cluster,app,postgres,storage})=>{
     const group = [...new Set([...app, ...postgres])];
-    const podSum = values => sum(group.map(pod=>values.get(pod.metadata.name)));
-    const limits = resource => sum(group.flatMap(pod=>pod.spec.containers.map(container=>
+    const podSum = (values,pods=group) => sum(pods.map(pod=>values.get(pod.metadata.name)));
+    const limits = (resource,pods=group) => sum(pods.flatMap(pod=>pod.spec.containers.map(container=>
       configuredBytes(container.resources?.limits?.[resource]))));
+    // Combined figures stay for the totals; the per-role figures let the table show which pod is busy.
+    const role = pods => ({
+      memoryBytes:podSum(memory,pods), memoryLimitBytes:limits('memory',pods),
+      cpuCores:podSum(cpu,pods), cpuLimitCores:limits('cpu',pods)
+    });
     return {
       id, cpuCores:podSum(cpu), memoryBytes:podSum(memory),
       cpuRequestCores:sum(group.map(pod=>requested(pod,'cpu'))),
       cpuLimitCores:limits('cpu'),
       memoryRequestBytes:sum(group.map(pod=>requested(pod,'memory'))),
       memoryLimitBytes:limits('memory'),
+      odoo:role(app), postgres:role(postgres),
       databaseBytes:database.get(cluster) ?? null,
       diskUsedBytes:sum(storage.map(claim =>
         (claim.spec?.storageClassName === 'hmlab-project-local' ? localDisk : disk).get(claim.metadata.name))),

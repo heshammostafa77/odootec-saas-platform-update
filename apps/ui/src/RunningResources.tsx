@@ -8,30 +8,57 @@ import {useRemote} from './useRemote';
 const title = (row: Row) => text(row.displayName);
 const memoryPercent = (used: number|null, limit: number|null) =>
   used !== null && limit !== null && limit > 0 ? used / limit * 100 : null;
+// Odoo and PostgreSQL run in separate pods; the API reports each next to the combined figures.
+const roles = [['odoo','Odoo'],['postgres','DB']] as const;
+const part = (row: Row, role: 'odoo'|'postgres', key: string) => count(object(row[role])[key]);
+const rolePercent = (row: Row, role: 'odoo'|'postgres') =>
+  memoryPercent(part(row,role,'memoryBytes'),part(row,role,'memoryLimitBytes'));
+// Pressure follows the busiest single pod, so one pod near its own limit is not hidden by a quiet neighbour.
+const pressure = (row: Row) => {
+  const values = roles.map(([role])=>rolePercent(row,role)).filter((value): value is number => value !== null);
+  return values.length ? Math.max(...values) : memoryPercent(count(row.memoryBytes),count(row.memoryLimitBytes));
+};
+const busiest = (row: Row) => {
+  const found = roles.map(([role,label])=>({label,value:rolePercent(row,role)})).filter(item=>item.value !== null);
+  return found.length ? found.reduce((a,b)=>(b.value as number)>(a.value as number)?b:a).label : '';
+};
+const volumePercent = (row: Row) => memoryPercent(count(row.diskUsedBytes),count(row.diskCapacityBytes));
 const metricColumn = (label:string, key:string, unit?:string) => ({
   label, unit, value:(row:Row)=>count(row[key]), total:(data:Row[])=>resourceTotal(data,key,'sum')
 });
-const percentColumn = {
-  label:'RAM used %',
-  value:(row:Row)=>memoryPercent(count(row.memoryBytes),count(row.memoryLimitBytes)),
+const roleColumn = (label:string, role:'odoo'|'postgres', key:string, unit?:string) => ({
+  label, unit, value:(row:Row)=>part(row,role,key),
   total:(data:Row[])=>{
-    const used = resourceTotal(data,'memoryBytes','sum');
-    const limit = resourceTotal(data,'memoryLimitBytes','sum');
-    return {value:used.missing || limit.missing ? null : memoryPercent(used.value,limit.value),missing:0};
+    const values = data.map(row=>part(row,role,key)).filter((value): value is number => value !== null);
+    return {value:values.length ? values.reduce((a,b)=>a+b,0) : null, missing:data.length-values.length};
+  }
+});
+const percentColumn = {
+  label:'Busiest pod RAM %',
+  value:pressure,
+  total:(data:Row[])=>{
+    const values = data.map(pressure).filter((value): value is number => value !== null);
+    return {value:values.length ? Math.max(...values) : null,missing:data.length-values.length};
   },
   unit:'percent'
 };
 const metrics = [
-  metricColumn('RAM used','memoryBytes','bytes'),
-  metricColumn('RAM requested','memoryRequestBytes','bytes'),
-  metricColumn('RAM limit','memoryLimitBytes','bytes'),
+  metricColumn('RAM used (Odoo + DB)','memoryBytes','bytes'),
+  roleColumn('Odoo RAM','odoo','memoryBytes','bytes'),
+  roleColumn('DB RAM','postgres','memoryBytes','bytes'),
+  metricColumn('RAM requested (Odoo + DB)','memoryRequestBytes','bytes'),
+  metricColumn('RAM limit (Odoo + DB)','memoryLimitBytes','bytes'),
+  roleColumn('Odoo RAM limit','odoo','memoryLimitBytes','bytes'),
+  roleColumn('DB RAM limit','postgres','memoryLimitBytes','bytes'),
   percentColumn,
-  metricColumn('CPU used (cores)','cpuCores'),
-  metricColumn('CPU requested (cores)','cpuRequestCores'),
-  metricColumn('CPU limit (cores)','cpuLimitCores'),
-  metricColumn('Database','databaseBytes','bytes'),
-  metricColumn('Disk used','diskUsedBytes','bytes'),
-  metricColumn('Disk capacity','diskCapacityBytes','bytes'),
+  metricColumn('CPU used (Odoo + DB, cores)','cpuCores'),
+  roleColumn('Odoo CPU (cores)','odoo','cpuCores'),
+  roleColumn('DB CPU (cores)','postgres','cpuCores'),
+  metricColumn('CPU requested (Odoo + DB, cores)','cpuRequestCores'),
+  metricColumn('CPU limit (Odoo + DB, cores)','cpuLimitCores'),
+  metricColumn('odoo database size','databaseBytes','bytes'),
+  metricColumn('DB volume used','diskUsedBytes','bytes'),
+  metricColumn('DB volume capacity','diskCapacityBytes','bytes'),
   metricColumn('RX / sec','receiveBytesPerSecond','Bps'),
   metricColumn('TX / sec','transmitBytesPerSecond','Bps')
 ];
@@ -56,12 +83,17 @@ const bytes = (value:number|null) => metricValue(value,'bytes');
 const rate = (value:number|null) => metricValue(value,'Bps');
 const cores = (value:number|null) => value === null ? '—' : value.toLocaleString(undefined,{maximumFractionDigits:3});
 const compact = [
-  {label:'Environment', value:title},
-  {label:'Memory', value:(row:Row)=>memoryPercent(count(row.memoryBytes),count(row.memoryLimitBytes))},
-  {label:'CPU', value:(row:Row)=>count(row.cpuCores)},
-  {label:'Storage', value:(row:Row)=>count(row.diskUsedBytes)},
-  {label:'Network', value:(row:Row)=>(count(row.receiveBytesPerSecond) ?? 0)+(count(row.transmitBytesPerSecond) ?? 0)}
+  {label:'Environment', hint:'', value:title},
+  {label:'Memory · Odoo + DB', hint:'Odoo pod plus PostgreSQL pod. Sorted by the busiest of the two against its own limit.', value:pressure},
+  {label:'CPU · Odoo + DB', hint:'Odoo pod plus PostgreSQL pod, five-minute average, against the combined limit.', value:(row:Row)=>count(row.cpuCores)},
+  {label:'Database volume', hint:'The PostgreSQL data volume only: database, WAL and overhead. Odoo build-backup volumes are not counted.', value:volumePercent},
+  {label:'Network · Odoo + DB', hint:'Both pods, five-minute average.', value:(row:Row)=>(count(row.receiveBytesPerSecond) ?? 0)+(count(row.transmitBytesPerSecond) ?? 0)}
 ];
+const split = (row: Row, key: 'memory'|'cpu', format:(value:number|null)=>string) => <span className="cell-sub">
+  {roles.map(([role,label],index)=>{
+    const used = part(row,role,key+(key==='memory'?'Bytes':'Cores')), limit = part(row,role,key==='memory'?'memoryLimitBytes':'cpuLimitCores');
+    return <span key={role}>{index>0&&' · '}{label} {format(used)}{limit!==null&&' of '+format(limit)}</span>;
+  })}</span>;
 
 export function RunningResources({paused, demo, namespace, query}:{
   paused:boolean; demo:boolean; namespace:string; query:string;
@@ -78,7 +110,7 @@ export function RunningResources({paused, demo, namespace, query}:{
   const filtered = instances.filter(row =>
     (!namespace || row.namespace === namespace) && (!type || row.type === type) &&
     (!environment || row.environment === environment) &&
-    (!hot || (memoryPercent(count(row.memoryBytes),count(row.memoryLimitBytes)) ?? 0) >= 65) &&
+    (!hot || (pressure(row) ?? 0) >= 65) &&
     [row.displayName,row.host,row.branch].some(value=>text(value).toLocaleLowerCase().includes(search))
   ).sort((a,b)=>{
     const get = (sortColumns[sort.index] ?? sortColumns[0]).value;
@@ -88,11 +120,11 @@ export function RunningResources({paused, demo, namespace, query}:{
     return (sort.descending ? -order : order) || title(a).localeCompare(title(b));
   });
   const sum = (key:string, data=instances) => resourceTotal(data,key,'sum').value;
-  const percentOfRow = (row:Row) => memoryPercent(count(row.memoryBytes),count(row.memoryLimitBytes));
+  const percentOfRow = pressure;
   const near = instances.filter(row=>(percentOfRow(row) ?? 0) >= 85);
   const warm = instances.filter(row=>(percentOfRow(row) ?? 0) >= 65);
   const saas = instances.filter(row=>row.type === 'saas').length;
-  const header = (label:string, index:number, numeric=false) => <th key={label} scope="col" className={numeric?'num':undefined}
+  const header = (label:string, index:number, numeric=false, hint?:string) => <th key={label} scope="col" className={numeric?'num':undefined} title={hint||undefined}
     aria-sort={sort.index===index ? (sort.descending ? 'descending':'ascending') : undefined}>
     <button type="button" className="sort" onClick={()=>setSort({index,descending:sort.index===index ? !sort.descending : index!==0})}>
       {label}{sort.index===index&&<Icon name={sort.descending?'arrowDown':'arrowUp'}/>}
@@ -114,13 +146,13 @@ export function RunningResources({paused, demo, namespace, query}:{
     {remote.data&&<div className="kpis">
       <div className="kpi" data-tone="ok"><span className="kpi-label">Running environments</span><span className="kpi-value">{instances.length}</span>
         <span className="kpi-sub">{saas} SaaS · {instances.length-saas} regular projects</span></div>
-      <div className="kpi" data-tone="accent"><span className="kpi-label">Memory in use</span><span className="kpi-value">{bytes(sum('memoryBytes'))}</span>
+      <div className="kpi" data-tone="accent"><span className="kpi-label">Memory in use · Odoo + DB</span><span className="kpi-value">{bytes(sum('memoryBytes'))}</span>
         <Meter label="Total memory" used={sum('memoryBytes')} limit={sum('memoryLimitBytes')} request={sum('memoryRequestBytes')} format={bytes}/></div>
-      <div className="kpi" data-tone="info"><span className="kpi-label">CPU in use</span><span className="kpi-value">{cores(sum('cpuCores'))}<small>cores</small></span>
+      <div className="kpi" data-tone="info"><span className="kpi-label">CPU in use · Odoo + DB</span><span className="kpi-value">{cores(sum('cpuCores'))}<small>cores</small></span>
         <Meter label="Total CPU" used={sum('cpuCores')} limit={sum('cpuLimitCores')} request={sum('cpuRequestCores')} format={value=>cores(value)+' cores'}/></div>
       <button type="button" className="kpi" data-tone={near.length?'bad':warm.length?'warn':'ok'} data-alert={near.length>0} aria-pressed={hot} onClick={()=>setHot(value=>!value)}>
-        <span className="kpi-label">Memory pressure</span><span className="kpi-value">{warm.length}<small>at 65 % or more</small></span>
-        <span className="kpi-sub">{near.length ? near.map(title).join(', ')+' above 85 %' : warm.length ? 'Nothing above 85 %' : 'All environments have headroom'}</span></button>
+        <span className="kpi-label">Memory pressure · busiest pod</span><span className="kpi-value">{warm.length}<small>at 65 % or more</small></span>
+        <span className="kpi-sub">{near.length ? near.map(row=>title(row)+' ('+busiest(row)+')').join(', ')+' above 85 %' : warm.length ? 'Nothing above 85 %' : 'All environments have headroom'}</span></button>
     </div>}
     <div className="card-surface flush">
       <div className="data-toolbar">
@@ -129,7 +161,7 @@ export function RunningResources({paused, demo, namespace, query}:{
         </div>
         <div className="chips" role="group" aria-label="Environment">
           {[['','All environments'],['production','Production'],['staging','Staging']].map(([value,label])=><button key={value} type="button" className="chip" aria-pressed={environment===value} onClick={()=>setEnvironment(value)}>{label}</button>)}
-          {hot&&<button type="button" className="chip" aria-pressed="true" onClick={()=>setHot(false)}>≥ 65 % memory ✕</button>}
+          {hot&&<button type="button" className="chip" aria-pressed="true" onClick={()=>setHot(false)}>busiest pod ≥ 65 % memory ✕</button>}
         </div>
         {remote.data&&<span className="data-toolbar-meta" role="status">{filtered.length} of {instances.length}</span>}
       </div>
@@ -139,13 +171,16 @@ export function RunningResources({paused, demo, namespace, query}:{
       {remote.data?.partial&&<p role="status" className="infra-note" style={{padding:'0 16px'}}>Some metrics are temporarily unavailable.</p>}
       {remote.data&&!filtered.length&&<EmptyState icon="activity" title="No environments match">Clear the filters or search to see every running environment.</EmptyState>}
       {filtered.length>0&&<div className="data-wrap" role="region" aria-label="Running Odoo resource table" tabIndex={0}>
-        {view==='compact' ? <table className="data-table"><thead><tr>{compact.map(({label},index)=>header(label,index))}</tr></thead>
+        {view==='compact' ? <table className="data-table"><thead><tr>{compact.map(({label,hint},index)=>header(label,index,false,hint))}</tr></thead>
           <tbody>{filtered.map(row=><tr key={text(row.id)}>
             <th scope="row">{name(row)}</th>
-            <td><Meter label={title(row)+' memory'} used={count(row.memoryBytes)} limit={count(row.memoryLimitBytes)} request={count(row.memoryRequestBytes)} format={bytes}/></td>
-            <td><Meter label={title(row)+' CPU'} used={count(row.cpuCores)} limit={count(row.cpuLimitCores)} request={count(row.cpuRequestCores)} format={cores}/></td>
-            <td><Meter label={title(row)+' storage'} used={count(row.diskUsedBytes)} limit={count(row.diskCapacityBytes)} format={bytes}/>
-              <span className="cell-sub">Database {bytes(count(row.databaseBytes))}</span></td>
+            <td><Meter label={title(row)+' memory'} used={count(row.memoryBytes)} limit={count(row.memoryLimitBytes)} request={count(row.memoryRequestBytes)} format={bytes}/>
+              {split(row,'memory',bytes)}</td>
+            <td><Meter label={title(row)+' CPU'} used={count(row.cpuCores)} limit={count(row.cpuLimitCores)} request={count(row.cpuRequestCores)} format={cores}/>
+              {split(row,'cpu',cores)}</td>
+            <td><Meter label={title(row)+' database volume'} used={count(row.diskUsedBytes)} limit={count(row.diskCapacityBytes)} format={bytes}/>
+              <span className="cell-sub">odoo database {bytes(count(row.databaseBytes))} (volume also holds WAL)</span>
+              {(volumePercent(row) ?? 0)>=80&&<span className="badge" data-tone="bad">Volume above 80 %</span>}</td>
             <td><div className="net"><span><i>↓</i>{rate(count(row.receiveBytesPerSecond))}</span><span><i>↑</i>{rate(count(row.transmitBytesPerSecond))}</span></div></td>
           </tr>)}</tbody>
           <tfoot><tr><th scope="row">Total · {filtered.length} {filtered.length===1?'environment':'environments'}</th>
@@ -171,7 +206,7 @@ export function RunningResources({paused, demo, namespace, query}:{
             })}
           </tr></tfoot></table>}
       </div>}
-      {remote.data&&<div className="table-foot"><span>Bars show use against the limit; the tick marks the Kubernetes request. CPU and network are five-minute averages; storage covers bound PostgreSQL volumes.</span></div>}
+      {remote.data&&<div className="table-foot"><span>Memory, CPU and network add the Odoo and PostgreSQL pods; the lines under each bar show the two separately. Bars show use against the limit; the tick marks the Kubernetes request. Memory pressure follows the busiest single pod. CPU and network are five-minute averages; database volume is the PostgreSQL data volume only.</span></div>}
     </div>
   </section>;
 }
