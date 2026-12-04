@@ -75,7 +75,8 @@ github:
       existingSecret: hmlab-rustfs
       caSecret: hmlab-rustfs
       schedule: "0 1 * * *"
-      scratchSize: 4Gi
+      # 12Gi since 2026-12-04: alfares-custom-addons-test (about 2 GB of attachments) overran 4Gi on its first daily backup.
+      scratchSize: 12Gi
       sftp:
         host: sftp.dev.odootec.com
       importMaxUploadBytes: 2147483648
