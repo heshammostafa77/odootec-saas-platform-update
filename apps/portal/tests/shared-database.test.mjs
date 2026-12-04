@@ -235,5 +235,7 @@ test('the shared cluster manifest isolates demos and the engine turns it on for 
   const engine = readFileSync(new URL('../../../environments/hmlab-demos/engine.yaml', import.meta.url), 'utf8');
   assert.match(engine, /sharedDatabase: \{enabled: true, cluster: demos-shared-db, connectionLimit: 20, moveExisting: false\}/);
   const github = readFileSync(new URL('../chart/app/github.mjs', import.meta.url), 'utf8');
+  // A demo whose deletion stopped partway answers 'removing', not 404, so the Demos portal asks again.
+  assert.match(github, /if \(demoMode && record\?\.data\.saasOrderId === id && record\.data\.deleting\)\n\s+return \{status:200,body:managedResult\(id,'removing',record\.data\.host\)\};/);
   assert.match(github, /\.\.\.\(sharedDemoDatabase && !order\.restore && sharedDatabaseSupports\(odoo\.version\) && \{sharedDatabase:sharedDemoDatabase\.cluster\}\)/);
 });
