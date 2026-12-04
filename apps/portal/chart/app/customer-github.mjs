@@ -149,6 +149,18 @@ export async function initializeRepository({ apiRequest, token, fullName, projec
   return apiRequest('/repos/' + fullName + '/git/ref/heads/main', token);
 }
 
+// Each GitHub sign-in by a creator who granted repository access mints a new token with every scope they
+// granted, and GitHub revokes the oldest once an app holds more than ten tokens for the same user and scopes.
+// So the newest such token replaces the saved one: the saved token never ages out, and a token GitHub refused
+// earlier is healed by the next sign-in. A sign-in token without repo and webhook scopes (the creator
+// disconnected or revoked OdooTec on GitHub) changes nothing. Returns whether the token was saved.
+export async function refreshCreatorToken({ accounts, user, scope, seal }) {
+  const scopes = grantedScopes(scope);
+  if (!accounts || !scopes || !Number.isSafeInteger(user?.id) || typeof user.login !== 'string') return false;
+  await accounts.save({ id: user.id, login: user.login }, seal(user.id), scopes);
+  return true;
+}
+
 export const RECONNECT_GITHUB = 'The project owner must reconnect GitHub from Projects.';
 
 // Saved Connect GitHub tokens that GitHub refuses (401: revoked on GitHub or by GitHub) are forgotten, so the

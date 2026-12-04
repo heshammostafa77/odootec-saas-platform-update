@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { RECONNECT_GITHUB, githubAccountStore, refusedTokens } from '../chart/app/customer-github.mjs';
+import { RECONNECT_GITHUB, githubAccountStore, refreshCreatorToken, refusedTokens } from '../chart/app/customer-github.mjs';
 
 const accounts = rows => ({
   rows, removed: [],
@@ -59,4 +59,24 @@ test('the portal maps a refused creator token to the reconnect message and marks
   assert.equal(RECONNECT_GITHUB, 'The project owner must reconnect GitHub from Projects.');
   const audit = readFileSync(new URL('../chart/app/branch-delete.mjs', import.meta.url), 'utf8');
   assert.match(audit, /if\(error\.reconnect\)\{if\(!disconnected\.has\(pilot\.project\)\)/);
+});
+
+test('a creator sign-in token with repo and webhook scopes replaces the saved token; others change nothing', async () => {
+  const saved = [];
+  const store = { async save(user, sealed, scopes) { saved.push({ user, sealed, scopes }); } };
+  const seal = id => 'sealed:' + id;
+  const user = { id: 42, login: 'sara' };
+  assert.equal(await refreshCreatorToken({ accounts: store, user, scope: 'admin:repo_hook,read:org,repo', seal }), true);
+  assert.deepEqual(saved, [{ user, sealed: 'sealed:42', scopes: ['admin:repo_hook', 'read:org', 'repo'] }]);
+  assert.equal(await refreshCreatorToken({ accounts: store, user, scope: '', seal }), false);
+  assert.equal(await refreshCreatorToken({ accounts: store, user, scope: 'repo', seal }), false);
+  assert.equal(await refreshCreatorToken({ accounts: null, user, scope: 'repo,admin:repo_hook', seal }), false);
+  assert.equal(await refreshCreatorToken({ accounts: store, user: { id: 'x', login: 'sara' }, scope: 'repo,admin:repo_hook', seal }), false);
+  assert.equal(saved.length, 1);
+});
+
+test('the portal refreshes a creator token at sign-in and offers the reconnect button only to the creator', () => {
+  const github = readFileSync(new URL('../chart/app/github.mjs', import.meta.url), 'utf8');
+  assert.match(github, /if \(creator && customerRepos && credentials\.projectKey\) \{\s*try \{\s*if \(await refreshCreatorToken\(/);
+  assert.match(github, /state\.data\.githubUserId===String\(session\.id\)&&!ownerSession\(session\)\)item\.githubReconnect=true/);
 });
