@@ -1,7 +1,7 @@
 # Shared PostgreSQL for demos (docs/demos-portal/SHARED-DATABASE.md). One CloudNativePG cluster, primary and
 # standby on different workers, holds every new demo as its own database and login (demo_<project>); the
-# demo engine adds and drops them (apps/portal/chart/app/shared-database.mjs). Demos created before keep
-# their own <project>-db cluster until they are deleted.
+# demo engine adds and drops them (apps/portal/chart/app/shared-database.mjs). Demos created before move onto
+# it one at a time when github.demos.sharedDatabase.moveExisting is on (shared-database-move.mjs).
 #
 # Prerequisites (not in Git): the hmlab-rustfs Secret in demos-projects with the scoped key for the
 # demos-shared-db/ prefix:  python3 providers/hmlab/rustfs/scoped_keys.py apply demos-projects

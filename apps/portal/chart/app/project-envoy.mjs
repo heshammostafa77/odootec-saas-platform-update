@@ -1,7 +1,9 @@
+import { deploymentDatabase } from './shared-database.mjs';
 // Explicit direct-Odoo routing. Legacy deployments default to nginx.
 export const proxyModeKey='hmlab.io/proxy-mode';
 export function proxyMode(object){const mode=object?.metadata?.labels?.[proxyModeKey]||'nginx';if(!['nginx','envoy-only'].includes(mode))throw Error('Unknown proxy mode');return mode;}
-export const directHealthPath=d=>proxyMode(d)==='envoy-only'?'/web/login?db=odoo':'/healthz';
+// The login page of the deployment's own database: odoo, or demo_<project> on the shared demo database.
+export const directHealthPath=d=>proxyMode(d)==='envoy-only'?'/web/login?db='+deploymentDatabase(d?.spec?.template?.spec?.containers?.find(c=>c.name==='odoo')?.env).name:'/healthz';
 export async function environmentRoutes(k,namespace,environment){
  const path='/apis/gateway.networking.k8s.io/v1/namespaces/'+namespace+'/httproutes/';
  const read=async name=>{const r=await k(path+name);if(r.status!==200)throw Error('Could not read the environment route');return r.data;};

@@ -1,5 +1,6 @@
 import {saasSizingDefaults,validSaasSizing,saasProvisioningOverrides,saasWorkloadResources,demoSaasSizing} from './saas-sizing.mjs';
 import { databaseClusterPath, databaseTarget, sharedDatabaseReady, sharedDatabaseSettings } from './shared-database.mjs';
+import { moveCandidate, moveInProgress, sharedDatabaseMover } from './shared-database-move.mjs';
 import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
 import {saasRetirement} from './saas-retirement.mjs';
 import {saasSteps} from './saas-steps.mjs';
@@ -2619,6 +2620,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   if (managedSaasEnabled && configured && projectMaps && builds && (backups || demoMode) && credentials.projectKey) {
+    // A move already under way finishes even after moveExisting is turned off; only new moves need it.
+    const databaseMover = demoMode && sharedDemoDatabase && sharedDatabaseMover({ kubernetes, settings: sharedDemoDatabase,
+      save: (record, data) => saveManaged(record, data), postgresImage: config.provisioning?.postgresImage,
+      busy: async project => Boolean(await builds.hasActive(project) || await imports?.hasActive(project)) });
     const tick = async () => {
       try {
         const active = record => record?.data.saasOrderId && !record.data.deleting && ['queued','provisioning'].includes(record.data.saasPhase);
@@ -2639,6 +2644,17 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           if (record && !record.data.deleting && !record.data.saasRetirement && retryState(record.data)?.due)
             await retryManagedNow(record.data.saasOrderId,{mode:'same',automatic:true});
         }, {label:'retrying the subscription setup'});
+        // Demos that still have their own cluster move onto the shared demo database, one at a time.
+        if (databaseMover) {
+          const records = (await dynamicProjects()).map(p => p.record);
+          const next = records.find(record => moveInProgress(record.data)) ||
+            (sharedDemoDatabase.moveExisting && records.find(record => moveCandidate(record.data) && !expired(record.data)));
+          if (next) await locks.tryRun([projectScope(next.data.name), CAPACITY], async () => {
+            const record = await managedRecord(next.data.saasOrderId);
+            if (record && (moveInProgress(record.data) || (sharedDemoDatabase.moveExisting && moveCandidate(record.data) && !expired(record.data))))
+              await databaseMover.step(record, dynamicPilot(record));
+          }, {label:'moving the demo database', quiet:true});
+        }
       } catch (error) { console.error('Managed SaaS: provisioning will retry:', String(error?.message || error).slice(0, 300)); }
       finally { setTimeout(tick,5000).unref(); }
     };
