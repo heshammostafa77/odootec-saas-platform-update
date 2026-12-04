@@ -22,6 +22,11 @@ const busiest = (row: Row) => {
   const found = roles.map(([role,label])=>({label,value:rolePercent(row,role)})).filter(item=>item.value !== null);
   return found.length ? found.reduce((a,b)=>(b.value as number)>(a.value as number)?b:a).label : '';
 };
+// Idle booking: the environment uses under a tenth of the CPU its pods reserve, so the reservation could shrink.
+const idleCpu = (row: Row) => {
+  const used = count(row.cpuCores), request = count(row.cpuRequestCores);
+  return used !== null && request !== null && request > 0 && used / request < 0.1;
+};
 const volumePercent = (row: Row) => memoryPercent(count(row.diskUsedBytes),count(row.diskCapacityBytes));
 const metricColumn = (label:string, key:string, unit?:string) => ({
   label, unit, value:(row:Row)=>count(row[key]), total:(data:Row[])=>resourceTotal(data,key,'sum')
@@ -76,7 +81,7 @@ function parseSnapshot(value: unknown) {
   const data = object(value);
   if (typeof data.checkedAt !== 'string' || !Array.isArray(data.instances))
     throw Error('Running resource data is unavailable.');
-  return {checkedAt:data.checkedAt, partial:data.partial === true, instances:rows(data.instances)};
+  return {checkedAt:data.checkedAt, partial:data.partial === true, instances:rows(data.instances), cluster:data.cluster ? object(data.cluster) : null};
 }
 
 const bytes = (value:number|null) => metricValue(value,'bytes');
@@ -111,6 +116,7 @@ export function RunningResources({paused, demo, namespace, query}:{
   const [type,setType] = useState('');
   const [environment,setEnvironment] = useState('');
   const [hot,setHot] = useState(false);
+  const [idle,setIdle] = useState(false);
   const [view,setView] = useState<'compact'|'detail'>('compact');
   const [sort,setSort] = useState({index:0, descending:false});
   const search = query.trim().toLocaleLowerCase();
@@ -119,7 +125,7 @@ export function RunningResources({paused, demo, namespace, query}:{
   const filtered = instances.filter(row =>
     (!namespace || row.namespace === namespace) && (!type || row.type === type) &&
     (!environment || row.environment === environment) &&
-    (!hot || (pressure(row) ?? 0) >= 65) &&
+    (!hot || (pressure(row) ?? 0) >= 65) && (!idle || idleCpu(row)) &&
     [row.displayName,row.host,row.branch].some(value=>text(value).toLocaleLowerCase().includes(search))
   ).sort((a,b)=>{
     const get = (sortColumns[sort.index] ?? sortColumns[0]).value;
@@ -132,17 +138,19 @@ export function RunningResources({paused, demo, namespace, query}:{
   const percentOfRow = pressure;
   const near = instances.filter(row=>(percentOfRow(row) ?? 0) >= 85);
   const warm = instances.filter(row=>(percentOfRow(row) ?? 0) >= 65);
+  const idleCount = instances.filter(idleCpu).length;
+  const cluster = remote.data?.cluster;
   const saas = instances.filter(row=>row.type === 'saas').length;
-  const header = (label:string, index:number, numeric=false, hint?:string) => <th key={label} scope="col" className={numeric?'num':undefined} title={hint||undefined}
+  const header = (label:string, index:number, numeric=false, hint?:string) => <th key={label} scope="col" className={numeric?'num':undefined} title={(hint?hint+' ':'')+'Click to sort.'}
     aria-sort={sort.index===index ? (sort.descending ? 'descending':'ascending') : undefined}>
     <button type="button" className="sort" onClick={()=>setSort({index,descending:sort.index===index ? !sort.descending : index!==0})}>
       {label}{sort.index===index&&<Icon name={sort.descending?'arrowDown':'arrowUp'}/>}
     </button>
   </th>;
   const name = (row:Row) => <div className="cell-person"><Avatar name={title(row)} small/><div className="cell-main">
-    <a href={previewHref(text(row.project),text(row.branch),1,demo,'monitor')}><bdi>{title(row)}</bdi></a>
+    <span className="name-line"><a href={previewHref(text(row.project),text(row.branch),1,demo,'monitor')}><bdi>{title(row)}</bdi></a> <span className="badge" data-tone={row.environment==='staging'?'warn':'ok'}>{text(row.branch)}</span></span>
     <small className="mono" dir="ltr">{text(row.host)}</small>
-    <small>{row.type==='saas'?'SaaS subscription':'Regular project'} · {text(row.branch)}</small></div></div>;
+    <small>{row.type==='saas'?'SaaS subscription':'Regular project'} · {row.environment==='staging'?'Staging':'Production'}</small></div></div>;
   return <section className="running-resources" aria-labelledby="running-title">
     <div className="saas-list-head">
       <div className="page-head"><div><p className="page-eyebrow">Live workloads</p><h2 id="running-title" style={{font:'600 var(--text-2xl)/1.1 var(--display)',margin:0}}>Running Odoo environments</h2>
@@ -156,9 +164,11 @@ export function RunningResources({paused, demo, namespace, query}:{
       <div className="kpi" data-tone="ok"><span className="kpi-label">Running environments</span><span className="kpi-value">{instances.length}</span>
         <span className="kpi-sub">{saas} SaaS · {instances.length-saas} regular projects</span></div>
       <div className="kpi" data-tone="accent"><span className="kpi-label">Memory in use · Odoo + DB</span><span className="kpi-value">{bytes(sum('memoryBytes'))}</span>
-        <Meter label="Total memory" used={sum('memoryBytes')} limit={sum('memoryLimitBytes')} request={sum('memoryRequestBytes')} format={bytes}/></div>
+        <Meter label="Total memory" used={sum('memoryBytes')} limit={sum('memoryLimitBytes')} request={sum('memoryRequestBytes')} format={bytes}/>
+        {cluster&&count(cluster.memoryAllocatableBytes)!==null&&<span className="kpi-sub">Booked {bytes(count(cluster.memoryBookedBytes))} of {bytes(count(cluster.memoryAllocatableBytes))} on the {text(cluster.workers)} workers (whole cluster, see Capacity)</span>}</div>
       <div className="kpi" data-tone="info"><span className="kpi-label">CPU in use · Odoo + DB</span><span className="kpi-value">{cores(sum('cpuCores'))}<small>cores</small></span>
-        <Meter label="Total CPU" used={sum('cpuCores')} limit={sum('cpuLimitCores')} request={sum('cpuRequestCores')} format={value=>cores(value)+' cores'}/></div>
+        <Meter label="Total CPU" used={sum('cpuCores')} limit={sum('cpuLimitCores')} request={sum('cpuRequestCores')} format={value=>cores(value)+' cores'}/>
+        {cluster&&count(cluster.cpuAllocatableCores)!==null&&<span className="kpi-sub">Booked {cores(count(cluster.cpuBookedCores))} of {cores(count(cluster.cpuAllocatableCores))} cores on the workers</span>}</div>
       <button type="button" className="kpi" data-tone={near.length?'bad':warm.length?'warn':'ok'} data-alert={near.length>0} aria-pressed={hot} onClick={()=>setHot(value=>!value)}>
         <span className="kpi-label">Memory pressure · busiest pod</span><span className="kpi-value">{warm.length}<small>at 65 % or more</small></span>
         <span className="kpi-sub">{near.length ? near.map(row=>title(row)+' ('+busiest(row)+')').join(', ')+' above 85 %' : warm.length ? 'Nothing above 85 %' : 'All environments have headroom'}</span></button>
@@ -170,6 +180,7 @@ export function RunningResources({paused, demo, namespace, query}:{
         </div>
         <div className="chips" role="group" aria-label="Environment">
           {[['','All environments'],['production','Production'],['staging','Staging']].map(([value,label])=><button key={value} type="button" className="chip" aria-pressed={environment===value} onClick={()=>setEnvironment(value)}>{label}</button>)}
+          <button type="button" className="chip" aria-pressed={idle} title="CPU used is under 10 % of the CPU the pods reserve (request)" onClick={()=>setIdle(value=>!value)}>Idle CPU booking ({idleCount})</button>
           {hot&&<button type="button" className="chip" aria-pressed="true" onClick={()=>setHot(false)}>busiest pod ≥ 65 % memory ✕</button>}
         </div>
         {remote.data&&<span className="data-toolbar-meta" role="status">{filtered.length} of {instances.length}</span>}
