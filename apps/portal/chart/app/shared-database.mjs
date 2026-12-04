@@ -20,15 +20,17 @@ const namePattern = /^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$/;
 export function sharedDatabaseSettings(input) {
   if (input === undefined || input === null || input.enabled === false) return null;
   if (typeof input !== 'object' || Array.isArray(input) || input.enabled !== true ||
-      Object.keys(input).some(key => !['enabled', 'cluster', 'connectionLimit', 'moveExisting'].includes(key)))
-    throw Error('github.demos.sharedDatabase must be {enabled, cluster, connectionLimit, moveExisting}.');
+      Object.keys(input).some(key => !['enabled', 'cluster', 'connectionLimit', 'moveExisting', 'maxMemoryMi'].includes(key)))
+    throw Error('github.demos.sharedDatabase must be {enabled, cluster, connectionLimit, moveExisting, maxMemoryMi}.');
+  if (input.maxMemoryMi !== undefined && (!Number.isInteger(input.maxMemoryMi) || input.maxMemoryMi < 1024 || input.maxMemoryMi > 16384))
+    throw Error('github.demos.sharedDatabase.maxMemoryMi must be between 1024 and 16384.');
   if (![undefined, true, false].includes(input.moveExisting)) throw Error('github.demos.sharedDatabase.moveExisting must be true or false.');
   const cluster = input.cluster ?? 'demos-shared-db';
   const connectionLimit = input.connectionLimit ?? 20;
   if (!namePattern.test(cluster)) throw Error('github.demos.sharedDatabase.cluster must be a Kubernetes name.');
   if (!Number.isInteger(connectionLimit) || connectionLimit < 5 || connectionLimit > 100)
     throw Error('github.demos.sharedDatabase.connectionLimit must be between 5 and 100.');
-  return { cluster, connectionLimit, moveExisting: input.moveExisting === true };
+  return { cluster, connectionLimit, moveExisting: input.moveExisting === true, ...(input.maxMemoryMi && { maxMemoryMi: input.maxMemoryMi }) };
 }
 
 // Odoo 20 and later take --db-system (PGDATABASE_SYSTEM): the database their bus and cron use for LISTEN/NOTIFY,
@@ -160,4 +162,71 @@ export async function removeSharedDatabase(kubernetes, namespace, target, projec
     if (![200, 202, 404].includes(removed.status)) throw Error('Could not delete the demo database Secret.');
   } else if (secret.status !== 404) throw Error('Could not read the demo database Secret.');
   return true;
+}
+
+// Memory growth (github.demos.sharedDatabase.maxMemoryMi, per instance). When the busiest instance has used at
+// least 80% of its memory request for 15 minutes, the request and the limit rise by 512 MiB per instance (1 GiB
+// for the two instances), up to maxMemoryMi. CloudNativePG then restarts the standby, switches over and restarts
+// the old primary (a few seconds of reconnects for the demos). Only resources.*.memory is patched: never the
+// whole Cluster, whose managed roles the engine owns. Nothing ever lowers it; do that by hand.
+export const memoryGrowthRatio = 0.8;
+export const memoryStepMi = 512;
+const memoryCooldownMs = 60 * 60000;
+const units = { Ki: 1 / 1024, Mi: 1, Gi: 1024, k: 1000 / 1048576, M: 1e6 / 1048576, G: 1e9 / 1048576 };
+export function memoryMi(text) {
+  const match = /^(\d+(?:\.\d+)?)(Ki|Mi|Gi|k|M|G)?$/.exec(String(text ?? ''));
+  return match ? Math.round(Number(match[1]) * (match[2] ? units[match[2]] : 1 / 1048576)) : null;
+}
+
+// usageMi: memory in use by the busiest instance. Returns null (nothing to do), {ceiling: true} or the new sizes.
+export function memoryGrowth({ usageMi, requestMi, limitMi, maxMi }) {
+  if (!(usageMi >= memoryGrowthRatio * requestMi)) return null;
+  if (requestMi >= maxMi) return { ceiling: true };
+  const request = Math.min(maxMi, requestMi + memoryStepMi);
+  return { requestMi: request, limitMi: Math.max(limitMi ?? 0, request + Math.max(0, (limitMi ?? request) - requestMi)) };
+}
+
+export function sharedDatabaseMemory({ kubernetes, settings, namespace, prometheusUrl, fetcher = fetch, now = Date.now }) {
+  let checkedAt = 0, grownAt = 0, warned = false;
+  const query = 'min_over_time(max(container_memory_working_set_bytes{namespace="' + namespace + '",container="postgres",pod=~"' +
+    settings.cluster + '-[0-9]+"})[15m:1m])';
+  async function usageMi() {
+    const url = new URL('/api/v1/query', prometheusUrl);
+    url.searchParams.set('query', query);
+    const response = await fetcher(url, { signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw Error('Prometheus answered ' + response.status + '.');
+    const value = (await response.json())?.data?.result?.[0]?.value?.[1];
+    return value === undefined ? null : Number(value) / 1048576;
+  }
+  // Called on every engine tick; works at most every 5 minutes, and an hour after a change.
+  async function check() {
+    if (now() - checkedAt < 5 * 60000 || now() - grownAt < memoryCooldownMs) return null;
+    checkedAt = now();
+    const path = api + namespace + '/clusters/' + settings.cluster;
+    const cluster = await kubernetes(path);
+    if (cluster.status !== 200) throw Error('Could not read ' + settings.cluster + ' (' + cluster.status + ').');
+    const status = cluster.data.status || {};
+    // Not while it is restarting, failing over or missing an instance.
+    if (status.readyInstances !== cluster.data.spec.instances || status.phase !== 'Cluster in healthy state') return null;
+    const requestMi = memoryMi(cluster.data.spec.resources?.requests?.memory);
+    const limitMi = memoryMi(cluster.data.spec.resources?.limits?.memory);
+    const used = await usageMi();
+    if (!requestMi || used === null) return null;
+    const next = memoryGrowth({ usageMi: used, requestMi, limitMi, maxMi: settings.maxMemoryMi });
+    if (!next) { warned = false; return null; }
+    if (next.ceiling) {
+      if (!warned) console.error('Shared demo database: memory use', Math.round(used) + 'Mi', 'is at least 80% of', requestMi + 'Mi',
+        'and already at the ceiling (maxMemoryMi); raise maxMemoryMi or add capacity.');
+      warned = true;
+      return next;
+    }
+    const patched = await kubernetes(path, { spec: { resources: { requests: { memory: next.requestMi + 'Mi' },
+      limits: { memory: next.limitMi + 'Mi' } } } }, 'PATCH');
+    if (patched.status !== 200) throw Error('Could not resize ' + settings.cluster + ' (' + patched.status + ').');
+    grownAt = now();
+    console.log('Shared demo database: memory use', Math.round(used) + 'Mi', 'reached 80% of', requestMi + 'Mi;',
+      'raised to', next.requestMi + 'Mi', '(limit', next.limitMi + 'Mi) per instance.');
+    return next;
+  }
+  return { check };
 }
