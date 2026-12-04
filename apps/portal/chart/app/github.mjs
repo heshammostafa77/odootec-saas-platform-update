@@ -1539,6 +1539,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
 
   async function statusManaged(id, details = false) {
     const record = await managedRecord(id);
+    // A demo whose deletion stopped partway still exists until the record is removed: answering 404 made the
+    // Demos portal mark it deleted and never ask again (demotest-3, 2026-12-04). It now sees 'removing' and
+    // sends the remove request again until the engine finishes and answers 404.
+    if (demoMode && record?.data.saasOrderId === id && record.data.deleting)
+      return {status:200,body:managedResult(id,'removing',record.data.host)};
     if (!record || record.data.saasOrderId !== id || record.data.deleting)
       return {status:404,body:{error:'Managed project unavailable.'}};
     const body = managedResult(id,record.data.saasPhase,record.data.host,record.data.saasError);
