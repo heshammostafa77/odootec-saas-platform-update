@@ -133,7 +133,7 @@ metadata:
 spec:
   retentionPolicy: "7d"
   configuration:
-    destinationPath: s3://hmlab-postgres/demos-shared-db/
+    destinationPath: s3://hmlab-postgres/demos-shared-db
     endpointURL: https://10.0.0.54:9000
     endpointCA:
       name: hmlab-rustfs
