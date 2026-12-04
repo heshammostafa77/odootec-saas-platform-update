@@ -6,9 +6,13 @@
 # Prerequisites (not in Git): the hmlab-rustfs Secret in demos-projects with the scoped key for the
 # demos-shared-db/ prefix:  python3 providers/hmlab/rustfs/scoped_keys.py apply demos-projects
 #
-# Apply (approved):  kubectl apply -f shared-database.yaml
-# Then wait for `kubectl get cluster demos-shared-db -n demos-projects` to show 2/2 ready before the engine
-# deploy that turns github.demos.sharedDatabase on. Delete it only when it holds no demo database
+# First creation only (done 2026-12-04):  kubectl apply -f shared-database.yaml
+# NEVER kubectl apply the Cluster document again once demos exist: `managed.roles: []` below would remove every
+# demo login the engine added (a three-way merge with its last-applied copy), and removing the field from this
+# file would do the same. Change the live Cluster with a merge patch of only the fields that change, e.g.
+#   kubectl patch cluster demos-shared-db -n demos-projects --type merge -p '{"spec":{"postgresql":{"pg_hba":[...]}}}'
+# and update this file to match. The other documents (policies, ObjectStore, ScheduledBackup, PrometheusRule)
+# can be applied on their own. Delete the cluster only when it holds no demo database
 # (`kubectl get databases -n demos-projects` is empty).
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
