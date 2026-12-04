@@ -76,7 +76,9 @@ The move state is in the demo record (`sharedDatabaseMove`, JSON with `phase`):
 Each demo is down for about a minute or two. Before `switching`, a failed copy, different counts, a build or
 import during the copy, or 30 minutes without finishing put Odoo back on its own cluster untouched (`failing`),
 drop the new database and login, and stop at `failed`; that demo is not tried again and keeps its own cluster
-until it expires. If Odoo is not available 15 minutes after the switch, the phase is `unavailable` and the old
+until it expires. A demo whose Odoo start command or options the move does not recognise (for example one
+created with an older start command) is marked `failed` before it is stopped, and if its template changes during
+the move it is put back at `switching` the same way, so it no longer blocks the demos behind it. If Odoo is not available 15 minutes after the switch, the phase is `unavailable` and the old
 cluster stays running for a look. A move under way finishes even if `moveExisting` is turned off.
 
 Watch: `kubectl get jobs -n demos-projects -l hmlab.io/database-move` and the engine log

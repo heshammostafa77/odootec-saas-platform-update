@@ -214,3 +214,34 @@ test('a demo locked by a build is not started', async () => {
   assert.equal(await m.step(), undefined);
   assert.equal(m.k.store.get(deploymentPath).spec.replicas, 1);
 });
+
+test('a demo with an Odoo command the move does not know is skipped before it is stopped', async () => {
+  const before = await rendered({});
+  const odd = structuredClone(before);
+  odd.spec.template.spec.containers.find(c => c.name === 'odoo').command = ['/bin/sh', '-c', 'exec odoo "$@"', 'odoo'];
+  const m = await mover(odd);
+  assert.equal(await m.step(), 'failed');
+  assert.match(moveState(m.record.data).error, /Odoo command/);
+  const live = m.k.store.get(deploymentPath);
+  assert.equal(live.spec.replicas, 1, 'never stopped');
+  assert.equal(live.metadata.annotations?.[buildLock], undefined);
+  assert.ok(!m.k.store.has(sharedPath) || !m.k.store.get(sharedPath).spec.managed.roles.some(r => r.name === role && r.ensure !== 'absent'));
+  assert.equal(moveCandidate(m.record.data), false, 'not tried again');
+});
+
+test('a template the move cannot rewrite at switching puts Odoo back on its own cluster', async () => {
+  const before = await rendered({});
+  const m = await mover(before);
+  await m.step(); m.k.pods.running = false; await m.step();
+  const database = m.k.store.get(databasePath);
+  database.status = { applied: true, observedGeneration: database.metadata.generation };
+  await m.step();
+  m.k.store.get(jobPath).status = { succeeded: 1 };
+  assert.equal(await m.step(), 'switching');
+  m.k.store.get(deploymentPath).spec.template.spec.containers.find(c => c.name === 'odoo').command = ['/bin/sh', '-c', 'exec odoo "$@"', 'odoo'];
+  assert.equal(await m.step(), 'failing');
+  const restored = m.k.store.get(deploymentPath);
+  assert.equal(restored.spec.replicas, 1);
+  assert.equal(restored.metadata.annotations[buildLock], undefined);
+  assert.equal(m.record.data.sharedDatabase, undefined);
+});
