@@ -82,18 +82,27 @@ function parseSnapshot(value: unknown) {
 const bytes = (value:number|null) => metricValue(value,'bytes');
 const rate = (value:number|null) => metricValue(value,'Bps');
 const cores = (value:number|null) => value === null ? '—' : value.toLocaleString(undefined,{maximumFractionDigits:3});
+const roleSort = (role:'odoo'|'postgres', key:string) => (row:Row)=>
+  key==='memory' ? rolePercent(row,role) : part(row,role,'cpuCores');
 const compact = [
   {label:'Environment', hint:'', value:title},
-  {label:'Memory · Odoo + DB', hint:'Odoo pod plus PostgreSQL pod. Sorted by the busiest of the two against its own limit.', value:pressure},
-  {label:'CPU · Odoo + DB', hint:'Odoo pod plus PostgreSQL pod, five-minute average, against the combined limit.', value:(row:Row)=>count(row.cpuCores)},
+  {label:'Odoo memory', hint:'The Odoo pod only, against its own limit. The tick marks its Kubernetes request.', value:roleSort('odoo','memory')},
+  {label:'Database memory', hint:'The PostgreSQL pod only, against its own limit.', value:roleSort('postgres','memory')},
+  {label:'Odoo CPU', hint:'The Odoo pod only, five-minute average, in cores.', value:roleSort('odoo','cpu')},
+  {label:'Database CPU', hint:'The PostgreSQL pod only, five-minute average, in cores.', value:roleSort('postgres','cpu')},
   {label:'Database volume', hint:'The PostgreSQL data volume only: database, WAL and overhead. Odoo build-backup volumes are not counted.', value:volumePercent},
   {label:'Network · Odoo + DB', hint:'Both pods, five-minute average.', value:(row:Row)=>(count(row.receiveBytesPerSecond) ?? 0)+(count(row.transmitBytesPerSecond) ?? 0)}
 ];
-const split = (row: Row, key: 'memory'|'cpu', format:(value:number|null)=>string) => <span className="cell-sub">
-  {roles.map(([role,label],index)=>{
-    const used = part(row,role,key+(key==='memory'?'Bytes':'Cores')), limit = part(row,role,key==='memory'?'memoryLimitBytes':'cpuLimitCores');
-    return <span key={role}>{index>0&&' · '}{label} {format(used)}{limit!==null&&' of '+format(limit)}</span>;
-  })}</span>;
+const roleMeter = (row:Row, role:'odoo'|'postgres', key:'memory'|'cpu') => {
+  const memory = key==='memory', format = memory ? bytes : cores;
+  return <Meter label={title(row)+(role==='odoo'?' Odoo ':' database ')+key}
+    used={part(row,role,memory?'memoryBytes':'cpuCores')} limit={part(row,role,memory?'memoryLimitBytes':'cpuLimitCores')}
+    request={part(row,role,memory?'memoryRequestBytes':'cpuRequestCores')} format={format}/>;
+};
+const roleTotal = (data:Row[], role:'odoo'|'postgres', key:string) => {
+  const values = data.map(row=>part(row,role,key)).filter((value): value is number => value !== null);
+  return values.length ? values.reduce((a,b)=>a+b,0) : null;
+};
 
 export function RunningResources({paused, demo, namespace, query}:{
   paused:boolean; demo:boolean; namespace:string; query:string;
@@ -174,18 +183,20 @@ export function RunningResources({paused, demo, namespace, query}:{
         {view==='compact' ? <table className="data-table"><thead><tr>{compact.map(({label,hint},index)=>header(label,index,false,hint))}</tr></thead>
           <tbody>{filtered.map(row=><tr key={text(row.id)}>
             <th scope="row">{name(row)}</th>
-            <td><Meter label={title(row)+' memory'} used={count(row.memoryBytes)} limit={count(row.memoryLimitBytes)} request={count(row.memoryRequestBytes)} format={bytes}/>
-              {split(row,'memory',bytes)}</td>
-            <td><Meter label={title(row)+' CPU'} used={count(row.cpuCores)} limit={count(row.cpuLimitCores)} request={count(row.cpuRequestCores)} format={cores}/>
-              {split(row,'cpu',cores)}</td>
+            <td>{roleMeter(row,'odoo','memory')}</td>
+            <td>{roleMeter(row,'postgres','memory')}</td>
+            <td>{roleMeter(row,'odoo','cpu')}</td>
+            <td>{roleMeter(row,'postgres','cpu')}</td>
             <td><Meter label={title(row)+' database volume'} used={count(row.diskUsedBytes)} limit={count(row.diskCapacityBytes)} format={bytes}/>
               <span className="cell-sub">odoo database {bytes(count(row.databaseBytes))} (volume also holds WAL)</span>
               {(volumePercent(row) ?? 0)>=80&&<span className="badge" data-tone="bad">Volume above 80 %</span>}</td>
             <td><div className="net"><span><i>↓</i>{rate(count(row.receiveBytesPerSecond))}</span><span><i>↑</i>{rate(count(row.transmitBytesPerSecond))}</span></div></td>
           </tr>)}</tbody>
           <tfoot><tr><th scope="row">Total · {filtered.length} {filtered.length===1?'environment':'environments'}</th>
-            <td>{bytes(sum('memoryBytes',filtered))} / {bytes(sum('memoryLimitBytes',filtered))}</td>
-            <td>{cores(sum('cpuCores',filtered))} / {cores(sum('cpuLimitCores',filtered))} cores</td>
+            <td>{bytes(roleTotal(filtered,'odoo','memoryBytes'))} / {bytes(roleTotal(filtered,'odoo','memoryLimitBytes'))}</td>
+            <td>{bytes(roleTotal(filtered,'postgres','memoryBytes'))} / {bytes(roleTotal(filtered,'postgres','memoryLimitBytes'))}</td>
+            <td>{cores(roleTotal(filtered,'odoo','cpuCores'))} / {cores(roleTotal(filtered,'odoo','cpuLimitCores'))} cores</td>
+            <td>{cores(roleTotal(filtered,'postgres','cpuCores'))} / {cores(roleTotal(filtered,'postgres','cpuLimitCores'))} cores</td>
             <td>{bytes(sum('diskUsedBytes',filtered))} / {bytes(sum('diskCapacityBytes',filtered))}</td>
             <td>↓ {rate(sum('receiveBytesPerSecond',filtered))}<br/>↑ {rate(sum('transmitBytesPerSecond',filtered))}</td></tr></tfoot>
         </table> : <table className="data-table"><thead><tr>{columns.map(({label},index)=>header(label,index,index>0))}</tr></thead>
@@ -206,7 +217,7 @@ export function RunningResources({paused, demo, namespace, query}:{
             })}
           </tr></tfoot></table>}
       </div>}
-      {remote.data&&<div className="table-foot"><span>Memory, CPU and network add the Odoo and PostgreSQL pods; the lines under each bar show the two separately. Bars show use against the limit; the tick marks the Kubernetes request. Memory pressure follows the busiest single pod. CPU and network are five-minute averages; database volume is the PostgreSQL data volume only.</span></div>}
+      {remote.data&&<div className="table-foot"><span>Odoo and PostgreSQL are shown separately, each against its own limit; the header cards and network add the two pods. Bars show use against the limit; the tick marks the Kubernetes request. Memory pressure follows the busiest single pod. CPU and network are five-minute averages; database volume is the PostgreSQL data volume only.</span></div>}
     </div>
   </section>;
 }

@@ -76,7 +76,9 @@ export async function projectResourceSnapshot({projects, namespace, kubernetes, 
     // Combined figures stay for the totals; the per-role figures let the table show which pod is busy.
     const role = pods => ({
       memoryBytes:podSum(memory,pods), memoryLimitBytes:limits('memory',pods),
-      cpuCores:podSum(cpu,pods), cpuLimitCores:limits('cpu',pods)
+      memoryRequestBytes:sum(pods.map(pod=>requested(pod,'memory'))),
+      cpuCores:podSum(cpu,pods), cpuLimitCores:limits('cpu',pods),
+      cpuRequestCores:sum(pods.map(pod=>requested(pod,'cpu')))
     });
     return {
       id, cpuCores:podSum(cpu), memoryBytes:podSum(memory),
