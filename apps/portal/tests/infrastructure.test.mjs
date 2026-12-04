@@ -163,9 +163,39 @@ test('capacity planner splits booked and used by area and books new environments
   assert.equal(kind('projects').memory, 1.5 * gi);
   assert.equal(kind('projects').storage, 4 * gi);
   assert.deepEqual(kind('projects').headroom, {cpu:1.5, memory:8 * gi});
-  assert.deepEqual(kind('staging').limit, {max:12, current:1, perProject:2});
+  // stagingCapacity.maxTotal is ignored (PR 660): only the per-project limit and resources decide.
+  assert.equal(kind('staging').limit, null);
+  assert.equal(kind('staging').perProject, 2);
+  assert.deepEqual(kind('projects').parts.odoo, {cpu:0.1, memory:512 * 1024 ** 2});
+  assert.deepEqual(kind('projects').disk, {database:2 * gi, backup:2 * gi});
+  assert.equal(plan.nodes.find(n => n.name === 'cp').reason, 'control plane');
+  assert.equal(plan.nodes.find(n => n.name === 'w1').reason, null);
+  // A build job: extraction and snapshot run first; the in-pod PostgreSQL sidecar runs beside the check.
+  assert.ok(Math.abs(kind('builds').cpu - 0.15) < 1e-9);
+  assert.equal(kind('builds').memory, 320 * 1024 ** 2);
+  assert.equal(kind('development'), undefined);
+  // Running Production environments become "a client like this one" presets.
+  assert.deepEqual(plan.clients.map(c => [c.id, c.kind]), [['kit', 'projects'], ['shop', 'saas']]);
+  assert.deepEqual(plan.sizes.map(s => s.id), ['small', 'medium', 'large']);
   assert.equal(kind('saas').storage, 4 * gi);
   assert.equal(kind('demos').source, 'Newest running demo (new)');
   assert.ok(Math.abs(kind('demos').cpu - 0.2) < 1e-9);
   assert.equal(kind('demos').storage, 3 * gi);
+});
+
+test('capacity planner books a Development instance like its admission check and counts running ones', async () => {
+  const {capacityPlanner} = await import('../chart/app/infrastructure.mjs');
+  const node = {metadata:{name:'w1', labels:{}}, spec:{taints:[{key:'dedicated', value:'alfares', effect:'NoSchedule'}]},
+    status:{allocatable:{cpu:'20', memory:'47Gi'}, conditions:[{type:'Ready', status:'True'}]}};
+  const pods = [{namespace:'projects', name:'kit-dev-0123456789ab-odoo-1', node:'w1', environment:'kit-dev-0123456789ab', phase:'Running',
+    cpuRequest:0.1, memoryRequest:1}];
+  const plan = capacityPlanner({settings:{buildsEnabled:true, developmentInstances:{enabled:true, maxInstances:4}, storageSize:'2Gi'},
+    projectNamespace:'projects', pods, names:new Map(), nodes:[node], pvcs:[]});
+  const dev = plan.kinds.find(kind => kind.id === 'development');
+  // Running containers (odoo 50m/384Mi, gateway 10m/16Mi, postgres 25m/96Mi) against install + postgres (125m/480Mi).
+  assert.ok(Math.abs(dev.cpu - 0.125) < 1e-9);
+  assert.equal(dev.memory, 496 * 1024 ** 2);
+  assert.deepEqual(dev.limit, {max:4, current:1});
+  assert.equal(plan.nodes[0].reason, 'tainted dedicated=alfares');
+  assert.equal(plan.nodes[0].usable, false);
 });

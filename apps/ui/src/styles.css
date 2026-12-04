@@ -659,6 +659,8 @@ body.console .monitor .monitor-card h3,.monitor .monitor-card h3{color:#e1e6ed}
 .cap-meter-booked{background:#7a5d70}
 .cap-meter-used{background:#7fc5c8;height:3px;top:auto!important}
 .cap-inputs{gap:12px;margin-bottom:12px}
+.cap-row{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:0 0 12px;min-width:0}
+.cap-row legend{padding:0 6px;font-weight:600}
 .cap-result p{margin:8px 0}
 .cap-ok{color:#175e55;font-weight:600}
 

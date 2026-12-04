@@ -1,5 +1,7 @@
 import { choosePlacement, databaseInstances, growableProvisioning, placementBudget, podRequest, quantity, resourceProfile, stagingStorage, storageMode } from './staging-capacity.mjs';
 import { saasSizingDefaults } from './saas-sizing.mjs';
+import { sizePresets } from './production-size.mjs';
+import { developmentResourceName, developmentResources, developmentSettings } from './development-instances.mjs';
 import { stagingEnvironments } from './subscriptions.mjs';
 import { projectResourceSnapshot } from './project-monitor.mjs';
 import { localPostgresDiskUsage } from './pvc-disk-usage.mjs';
@@ -148,11 +150,15 @@ export function capacityPlanner({settings, projectNamespace, nodes, pods, pvcs, 
     const allocatable = resource => measure(() => quantity(node.status?.allocatable?.[resource] ?? '0')) ?? 0;
     const role = Object.hasOwn(node.metadata.labels || {}, 'node-role.kubernetes.io/control-plane') ? 'control-plane' : 'worker';
     const ready = truth(node, 'Ready');
-    const usable = role === 'worker' && ready && !node.spec?.unschedulable && !node.metadata.deletionTimestamp &&
-      !node.spec?.taints?.some(taint => ['NoSchedule', 'NoExecute'].includes(taint.effect)) &&
-      !node.status?.conditions?.some(condition => pressureTypes.includes(condition.type) && condition.status === 'True');
+    const taint = node.spec?.taints?.find(taint => ['NoSchedule', 'NoExecute'].includes(taint.effect));
+    const pressure = node.status?.conditions?.find(condition => pressureTypes.includes(condition.type) && condition.status === 'True');
+    // Why a node does not take new environments (null when it does), shown on the Capacity tab.
+    const reason = role !== 'worker' ? 'control plane' : !ready ? 'not ready' : node.spec?.unschedulable ? 'cordoned' :
+      node.metadata.deletionTimestamp ? 'being removed' : taint ? 'tainted ' + taint.key + (taint.value ? '=' + taint.value : '') :
+      pressure ? pressure.type : null;
+    const usable = reason === null;
     const free = (openebs?.nodes || []).filter(group => group.node === node.metadata.name && Number.isFinite(group.freeBytes));
-    return [node.metadata.name, {name: node.metadata.name, role, ready, usable,
+    return [node.metadata.name, {name: node.metadata.name, role, ready, usable, reason,
       cpu: {allocatable: allocatable('cpu'), booked: 0, used: 0}, memory: {allocatable: allocatable('memory'), booked: 0, used: 0},
       hostAvailableMemory: memoryAvailable.find(sample => sample.labels.nodename === node.metadata.name)?.value ?? null,
       storageFree: free.length ? Math.max(...free.map(group => group.freeBytes)) : null}];
@@ -179,31 +185,73 @@ export function capacityPlanner({settings, projectNamespace, nodes, pods, pvcs, 
   // One more environment of each kind: the requests this install sets on new environments.
   const growable = growableProvisioning(settings) && openebs !== null;
   const gateway = (settings.proxy?.mode || 'nginx') !== 'envoy-only';
+  // parts lets the page swap the Odoo container's requests for a size preset or a client's sizes.
   const booking = (production, instances) => {
     const profile = resourceProfile(settings, production);
-    const sum = resource => quantity(profile.odoo.requests[resource]) + instances * quantity(profile.database.requests[resource]) +
-      (gateway ? quantity(profile.gateway.requests[resource]) : 0);
-    return {cpu: sum('cpu'), memory: sum('memory')};
+    const part = name => ({cpu: quantity(profile[name].requests.cpu), memory: quantity(profile[name].requests.memory)});
+    const parts = {odoo: part('odoo'), database: part('database'), gateway: gateway ? part('gateway') : {cpu: 0, memory: 0}};
+    const sum = resource => parts.odoo[resource] + instances * parts.database[resource] + parts.gateway[resource];
+    return {cpu: sum('cpu'), memory: sum('memory'), parts};
   };
   const local = storageMode(settings) === 'local';
   const headroom = production => (production ? settings.projectCapacity?.enabled : settings.stagingCapacity?.enabled) && local
     ? (({cpu, memory}) => ({cpu, memory}))(placementBudget(settings, production)) : null;
   const productionInstances = databaseInstances(settings, true), stagingInstances = databaseInstances(settings, false);
   const stage = stagingStorage(settings), gib = 1024 ** 3;
-  const stagingCount = [...names.values()].filter(record => record.staging).length;
+  const disk = (database, backup) => growable ? {database, backup} : null;
   const kinds = [
     {id: 'projects', label: 'Project (Production)', source: 'Portal settings', ...booking(true, productionInstances),
       storage: growable ? quantity(settings.storageSize) * productionInstances + quantity(settings.buildBackupSize || '10Gi') : null,
+      disk: disk(quantity(settings.storageSize), quantity(settings.buildBackupSize || '10Gi')),
       databaseInstances: productionInstances, headroom: headroom(true), limit: null},
+    // Staging has no platform-wide count cap (stagingCapacity.maxTotal is ignored since 2026-11-18, PR 660): only
+    // maxPerProject and the CPU, memory and disk checks decide.
     {id: 'staging', label: 'Staging copy', source: 'Portal settings', ...booking(false, stagingInstances),
       storage: growable ? quantity(stage.storageSize) * stagingInstances + quantity(stage.buildBackupSize || '10Gi') : null,
-      databaseInstances: stagingInstances, headroom: headroom(false),
-      limit: Number.isInteger(settings.stagingCapacity?.maxTotal) ? {max: settings.stagingCapacity.maxTotal, current: stagingCount,
-        perProject: settings.stagingCapacity.maxPerProject ?? null} : null},
+      disk: disk(quantity(stage.storageSize), quantity(stage.buildBackupSize || '10Gi')),
+      databaseInstances: stagingInstances, headroom: headroom(false), limit: null,
+      perProject: settings.stagingCapacity?.maxPerProject || 2},
     {id: 'saas', label: 'SaaS client', source: 'Portal settings · smallest package storage', ...booking(true, productionInstances),
       storage: growable ? (saasSizingDefaults.databaseGiB * productionInstances + saasSizingDefaults.backupGiB) * gib : null,
+      disk: disk(saasSizingDefaults.databaseGiB * gib, saasSizingDefaults.backupGiB * gib),
       databaseInstances: productionInstances, headroom: headroom(true), limit: null}
   ];
+  // A live Development instance: one pod with Odoo, its gateway and an in-pod PostgreSQL on scratch space (no volume).
+  const development = measure(() => developmentSettings(settings));
+  if (development?.enabled) {
+    const budget = developmentResources(settings);
+    const pod = {spec: {initContainers: [{resources: {requests: {cpu: '50m', memory: '64Mi'}}},
+      {restartPolicy: 'Always', resources: budget.postgres}, {resources: budget.install}],
+      containers: [{resources: budget.odoo}, ...(gateway ? [{resources: budget.gateway}] : [])]}};
+    const running = new Set(pods.filter(pod => pod.namespace === projectNamespace && activePhase(pod) && !pod.buildJob &&
+      developmentResourceName.test(pod.environment || '')).map(pod => pod.environment));
+    kinds.push({id: 'development', label: 'Development instance', source: 'Portal settings · database on scratch space',
+      cpu: podRequest(pod, 'cpu'), memory: podRequest(pod, 'memory'), storage: null, databaseInstances: 0, headroom: null,
+      limit: {max: development.maxInstances, current: running.size}});
+  }
+  // A build or check Job: source extraction, rollback snapshot, an in-pod PostgreSQL and the Odoo check (builds.mjs).
+  const small = {resources: {requests: {cpu: '50m', memory: '64Mi'}}};
+  const build = {spec: {initContainers: [small, small, {...small, restartPolicy: 'Always'}],
+    containers: [{resources: {requests: {cpu: '100m', memory: '256Mi'}}}]}};
+  kinds.push({id: 'builds', label: 'Build or check', source: 'Build job definition · scratch disk on the worker',
+    cpu: podRequest(build, 'cpu'), memory: podRequest(build, 'memory'), storage: null, databaseInstances: 0, headroom: null, limit: null});
+  // Running Production environments (Projects and SaaS), so the page can plan "a client like this one".
+  const clientGroups = new Map();
+  for (const pod of pods) if (pod.namespace === projectNamespace && pod.environment && !pod.buildJob && activePhase(pod)) {
+    const record = names.get(pod.environment);
+    if (!record || record.staging) continue;
+    if (!clientGroups.has(pod.environment)) clientGroups.set(pod.environment, {record, pods: []});
+    clientGroups.get(pod.environment).pods.push(pod);
+  }
+  const clients = [...clientGroups].map(([name, {record, pods: group}]) => {
+    const claims = pvcs.filter(claim => claim.namespace === projectNamespace && claim.environment === name && Number.isFinite(claim.requestBytes));
+    return {id: name, label: record.displayName || record.project || name, kind: record.subscription ? 'saas' : 'projects',
+      cpu: group.reduce((sum, pod) => sum + (pod.cpuRequest ?? 0), 0), memory: group.reduce((sum, pod) => sum + (pod.memoryRequest ?? 0), 0),
+      storage: growable && claims.length ? claims.reduce((sum, claim) => sum + claim.requestBytes, 0) : null,
+      databaseInstances: group.filter(pod => pod.cluster).length || 1};
+  }).sort((a, b) => b.memory - a.memory || a.label.localeCompare(b.label));
+  const sizes = sizePresets.map(preset => ({id: preset.id, label: preset.label,
+    cpu: quantity(preset.requests.cpu), memory: quantity(preset.requests.memory)}));
   // Demos: the newest running demo shows what the Demos engine books today.
   const demoGroups = new Map();
   for (const pod of pods) if (demoNamespaces.has(pod.namespace) && pod.environment && !pod.buildJob && activePhase(pod)) {
@@ -221,7 +269,7 @@ export function capacityPlanner({settings, projectNamespace, nodes, pods, pvcs, 
       storage: openebs !== null && claims.length ? claims.reduce((sum, claim) => sum + claim.requestBytes, 0) : null,
       databaseInstances: newest.filter(pod => pod.cluster).length || 1, headroom: null, limit: null});
   }
-  return {complete, nodes: all, alert: {cpu: alert('cpu'), memory: alert('memory')}, kinds, demoNamespaces: [...demoNamespaces],
+  return {complete, nodes: all, alert: {cpu: alert('cpu'), memory: alert('memory')}, kinds, clients, sizes, demoNamespaces: [...demoNamespaces],
     storage: growable ? settings.growableStorageClass : null,
     areas: [...areas.values()].map(row => ({...row, environments: row.environments.size}))};
 }

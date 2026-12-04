@@ -19,19 +19,26 @@ export function demoInfrastructure(){const ns='example-platform',now=new Date().
 const gi=1024**3;
 // Synthetic capacity snapshot shaped like a small three-node lab.
 function demoCapacityPlan(){
- const node=(name:string,role:string,cpu:number[],memory:number[],host:number|null,storage:number|null)=>({name,role,ready:true,usable:role==='worker',
+ const node=(name:string,role:string,cpu:number[],memory:number[],host:number|null,storage:number|null)=>({name,role,ready:true,usable:role==='worker'&&!name.endsWith('-3'),
+  reason:role!=='worker'?'control plane':name.endsWith('-3')?'tainted example=dedicated':null,
   cpu:{allocatable:cpu[0],booked:cpu[1],used:cpu[2]},memory:{allocatable:memory[0]*gi,booked:memory[1]*gi,used:memory[2]*gi},hostAvailableMemory:host===null?null:host*gi,storageFree:storage===null?null:storage*gi});
  const area=(id:string,label:string,environments:number,cpu:number[],memory:number[])=>({id,label,environments,cpu:{booked:cpu[0],used:cpu[1]},memory:{booked:memory[0]*gi,used:memory[1]*gi}});
  return {complete:true,storage:'example-lvm',demoNamespaces:['example-demos'],
   nodes:[node('example-control-plane','control-plane',[4,1.1,0.6],[15,3.2,5.1],null,null),
    node('example-worker-1','worker',[20,3.1,1.4],[47,15.5,13.2],29,180),
-   node('example-worker-2','worker',[16,3.1,1.3],[39,16.3,14.1],20,160)],
-  alert:{cpu:{allocatable:40,largest:20,booked:7.3,source:'prometheus'},memory:{allocatable:101*gi,largest:47*gi,booked:35*gi,source:'prometheus'}},
+   node('example-worker-2','worker',[16,3.1,1.3],[39,16.3,14.1],20,160),
+   node('example-worker-3','worker',[8,0.5,0.2],[16,1,0.8],14,60)],
+  alert:{cpu:{allocatable:48,largest:20,booked:7.8,source:'prometheus'},memory:{allocatable:117*gi,largest:47*gi,booked:36*gi,source:'prometheus'}},
   kinds:[
-   {id:'projects',label:'Project (Production)',source:'Portal settings',cpu:0.275,memory:1.516*gi,storage:4*gi,databaseInstances:1,headroom:{cpu:1.5,memory:8*gi},limit:null},
-   {id:'staging',label:'Staging copy',source:'Portal settings',cpu:0.125,memory:0.766*gi,storage:4*gi,databaseInstances:1,headroom:{cpu:1.1,memory:8*gi},limit:{max:12,current:5,perProject:2}},
-   {id:'saas',label:'SaaS client',source:'Portal settings · smallest package storage',cpu:0.275,memory:1.516*gi,storage:4*gi,databaseInstances:1,headroom:{cpu:1.5,memory:8*gi},limit:null},
-   {id:'demos',label:'Demo client',source:'Newest running demo (example-demo)',cpu:0.2,memory:1.5*gi,storage:3*gi,databaseInstances:1,headroom:null,limit:null}],
+   {id:'projects',label:'Project (Production)',source:'Portal settings',cpu:0.375,memory:1.516*gi,storage:4*gi,databaseInstances:1,headroom:{cpu:1.5,memory:8*gi},limit:null,parts:{odoo:{cpu:0.25,memory:0.5*gi},database:{cpu:0.1,memory:gi},gateway:{cpu:0.025,memory:16*1024**2}},disk:{database:2*gi,backup:2*gi},},
+   {id:'staging',label:'Staging copy',source:'Portal settings',cpu:0.125,memory:0.766*gi,storage:4*gi,databaseInstances:1,headroom:{cpu:1.1,memory:8*gi},limit:null,perProject:2,disk:{database:2*gi,backup:2*gi}},
+   {id:'saas',label:'SaaS client',source:'Portal settings · smallest package storage',cpu:0.375,memory:1.516*gi,storage:4*gi,databaseInstances:1,headroom:{cpu:1.5,memory:8*gi},limit:null,parts:{odoo:{cpu:0.25,memory:0.5*gi},database:{cpu:0.1,memory:gi},gateway:{cpu:0.025,memory:16*1024**2}},disk:{database:2*gi,backup:2*gi},},
+   {id:'demos',label:'Demo client',source:'Newest running demo (example-demo)',cpu:0.2,memory:1.5*gi,storage:3*gi,databaseInstances:1,headroom:null,limit:null},
+   {id:'development',label:'Development instance',source:'Portal settings · database on scratch space',cpu:0.125,memory:0.484*gi,storage:null,databaseInstances:0,headroom:null,limit:{max:10,current:2}},
+   {id:'builds',label:'Build or check',source:'Build job definition · scratch disk on the worker',cpu:0.15,memory:0.3125*gi,storage:null,databaseInstances:0,headroom:null,limit:null}],
+  clients:[{id:'example-large',label:'Example Large Co',kind:'projects',cpu:1.6,memory:3.02*gi,storage:22*gi,databaseInstances:1},
+   {id:'example-shop',label:'Example Shop',kind:'saas',cpu:0.375,memory:1.516*gi,storage:4*gi,databaseInstances:1}],
+  sizes:[{id:'small',label:'Small',cpu:0.25,memory:0.5*gi},{id:'medium',label:'Medium',cpu:0.5,memory:gi},{id:'large',label:'Large',cpu:1,memory:2*gi}],
   areas:[area('projects','Projects (Production)',6,[1.65,0.31],[9.1,5.4]),area('staging','Projects (Staging)',5,[0.62,0.12],[3.8,2.6]),
    area('saas','SaaS clients',4,[1.1,0.22],[6.1,3.9]),area('demos','Demo clients',3,[0.6,0.18],[4.5,2.8]),
    area('builds','Builds and jobs',0,[0,0],[0,0]),area('platform','Platform and system',0,[3.33,2.47],[11.5,17.7])]};
