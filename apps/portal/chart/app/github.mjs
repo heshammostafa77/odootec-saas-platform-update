@@ -1,5 +1,5 @@
 import {saasSizingDefaults,validSaasSizing,saasProvisioningOverrides,saasWorkloadResources,demoSaasSizing} from './saas-sizing.mjs';
-import { databaseClusterPath, databaseTarget, sharedDatabaseReady, sharedDatabaseSettings } from './shared-database.mjs';
+import { databaseClusterPath, databaseTarget, sharedDatabaseReady, sharedDatabaseSettings, sharedDatabaseSupports } from './shared-database.mjs';
 import { moveCandidate, moveInProgress, sharedDatabaseMover } from './shared-database-move.mjs';
 import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
 import {saasRetirement} from './saas-retirement.mjs';
@@ -1251,7 +1251,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         saasOrderId:order.id, saasFingerprint:fingerprint, saasEmail:order.customerEmail, saasTerm:String(order.term),
         ...(order.restore && {saasRestore:JSON.stringify(order.restore)}),
         saasSeed:JSON.stringify(release), saasSizing:JSON.stringify(demoSizing || (await managedSizingDefaults()).body.values), saasPhase:'queued', saasCreatedAt:new Date().toISOString(),
-        ...(sharedDemoDatabase && !order.restore && {sharedDatabase:sharedDemoDatabase.cluster}) }
+        ...(sharedDemoDatabase && !order.restore && sharedDatabaseSupports(odoo.version) && {sharedDatabase:sharedDemoDatabase.cluster}) }
     });
     if (![201,409].includes(result.status)) throw Error('Could not reserve a managed project.');
     const saved = result.status === 201 ? result.data : await managedRecord(order.id);

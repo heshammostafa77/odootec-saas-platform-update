@@ -48,8 +48,12 @@ spec:
     # Isolation: a login may open only the database with its own name (demo_<project>). Everything else
     # over the network is refused before CloudNativePG's default rule; replication and the operator use
     # its fixed rules above these.
+    # "postgres" is open only because the Odoo images' wait-for-psql.py checks the server there before Odoo
+    # starts (connect and close). Odoo 20 itself keeps its LISTEN/NOTIFY in the demo's own database
+    # (PGDATABASE_SYSTEM); Odoo 18/19, which would use "postgres", never get a shared database.
     pg_hba:
       - host sameuser all all scram-sha-256
+      - host postgres all all scram-sha-256
       - host all all all reject
   # The engine adds one managed role per demo here; this list starts empty.
   managed:

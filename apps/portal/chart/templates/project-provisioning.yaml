@@ -34,8 +34,9 @@ rules:
   - apiGroups: ["postgresql.cnpg.io"]
     resources: ["clusters"]
     verbs: ["get", "list", "create", "patch", "delete"]
-{{- with $.Values.github.demos }}{{ if and .sharedDatabase .sharedDatabase.enabled }}
+{{- with $.Values.github.demos }}{{ if .sharedDatabase }}
   # Shared demo database (app/shared-database.mjs): one CloudNativePG Database per demo in the shared cluster.
+  # Kept while the setting is off (enabled: false, the rollback), so demos already on it can still be deleted.
   - apiGroups: ["postgresql.cnpg.io"]
     resources: ["databases"]
     verbs: ["get", "create", "delete"]

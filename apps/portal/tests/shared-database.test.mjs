@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { provisionProject, reportUrlStart } from '../chart/app/project-workload.mjs';
 import { ensureJobDatabasePolicy } from '../chart/app/job-database-policy.mjs';
 import { databaseTarget, deploymentDatabase, ensureSharedDatabase, removeSharedDatabase, sharedDatabaseReady,
-  sharedDatabaseRole, sharedDatabaseSettings } from '../chart/app/shared-database.mjs';
+  sharedDatabaseRole, sharedDatabaseSettings, sharedDatabaseSupports } from '../chart/app/shared-database.mjs';
 
 const project = 'saas-6558530a';
 const role = 'demo_saas_6558530a';
@@ -66,6 +66,8 @@ test('every project, Staging and Development target keeps its own cluster, datab
   assert.deepEqual(databaseTarget(project, { sharedDatabase: 'demos-shared-db' }), { shared: true, cluster: 'demos-shared-db',
     host: 'demos-shared-db-rw', name: role, user: role, secret: project + '-shared-db', resource: project + '-db' });
   assert.equal(sharedDatabaseRole('saas-a'), 'demo_saas_a');
+  for (const [version, ok] of [['20.0', true], ['21.0', true], ['saas~20.1', false], ['19.0', false], ['18.0', false], [undefined, false]])
+    assert.equal(sharedDatabaseSupports(version), ok, String(version));
   assert.throws(() => sharedDatabaseRole('x;drop'));
 });
 
@@ -97,6 +99,7 @@ test('a shared demo gets its own login, database and Secret, and no cluster of i
   assert.equal(env.HOST, 'demos-shared-db-rw');
   assert.equal(env.USER, role);
   assert.equal(env.HMLAB_DATABASE, role);
+  assert.equal(env.PGDATABASE_SYSTEM, role, 'Odoo 20 bus and cron LISTEN in the demo database, not the shared postgres');
   assert.equal(env.HMLAB_SESSION_DSN, 'postgresql://' + role + ':$(PASSWORD)@demos-shared-db-rw:5432/' + role);
   assert.deepEqual(odoo.env.find(e => e.name === 'PASSWORD').valueFrom.secretKeyRef, { name: project + '-shared-db', key: 'password' });
   assert.deepEqual(odoo.args.slice(0, 4), ['odoo', '-d', role, '--no-database-list']);
@@ -135,6 +138,11 @@ test('a demo record on the shared database refuses to provision when no shared c
   const pilot = { project, stateName: 'p', host: 'h', workloadNamespace: 'demos-projects', workloadDeployment: project + '-odoo',
     record: { data: { sharedDatabase: 'demos-shared-db' } } };
   await assert.rejects(provisionProject(async () => ({ status: 201 }), config, pilot, 'key'), /push builds/);
+  // Odoo 18/19 LISTEN in the server-wide "postgres" database, which all demos would share.
+  const old = { ...config, provisioning: { buildsEnabled: true, odooReleases: [{ id: '18-enterprise', version: '18.0', edition: 'Enterprise',
+    image: 'odoo:18', addonsPath: '/mnt/extra-addons' }] } };
+  await assert.rejects(provisionProject(async () => ({ status: 201 }), old,
+    { ...pilot, record: { data: { sharedDatabase: 'demos-shared-db', odooRelease: '18-enterprise' } } }, 'key'), /Odoo 20 or later/);
 });
 
 test('logins are added without losing another demo\'s login written at the same time', async () => {
@@ -220,12 +228,12 @@ test('scoped build jobs of a shared demo may reach only the shared cluster', asy
 
 test('the shared cluster manifest isolates demos and the engine turns it on for new demos only', () => {
   const manifest = readFileSync(new URL('../../../providers/hmlab/manifests/demos/shared-database.yaml', import.meta.url), 'utf8');
-  assert.match(manifest, /pg_hba:\n\s+- host sameuser all all scram-sha-256\n\s+- host all all all reject\n/);
+  assert.match(manifest, /pg_hba:\n\s+- host sameuser all all scram-sha-256\n\s+- host postgres all all scram-sha-256\n\s+- host all all all reject\n/);
   assert.match(manifest, /enableSuperuserAccess: false/);
   assert.match(manifest, /instances: 2/);
   assert.match(manifest, /podAntiAffinityType: required/);
   const engine = readFileSync(new URL('../../../environments/hmlab-demos/engine.yaml', import.meta.url), 'utf8');
   assert.match(engine, /sharedDatabase: \{enabled: true, cluster: demos-shared-db, connectionLimit: 20, moveExisting: false\}/);
   const github = readFileSync(new URL('../chart/app/github.mjs', import.meta.url), 'utf8');
-  assert.match(github, /\.\.\.\(sharedDemoDatabase && !order\.restore && \{sharedDatabase:sharedDemoDatabase\.cluster\}\)/);
+  assert.match(github, /\.\.\.\(sharedDemoDatabase && !order\.restore && sharedDatabaseSupports\(odoo\.version\) && \{sharedDatabase:sharedDemoDatabase\.cluster\}\)/);
 });
