@@ -1,5 +1,5 @@
 # OpenEBS LVM LocalPV on HMLAB: dynamic, growable local volumes from the hmlab-lvm volume group
-# (a dedicated 300 GiB virtual disk, scsi1 on storage hmlab-16tb, on k8s-w01 and k8s-w02; 400 GiB on k8s-w03, storage nvme-dedicated on hmlab3).
+# (a dedicated 300 GiB virtual disk, scsi1 on storage hmlab-16tb, on k8s-w01 and k8s-w02; 400 GiB on k8s-w03, storage nvme-fast on hmlab3).
 analytics:
   enabled: false
 lvmController:
@@ -8,7 +8,7 @@ lvmController:
 lvmNode:
   resources:
     requests: {cpu: 20m, memory: 64Mi}
-  # k8s-w03 (dedicated-hosting test node on hmlab3) is tainted odootec.io/pool=dedicated:NoSchedule;
+  # a dedicated-hosting worker (planned k8s-w04; k8s-w03 until 2026-12-04) is tainted odootec.io/pool=dedicated:NoSchedule;
   # the node plugin must run there so dedicated workloads can get hmlab-lvm volumes (2026-12-02, revision 2).
   tolerations:
     - {key: odootec.io/pool, operator: Equal, value: dedicated, effect: NoSchedule}

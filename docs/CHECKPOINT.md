@@ -3,6 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: k8s-w03 resized and opened for shared clients (2026-12-04, owner approved)
+
+- **Change:** VM 205 on `hmlab3` went from 8 vCPU / 32 GB to 20 vCPU / 48 GB. Its disks moved from `nvme-dedicated` to
+  `nvme-fast`, with replication job `205-0` to `hmpve` every 15 minutes. The `odootec.io/pool=dedicated` taint and label were
+  removed from the node and from `/etc/default/kubelet`. A test pod with an `hmlab-lvm` volume ran on w03 before it was opened.
+- **Undo:** taint and label the node again (`/root/kubelet.default.bak-20261204` on w03). VM config copies are in `hmlab3:/root/`
+  (`205.conf.bak-20261204`, `205.conf.bak-20261204-move`); the old disks are kept as `nvme-dedicated/old-w03-disk-0` and `-1`.
+- **Shared client limits (PR 726, owner approved):** quota `tenant-capacity` applied on 2026-12-04: 40 CPU, 72 GiB, 200 pods, 120
+  claims, 600 GiB (before: 20 CPU, 40 GiB, 100 pods, 60 claims, 300 GiB). It restarted nothing.
+- **Planned:** a new k8s-w04 for dedicated hosting.
+
 ## Live: Capacity tab plans any client size, `platform-setup` 385 (PR 713, main `e8e18f4`; 2026-12-04, owner approved)
 
 - **Change:** Infrastructure → Capacity no longer applies the ignored `stagingCapacity.maxTotal` (Staging showed 0 fit). The

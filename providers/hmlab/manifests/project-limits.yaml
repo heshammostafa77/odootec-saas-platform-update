@@ -9,6 +9,9 @@
 # A quota on requests makes Kubernetes reject pods without requests, so the LimitRange gives small
 # defaults to containers that declare nothing (today only the subscription-expired/suspended nginx
 # placeholders). Its max matches the largest SaaS sizing the portal accepts (16 CPU, 64 GiB).
+# Raised on 2026-12-04 when k8s-w03 opened for shared clients (was 20 CPU, 40 GiB, 100 pods, 60 claims,
+# 300 GiB; 54 claims and 31 GiB were in use). Three workers have 60 CPU / 141 GiB allocatable. Other
+# namespaces request about 11 GiB, so 72 GiB still fits on two workers (94 GiB) if one fails.
 # Raise the quota here if the platform grows; quota rejections appear as FailedCreate events.
 apiVersion: v1
 kind: List
@@ -31,8 +34,8 @@ items:
       namespace: hmlab-projects
     spec:
       hard:
-        requests.cpu: "20"
-        requests.memory: 40Gi
-        pods: "100"
-        persistentvolumeclaims: "60"
-        requests.storage: 300Gi
+        requests.cpu: "40"
+        requests.memory: 72Gi
+        pods: "200"
+        persistentvolumeclaims: "120"
+        requests.storage: 600Gi
