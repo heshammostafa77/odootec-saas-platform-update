@@ -58,7 +58,7 @@ storage; since 2026-12-02 copies are also on `hmlab3`'s `local` (`/var/lib/vz/sn
 `k8s-cp01`, `k8s-w01`, `k8s-w02`, `k8s-w03`, all v1.37.2, Ubuntu 24.04, containerd 2.2.1. The cluster still has a
 single control plane; losing the Gold stops the API until k8s-cp01 is started from its replica on `hmlab3`.
 
-**k8s-w03** is the dedicated-hosting test node: 8 vCPU, 32 GB, 100 GB system disk and a 400 GB `hmlab-lvm` data disk.
+**k8s-w03** is the dedicated-hosting test node: 20 vCPU, 48 GB (since 2026-12-04; before: 8 vCPU, 32 GB), 100 GB system disk and a 400 GB `hmlab-lvm` data disk.
 Its kubelet registers with label `odootec.io/pool=dedicated` and taint `odootec.io/pool=dedicated:NoSchedule`
 (`/etc/default/kubelet`), so only pods that tolerate the taint (and system DaemonSets) run there. The OpenEBS LVM node
 plugin tolerates the taint (`openebs-lvm` Helm revision 2, `providers/hmlab/manifests/openebs-lvm/values.yaml`).

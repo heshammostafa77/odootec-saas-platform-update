@@ -3,6 +3,14 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: k8s-w03 has 20 vCPU and 48 GB (2026-12-04, owner approved)
+
+- **Change:** VM 205 on `hmlab3` went from 8 vCPU / 32 GB to 20 vCPU / 48 GB with one restart (22:10 EET). Nothing but system
+  DaemonSets ran there. The 400 GiB `hmlab-lvm` disk and the `odootec.io/pool=dedicated` taint are unchanged.
+- **Rollback:** shut down VM 205, restore `cores: 8` and `memory: 32768` (copy in `hmlab3:/root/205.conf.bak-20261204`), start it.
+- **Open:** the owner wants w03 opened for shared clients and a new k8s-w04 for dedicated hosting. Its disks are on
+  `nvme-dedicated`, which is not replicated to `hmlab2`.
+
 ## Live: Capacity tab plans any client size, `platform-setup` 385 (PR 713, main `e8e18f4`; 2026-12-04, owner approved)
 
 - **Change:** Infrastructure → Capacity no longer applies the ignored `stagingCapacity.maxTotal` (Staging showed 0 fit). The
