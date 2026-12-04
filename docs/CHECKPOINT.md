@@ -3,6 +3,20 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: Capacity tab plans any client size, `platform-setup` 385 (PR 713, main `e8e18f4`; 2026-12-04, owner approved)
+
+- **Change:** Infrastructure → Capacity no longer applies the ignored `stagingCapacity.maxTotal` (Staging showed 0 fit). The
+  calculator takes lines of kind, size (portal default, Small/Medium/Large, planned by Odoo workers, or "Like" a running
+  client), database disk, import size and count. New kinds: Development instance and Build or check. A disk-free card, node
+  totals split into workers and control plane, nodes not taking environments say why, and "If a worker fails" counts only
+  workers taking new environments (never above fit now); the overcommit alert view is shown separately.
+- **Deploy:** `platform-setup` 384 → **385** (only `infrastructure.mjs` changed, values unchanged; smoke test passed),
+  `platform-ui-preview` 175 → **176**. `hmlab-terminal-assets` stays at 20. Rollback: `platform-ui-preview` 175, then
+  `platform-setup` 384.
+- **Checked (signed in, no console errors):** fit now 23 Production, 44 Staging, 17 "like Alfares" (0.65 CPU, 2 GiB, 18 GiB
+  disk); if a worker fails 0, 1 and 0 (about 1 GiB memory left). Workers taking environments: k8s-w01, k8s-w02; k8s-w03 is
+  tainted `odootec.io/pool=dedicated`. Disk free 162 + 274 GiB on hmlab-lvm.
+
 ## Live: Running environments shows Odoo and PostgreSQL separately, `platform-setup` 384 (PRs 710, 711, main `5e48032`; 2026-12-04, owner approved)
 
 - **Change:** Infrastructure → Running environments has separate Odoo and database columns for memory and CPU, the database
