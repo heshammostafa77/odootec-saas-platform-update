@@ -3,8 +3,8 @@
 Status: LIVE on HMLAB since 2026-12-04 (PRs 716, 717, 719; demos-engine revision 36), plan approved by Hesham
 (thread "Move demos to a shared database"). Live-tested with demotest-4 (Odoo 20): install, isolation and stop/start passed.
 Deleting demotest-3 stopped before its shared database was dropped (its retained build-backups volume was never
-scrubbed: the scrub ran only for demos with a cluster of their own), so the setting is off again (engine revision
-37) until that fix is deployed. Moving the existing demos (`moveExisting`) is still off.
+scrubbed: the scrub ran only for demos with a cluster of their own), so the setting is off again
+until that fix is deployed. Moving the existing demos (`moveExisting`) is still off.
 
 ## What it does
 
