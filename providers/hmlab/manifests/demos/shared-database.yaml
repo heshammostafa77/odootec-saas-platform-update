@@ -127,7 +127,7 @@ spec:
         - ipBlock: {cidr: 10.0.0.54/32}
       ports: [{port: 9000, protocol: TCP}]
 ---
-# WAL archive and nightly base backups, kept 7 days: the whole cluster can be restored to a point in time.
+# WAL archive and nightly base backups, kept 3 days (owner decision 2026-12-04): the whole cluster can be restored to a point in time.
 # A single demo is restored with a dump of its database from a restored copy (demos are disposable).
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
@@ -135,7 +135,7 @@ metadata:
   name: hmlab-rustfs
   namespace: demos-projects
 spec:
-  retentionPolicy: "7d"
+  retentionPolicy: "3d"
   configuration:
     destinationPath: s3://hmlab-postgres/demos-shared-db
     endpointURL: https://10.0.0.54:9000

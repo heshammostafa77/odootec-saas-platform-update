@@ -1,5 +1,5 @@
 # Daily base backups and WAL archiving of the two demo application databases to RustFS,
-# kept 30 days. Demo instances themselves are never backed up.
+# kept 3 days (owner decision 2026-12-04: demo data is disposable). Demo instances themselves are never backed up.
 # Prerequisite (not in Git): the hmlab-rustfs Secret copied into demos-engine and odootec-demos,
 # as for odootec-store (apps/store/infra/hmlab-backup.yaml).
 apiVersion: barmancloud.cnpg.io/v1
@@ -8,7 +8,7 @@ metadata:
   name: hmlab-rustfs
   namespace: demos-engine
 spec:
-  retentionPolicy: "30d"
+  retentionPolicy: "3d"
   configuration:
     destinationPath: s3://hmlab-postgres/demos-engine
     endpointURL: https://10.0.0.54:9000
@@ -55,7 +55,7 @@ metadata:
   name: hmlab-rustfs
   namespace: odootec-demos
 spec:
-  retentionPolicy: "30d"
+  retentionPolicy: "3d"
   configuration:
     destinationPath: s3://hmlab-postgres/odootec-demos
     endpointURL: https://10.0.0.54:9000

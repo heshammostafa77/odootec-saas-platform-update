@@ -13,7 +13,7 @@ cluster `demos-shared-db` (namespace `demos-projects`), both named `demo_<projec
 | --- | --- | --- |
 | PostgreSQL servers | one per demo | 2 (primary + standby, different workers) |
 | Memory booked | 1 GiB per demo | 1.5 GiB per instance, whatever the number of demos |
-| Backups | none | WAL archive + nightly base backup, 7 days |
+| Backups | none | WAL archive + nightly base backup, 3 days |
 | Ready after create | ~1 minute (new server) | seconds (new database) |
 
 Measured 2026-12-04: six idle demos used 497 MiB together on average (689 MiB peak) and booked 6 GiB.
