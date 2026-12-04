@@ -1,10 +1,11 @@
 # Shared PostgreSQL for demos
 
-Status: deployed on HMLAB 2026-12-04 (PRs 716, 717, 719), currently OFF for new demos (see below); plan approved by Hesham
-(thread "Move demos to a shared database"). Live-tested with demotest-4 (Odoo 20): install, isolation and stop/start passed.
-Deleting demotest-3 stopped before its shared database was dropped (its retained build-backups volume was never
-scrubbed: the scrub ran only for demos with a cluster of their own), so the setting is off again
-until that fix is deployed. Moving the existing demos (`moveExisting`) is still off.
+Status: LIVE on HMLAB 2026-12-04 (PRs 716, 717, 719, 722, 723, 724), plan approved by Hesham (thread "Move demos
+to a shared database"). New Odoo 20 demos use the shared cluster (live-tested with demotest-4: install, isolation,
+stop/start and delete). `moveExisting` is on: on 2026-12-04 all seven existing demos (all Odoo 20) moved, with
+matching row counts and no failures; memory requests went from 7 GiB (seven clusters) to 3 GiB. Their old clusters
+are hibernated and are removed with each demo. kfc had an older Odoo start command and blocked the queue at
+`switching` until its command was updated by hand; PR 724 now skips such a demo before stopping it.
 
 ## What it does
 
@@ -100,7 +101,8 @@ for it to be ready, and set the record's `sharedDatabase` to empty and the Odoo 
    the `enabled=false` override, then a new Odoo 20 demo (demotest-4) passed this test.
 
 Done 2026-12-04: demos-terminal-assets revisions 3 and 4, demos-engine revisions 34 (on), 35 (off after
-demotest-3 failed on the `postgres` connection), 36 (fix, on).
+demotest-3 failed on the `postgres` connection), 36 (fix, on), 37 (off after the half-finished delete), 38 to 40
+(delete fixes PRs 722 and 723, on), 43 (`moveExisting` on; demos-terminal-assets revision 6).
 
 Changing the shared cluster later: never `kubectl apply` its Cluster document once demos exist. Its
 `managed.roles: []` would remove every demo login the engine added. Patch only the changed fields
