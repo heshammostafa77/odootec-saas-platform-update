@@ -70,15 +70,23 @@ export async function projectResourceSnapshot({projects, namespace, kubernetes, 
     storage.map(claim => ({claim, pods:postgres, cluster}))));
   const instances = runningInstances.map(({id,cluster,app,postgres,storage})=>{
     const group = [...new Set([...app, ...postgres])];
-    const podSum = values => sum(group.map(pod=>values.get(pod.metadata.name)));
-    const limits = resource => sum(group.flatMap(pod=>pod.spec.containers.map(container=>
+    const podSum = (values,pods=group) => sum(pods.map(pod=>values.get(pod.metadata.name)));
+    const limits = (resource,pods=group) => sum(pods.flatMap(pod=>pod.spec.containers.map(container=>
       configuredBytes(container.resources?.limits?.[resource]))));
+    // Combined figures stay for the totals; the per-role figures let the table show which pod is busy.
+    const role = pods => ({
+      memoryBytes:podSum(memory,pods), memoryLimitBytes:limits('memory',pods),
+      memoryRequestBytes:sum(pods.map(pod=>requested(pod,'memory'))),
+      cpuCores:podSum(cpu,pods), cpuLimitCores:limits('cpu',pods),
+      cpuRequestCores:sum(pods.map(pod=>requested(pod,'cpu')))
+    });
     return {
       id, cpuCores:podSum(cpu), memoryBytes:podSum(memory),
       cpuRequestCores:sum(group.map(pod=>requested(pod,'cpu'))),
       cpuLimitCores:limits('cpu'),
       memoryRequestBytes:sum(group.map(pod=>requested(pod,'memory'))),
       memoryLimitBytes:limits('memory'),
+      odoo:role(app), postgres:role(postgres),
       databaseBytes:database.get(cluster) ?? null,
       diskUsedBytes:sum(storage.map(claim =>
         (claim.spec?.storageClassName === 'hmlab-project-local' ? localDisk : disk).get(claim.metadata.name))),
@@ -86,8 +94,30 @@ export async function projectResourceSnapshot({projects, namespace, kubernetes, 
       receiveBytesPerSecond:podSum(rx), transmitBytesPerSecond:podSum(tx)
     };
   });
-  return {checkedAt,instances,partial:metrics.some(result=>result.status==='rejected')};
+  const cluster = await clusterRoom({kubernetes,metric}).catch(()=>null);
+  return {checkedAt,instances,cluster,partial:metrics.some(result=>result.status==='rejected')};
 }
+
+// Room on the worker nodes: what the pods have booked (requests) against what the workers can allocate. Best effort:
+// a missing figure is null and the page leaves the line out.
+async function clusterRoom({kubernetes,metric}) {
+  const nodes = await kubernetes('/api/v1/nodes');
+  if (nodes.status!==200) return null;
+  const workers = nodes.data.items.filter(node=>!Object.hasOwn(node.metadata.labels||{},'node-role.kubernetes.io/control-plane'));
+  const allocatable = resource => sum(workers.map(node=>{
+    try { return quantity(node.status?.allocatable?.[resource] ?? '0'); } catch { return null; }
+  }));
+  const booked = async query => {
+    try { return [...(await metric(query,'')).values()][0] ?? null; } catch { return null; }
+  };
+  return {
+    workers:workers.length,
+    memoryAllocatableBytes:allocatable('memory'), cpuAllocatableCores:allocatable('cpu'),
+    memoryBookedBytes:await booked('sum(namespace_memory:kube_pod_container_resource_requests:sum)'),
+    cpuBookedCores:await booked('sum(namespace_cpu:kube_pod_container_resource_requests:sum)')
+  };
+}
+const sum = values => values.length && values.every(Number.isFinite) ? values.reduce((a,b)=>a+b,0) : null;
 
 export { projectResourceSnapshot as saasResourceSnapshot };
 
