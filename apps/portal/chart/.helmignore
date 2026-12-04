@@ -8,8 +8,9 @@ app/__pycache__/
 app/projects.html
 app/projects.html.gz
 app/github.mjs
-# github.mjs.gz ships in apps/portal/terminal-chart (modules ConfigMap, see app/modules.digest).
+# github.mjs.gz and builds.mjs.gz ship in apps/portal/terminal-chart (modules ConfigMap, see app/modules.digest).
 app/github.mjs.gz
+app/builds.mjs.gz
 app/server.mjs
 app/infrastructure-ui.js
 app/infrastructure.html

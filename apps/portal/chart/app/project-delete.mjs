@@ -5,6 +5,7 @@ import { deleteProjectDns } from './project-dns.mjs';
 import { jobDatabasePolicyName } from './job-database-policy.mjs';
 import { databaseImportPolicyName, databasePolicyName } from './database-policy.mjs';
 import { stagingStorage } from './staging-capacity.mjs';
+import { databaseTarget, removeSharedDatabase } from './shared-database.mjs';
 
 export async function deleteEnvironment(kubernetes, settings, token, pilot, expectedDatabaseUid, { store } = {}) {
   const stagingClass = pilot.parentStateName && stagingStorage(settings).storageClass;
@@ -165,6 +166,9 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
   }
   if (cluster) await remove(clusterPath, cluster);
   await wait(async () => !await checked(clusterPath), 'the PostgreSQL cluster to be removed');
+  // A demo on the shared demo database: drop its database and login there; the shared cluster stays.
+  const target = databaseTarget(name, pilot.parentStateName ? null : pilot.record?.data);
+  if (target.shared) await wait(() => removeSharedDatabase(kubernetes, namespace, target, name), 'the demo database to be dropped');
   // Keep PostgreSQL ingress closed until its pods are gone.
   const databasePolicy = group('networking.k8s.io/v1', 'networkpolicies') + '/' + databasePolicyName(name);
   const policy = await owned(databasePolicy);

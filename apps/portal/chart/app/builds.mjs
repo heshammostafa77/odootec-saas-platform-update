@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { subscriptionPaused, pausedAnnotation } from './subscriptions.mjs';
 import { ensureJobDatabasePolicy, jobDatabaseLabel } from './job-database-policy.mjs';
+import { databaseTarget, deploymentDatabase } from './shared-database.mjs';
 import { hardenOdooPod } from './pod-hardening.mjs';
 import { odooRuntime } from './odoo-runtime.mjs';
 import { resumeStaging, stoppedAnnotation } from './staging-idle.mjs';
@@ -458,6 +459,14 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     if (backups.caSecret) spec.volumes.push({ name: 'snapshot-ca', secret: { secretName: backups.caSecret, items: [{ key: backups.caKey || 'ca.crt', path: 'ca.crt' }] } });
     return spec;
   }
+  // Production's connection as its Odoo container has it: a demo on the shared demo database
+  // (shared-database.mjs) uses its own login and database there instead of <environment>-db / odoo.
+  function productionDatabase(state) {
+    const env = state.previous?.template?.spec?.containers?.find(c => c.name === 'odoo')?.env;
+    const live = deploymentDatabase(env);
+    return live.shared ? { ...live, cluster: live.host.replace(/-rw$/, '') }
+      : { host: state.environment + '-db-rw', user: 'odoo', name: 'odoo', shared: false, cluster: state.environment + '-db' };
+  }
   function pg(state, command, production = false) {
     const locked = production && settings.backups?.enabled;
     const guarded=production&&command.includes('pg_dump');
@@ -468,8 +477,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     return { name: 'database', image: state.postgresImage || settings.postgresImage, command: locked || guarded ? ['python3', '-c', script] : ['sh', '-ec', command],
       // runAsNonRoot is required by Pod Security `restricted` (security review N8).
       securityContext: { runAsNonRoot: true, runAsUser: 26, runAsGroup: 26, allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
-      env: [{ name: 'PGHOST', value: production ? state.environment + '-db-rw' : '127.0.0.1' },
-        { name: 'PGUSER', value: 'odoo' }, { name: 'PGDATABASE', value: 'odoo' },
+      env: [{ name: 'PGHOST', value: production ? productionDatabase(state).host : '127.0.0.1' },
+        { name: 'PGUSER', value: production ? productionDatabase(state).user : 'odoo' }, { name: 'PGDATABASE', value: production ? productionDatabase(state).name : 'odoo' },
         ...(production ? [secretEnv('PGPASSWORD', state.environment + '-db-app', 'password')] : [])],
       resources: { requests: { cpu: '50m', memory: '64Mi' }, limits: { cpu: '1', memory: '512Mi' } },
       volumeMounts: [{ name: 'backups', mountPath: '/backups' }] };
@@ -508,9 +517,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     reset + '; pg_restore --exit-on-error ' + options + ' ' + file + '; }; }';
   const resetPublic = "psql -v ON_ERROR_STOP=1 -c '" + clearSchema + "'";
   // Replace the public schema from a custom-format dump and restore the metrics grants.
-  const restoreFrom = (state, file, after = '') =>
+  const restoreFrom = (state, file, after = '', database = productionDatabase(state).name) =>
     'test -s ' + file + '; pg_restore --list ' + file + " | sed -e '/ SCHEMA - public /d' -e '/ COMMENT - EXTENSION /d' > /backups/" + state.id + '-restore.list; ' + resetPublic + '; ' +
-    restoreCommand('--no-owner --no-acl --use-list=/backups/' + state.id + '-restore.list --dbname=odoo', file, resetPublic) + '; ' +
+    restoreCommand('--no-owner --no-acl --use-list=/backups/' + state.id + '-restore.list --dbname=' + database, file, resetPublic) + '; ' +
     "psql -v ON_ERROR_STOP=1 <<'HMLAB_RESTORE_ACL'\n" +
     "SELECT 'GRANT USAGE ON SCHEMA public TO cnpg_metrics_exporter; " +
     "GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter;' " +
@@ -591,7 +600,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       spec.initContainers = [extraction(state)];
       if (type === 'check') {
         if (!state.development && !state.freshData && !state.emptyDatabase) spec.initContainers.push({ ...pg(state,
-          'until pg_isready -h "$PGHOST" -U odoo -d odoo; do sleep 2; done; pg_dump --format=custom --no-owner --no-acl --file=/backups/' + state.id + '-check.tmp; mv /backups/' + state.id + '-check.tmp /backups/' + state.id + '-check.dump', true), name: 'snapshot' });
+          'until pg_isready -h "$PGHOST" -U ' + productionDatabase(state).user + ' -d ' + productionDatabase(state).name + '; do sleep 2; done; pg_dump --format=custom --no-owner --no-acl --file=/backups/' + state.id + '-check.tmp; mv /backups/' + state.id + '-check.tmp /backups/' + state.id + '-check.dump', true), name: 'snapshot' });
         spec.volumes.push({ name: 'checkdb', emptyDir: { sizeLimit: state.checkDatabaseSize || settings.buildTestDatabaseSize || '4Gi' } });
         const postgres = pg(state, 'if ! test -s /checkdb/data/PG_VERSION; then initdb -D /checkdb/data -U odoo -A trust --encoding=UTF8 --locale=C.UTF-8; fi; exec postgres -D /checkdb/data -h 127.0.0.1 -k /checkdb -c shared_buffers=64MB -c max_connections=50');
         spec.initContainers.push({ ...postgres, name: 'postgres', restartPolicy: 'Always',
@@ -621,7 +630,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     if (!state.development) {
       // The copy Job reads Production only; every other Job uses its own environment's database.
       const database = type === 'copy' ? state.project : state.environment;
-      await ensureJobDatabasePolicy(k, ns, database);
+      const shared = type !== 'copy' && productionDatabase(state).shared;
+      await ensureJobDatabasePolicy(k, ns, database, shared ? productionDatabase(state).cluster : undefined);
       podLabels[jobDatabaseLabel] = database;
     }
     // Finished build Jobs (and the pod logs the portal shows) are kept for buildJobRetentionSeconds
@@ -996,7 +1006,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       if (deployment.metadata.annotations?.[buildLock] && deployment.metadata.annotations[buildLock] !== state.id) {
         return save(record, state, 'failed', 'A previous rollout needs recovery before another deployment can start');
       }
-      const database = await checked('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + state.environment + '-db');
+      const database = await checked('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' +
+        databaseTarget(state.environment, environment.record.data, state.project).cluster);
       state.postgresImage = database.status?.image || database.spec.imageName || settings.postgresImage;
       if (!state.development && (state.environment !== state.project ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled)) {
         await operatorReady(k,settings.stagingCapacity);
@@ -1122,8 +1133,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         const larger = (size, limit) => size && quantity(size) > quantity(limit) ? size : undefined;
         // Without an answer the configured sizes stay.
         const read = path => k(path).catch(() => null);
+        // A demo on the shared demo database has no disk of its own: the configured check size stays.
+        const own = !databaseTarget(state.freshData ? state.project : state.environment, environment.record.data, state.project).shared;
         const [claim, cluster] = await Promise.all([objectSnapshots ? null : read(core + '/persistentvolumeclaims/' + state.environment + '-build-backups'),
-          read('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + (state.freshData ? state.project : state.environment) + '-db')]);
+          own ? read('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + (state.freshData ? state.project : state.environment) + '-db') : null]);
         state.backupVolumeSize = larger(claim?.status === 200 && claim.data?.spec?.resources?.requests?.storage,
           state.backupVolumeSize || storage.buildBackupSize || '10Gi') || state.backupVolumeSize;
         state.checkDatabaseSize = larger(cluster?.status === 200 && cluster.data?.spec?.storage?.size, settings.buildTestDatabaseSize || '4Gi');
@@ -1188,7 +1201,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     if (state.phase === 'checked') {
       if (inactive) return save(record, state, 'failed', 'Subscription access is paused before rollout');
       if (state.emptyDatabase) {
-        const database = await checked('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + state.environment + '-db');
+        const database = await checked('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' +
+          databaseTarget(state.environment, environment.record.data, state.project).cluster);
         if (!database.status?.conditions?.some(c => c.type === 'Ready' && c.status === 'True')) {
           if (Date.now() - Date.parse(state.databaseWaitStartedAt || state.updatedAt) > 300000)
             return save(record, state, 'failed', 'PostgreSQL did not become ready within five minutes. Check database health and volume availability, then retry.');

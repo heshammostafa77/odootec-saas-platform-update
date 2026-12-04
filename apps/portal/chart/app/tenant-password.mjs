@@ -7,6 +7,7 @@ import { pbkdf2Sync, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { newTenantCredential, tenantSecretName } from './tenant-secrets.mjs';
+import { databaseClusterPath, databaseTarget } from './shared-database.mjs';
 
 const account = '/var/run/secrets/kubernetes.io/serviceaccount/';
 // Odoo's CryptContext (res_users.py): passlib pbkdf2_sha512, at least 600 000 rounds.
@@ -35,10 +36,10 @@ export function adminPasswordSql(hash) {
 // psql in the tenant's PostgreSQL primary (the exec channel tenant-users.mjs uses). The SQL, which
 // holds the hash, goes over stdin so it is not part of the exec request or the API server audit log.
 // Resolves to psql's trimmed output on success, null on any failure.
-function psqlStdin(namespace, pod, sql) {
+function psqlStdin(namespace, pod, sql, database = 'odoo') {
   const WebSocket = createRequire(import.meta.url)('/terminal/ws.cjs').WebSocket;
   const query = new URLSearchParams({ container: 'postgres', stdin: 'true', stdout: 'true', stderr: 'true' });
-  for (const arg of ['timeout', '10', 'psql', '-U', 'postgres', '-d', 'odoo', '-qAt', '-v', 'ON_ERROR_STOP=1', '-1'])
+  for (const arg of ['timeout', '10', 'psql', '-U', 'postgres', '-d', database, '-qAt', '-v', 'ON_ERROR_STOP=1', '-1'])
     query.append('command', arg);
   const path = '/api/v1/namespaces/' + encodeURIComponent(namespace) + '/pods/' + encodeURIComponent(pod) + '/exec?' + query;
   return new Promise(resolve => {
@@ -61,13 +62,13 @@ function psqlStdin(namespace, pod, sql) {
     socket.on('close', () => { clearTimeout(timer); resolve(succeeded ? output.trim() : null); });
   });
 }
-export async function postgresSetAdminPassword(namespace, pod, hash) {
-  const login = (await psqlStdin(namespace, pod, adminPasswordSql(hash)))?.split('\n')[0] ?? '';
+export async function postgresSetAdminPassword(namespace, pod, hash, database) {
+  const login = (await psqlStdin(namespace, pod, adminPasswordSql(hash), database))?.split('\n')[0] ?? '';
   return login && !/\s/.test(login) ? login : null;
 }
 // Read-only (audit run 4: over stdin too, so the hash stays out of the exec request).
-export const postgresAdminHashApplied = async (namespace, pod, hash) => {
-  const out = await psqlStdin(namespace, pod, 'SET TRANSACTION READ ONLY;\n' + adminHashCheckSql(hash) + ';\n');
+export const postgresAdminHashApplied = async (namespace, pod, hash, database) => {
+  const out = await psqlStdin(namespace, pod, 'SET TRANSACTION READ ONLY;\n' + adminHashCheckSql(hash) + ';\n', database);
   return out === null ? null : out.split('\n').pop();
 };
 
@@ -78,7 +79,9 @@ export function tenantPassword({ kubernetes, setPassword = postgresSetAdminPassw
     const secret = await kubernetes(secretPath);
     if (secret.status !== 200 || secret.data?.metadata?.labels?.['hmlab.io/project'] !== pilot.project || !secret.data.data?.['saas-password'])
       return { status: 404, body: { error: 'This subscription has no managed Odoo login.' } };
-    const cluster = await kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' + pilot.workloadNamespace + '/clusters/' + pilot.project + '-db');
+    // A demo on the shared demo database: its own database in the shared cluster (shared-database.mjs).
+    const target = databaseTarget(pilot.project, pilot.record?.data);
+    const cluster = await kubernetes(databaseClusterPath(pilot.workloadNamespace, target));
     const primary = cluster.status === 200 && cluster.data?.status?.currentPrimary;
     if (!primary || !/^[a-z0-9][a-z0-9.-]{0,252}$/.test(primary)) return { status: 409, body: { error: 'The subscription database is unavailable.' } };
     const password = credential();
@@ -89,10 +92,10 @@ export function tenantPassword({ kubernetes, setPassword = postgresSetAdminPassw
     const stored = await kubernetes(secretPath, { data: { 'saas-password': Buffer.from(password).toString('base64') } }, 'PATCH');
     if (stored.status !== 200) return { status: 502, body: { error: 'The new Odoo password could not be stored.' } };
     const hash = odooPasswordHash(password);
-    const login = await setPassword(pilot.workloadNamespace, primary, hash);
+    const login = await setPassword(pilot.workloadNamespace, primary, hash, target.name);
     if (!login) {
       // The update may have committed with its confirmation lost (audit run 3): check before rolling back.
-      const applied = await hashApplied(pilot.workloadNamespace, primary, hash).catch(() => null);
+      const applied = await hashApplied(pilot.workloadNamespace, primary, hash, target.name).catch(() => null);
       if (applied) return { status: 200, body: { login: applied } };
       if (applied === null) return { status: 502, body: { error: 'Odoo did not confirm the change and could not be checked. Reset the password again.' } };
       const version = stored.data?.metadata?.resourceVersion;
