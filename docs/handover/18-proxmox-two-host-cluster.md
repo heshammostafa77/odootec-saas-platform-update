@@ -68,8 +68,8 @@ taint, for a future dedicated worker (k8s-w04, planned; the Gold has more free m
 | What | When (EET) | Where |
 | --- | --- | --- |
 | PVE job `nightly-pbs-hmlab3`: VMs 201-205, 210, 211, snapshot mode | 21:30 | PBS `backup-hdd` on `hmlab3`. Keep 14 daily, 8 weekly, 12 monthly. Prune 04:30, GC 05:00, verify Saturday 06:00. |
-| PBS sync job `pull-hmlab3` (remove-vanished) | 07:00 | PBS `backup-copy` on the Gold, `/mnt/pve/hmlab-16tb/pbs-copy`. GC 08:00. |
-| RustFS bucket `hmlab-postgres` mirror (`hmlab-rustfs-copy.timer`) | 06:30 | `/hdd-bulk/rustfs-copy` on `hmlab3`, then a ZFS snapshot; 14 kept. Read-only RustFS user `hmlab3-mirror` (`providers/hmlab/rustfs/scoped_keys.py mirror`). |
+| PBS sync job `pull-hmlab3` (remove-vanished) | 06:00 (07:00 until 2026-12-05) | PBS `backup-copy` on the Gold, `/mnt/pve/hmlab-16tb/pbs-copy`. GC 08:00. |
+| RustFS bucket `hmlab-postgres` mirror (`hmlab-rustfs-copy.timer`) | 05:00 (06:30 until 2026-12-05) | `/hdd-bulk/rustfs-copy` on `hmlab3`, then a ZFS snapshot; 14 kept. Read-only RustFS user `hmlab3-mirror` (`providers/hmlab/rustfs/scoped_keys.py mirror`). |
 
 Access tokens: the Gold's PVE uses a backup-only PBS token (cannot delete); the Gold's PBS pulls with a
 read-only token. In PBS a token's rights are the intersection of the user's and the token's ACLs, so the user needs

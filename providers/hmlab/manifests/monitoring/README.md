@@ -222,7 +222,7 @@ picked:
   the newest backup of each VM with its size, how many are kept and the verify result.
 - **Backup server**: per host, the PBS datastores (`backup-hdd` on `hmlab3`, `backup-copy` on `hmlab2`) and
   their sync, verify, prune and garbage collection jobs with the last run.
-- **RustFS mirror**: the nightly copy of the RustFS buckets to `hmlab3:/hdd-bulk/rustfs-copy` (06:30);
+- **RustFS mirror**: the nightly copy of the RustFS buckets to `hmlab3:/hdd-bulk/rustfs-copy` (05:00);
   the newest `@nightly-` ZFS snapshot is the last successful copy, since `rustfs-copy.sh` takes it only
   after the copy succeeds.
 - **Storage**: every active Proxmox storage with used and total space.
