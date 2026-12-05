@@ -31,6 +31,8 @@ data:
 {{ .Files.Get "app/project-catalog.mjs" | indent 4 }}
   saas-sizing.mjs: |
 {{ .Files.Get "app/saas-sizing.mjs" | indent 4 }}
+  saas-shared-database.mjs: |
+{{ .Files.Get "app/saas-shared-database.mjs" | indent 4 }}
   saas-packages.mjs: |
 {{ .Files.Get "app/saas-packages.mjs" | indent 4 }}
   saas-subscriptions.mjs: |

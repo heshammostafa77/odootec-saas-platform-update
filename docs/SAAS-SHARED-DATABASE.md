@@ -91,9 +91,32 @@ The client's daily logical backup stays the first choice for one client. To rest
 
 This runbook is tested once during the HMLAB rollout (phase 3).
 
+## Placement, cap and new servers (PR 2: `apps/portal/chart/app/saas-shared-database.mjs`)
+
+Setting `github.saasSharedDatabase` (HMLAB: `{enabled: true, cap: 25, stagingCap: 40, reserve: 3, maxServers: 10}`).
+
+- The live cluster is the catalog. A server is a Cluster labelled `hmlab.io/shared-database=saas` with a kind label;
+  its clients are the CloudNativePG `Database` objects whose `spec.cluster.name` is that server (not `ensure: absent`).
+  A server's own cap is its `hmlab.io/client-cap` annotation (20 to 30; Staging 10 to 60), else the setting.
+- State: `draining` (annotation `hmlab.io/client-state: draining`, set by hand), `full` (at its cap, or its fullest
+  data or WAL volume at 70% or more, from Prometheus), otherwise `open`.
+- A new client goes to the open, healthy server of its kind with the fewest clients (then the oldest). With none,
+  placement fails with "a new one is starting, retry" and the next server is created.
+- Every 5 minutes the portal checks each kind: when the open healthy servers have 3 or fewer places left, it creates
+  the next server (`saas-db-N`, `saas-staging-db-N`) as a copy of the newest healthy one: its NetworkPolicy (names
+  replaced), the Cluster (no client logins, no status) and, for Production, its nightly ScheduledBackup. Only one is
+  created at a time (a server still starting counts), up to `maxServers` per kind. `autoCreate: false` leaves it to
+  an administrator; the portal log then says a server is needed.
+- `GET /api/internal/managed-saas/shared-databases` (managed token) returns the servers, their clients, free places,
+  state and health, and the capacity plan per kind, for Store Admin (the Store page comes with PR 6).
+- RBAC (only with the setting on): list Databases, get and create ScheduledBackups. A new server copies the
+  template's memory as it is then (after any growth).
+
+Deploy: platform-setup only (no new terminal-assets module). With the setting on and fewer than 22 clients nothing is
+created; the controller only reads.
+
 ## Next PRs
 
-2. Server catalog, placement, cap and automatic new server; Store Admin list.
 3. SaaS provisioning on a shared server (login, database, Secret, limits, pod labels, egress policy, Odoo settings);
    Staging on the Staging server.
 4. Daily backups and rollback snapshots to RustFS for shared clients (today they write to the `-build-backups` volume);
