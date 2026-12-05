@@ -37,6 +37,9 @@ metadata:
     # Read by the portal's placement (later PR); 20 to 30 allowed.
     hmlab.io/client-cap: "25"
 spec:
+  # CloudNativePG copies only these labels onto the instance pods; saas-shared-db-backup-egress selects them.
+  inheritedMetadata:
+    labels: {hmlab.io/shared-database: saas, hmlab.io/shared-database-kind: production}
   instances: 2
   # Shutdown bounds: stopDelay is also the Pod grace period and caps the CNPG 1.30 old-primary
   # shutdown hang after a failover (docs/security/CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md).
@@ -115,6 +118,8 @@ metadata:
   annotations:
     hmlab.io/client-cap: "40"
 spec:
+  inheritedMetadata:
+    labels: {hmlab.io/shared-database: saas, hmlab.io/shared-database-kind: staging}
   # One instance: a Staging copy is made again from its Production. No Barman, as for Staging today.
   instances: 1
   stopDelay: 300

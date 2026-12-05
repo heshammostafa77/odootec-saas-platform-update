@@ -50,6 +50,10 @@ test('only pods labelled for a server may reach it on 5432', () => {
     assert.doesNotMatch(policy, /hmlab\.io\/project/);
   }
   assert.match(doc('NetworkPolicy', 'saas-shared-db-backup-egress'), /cidr: 10\.0\.0\.54\/32/);
+  // The backup egress policy selects pod labels, which CloudNativePG sets only from spec.inheritedMetadata.
+  assert.match(doc('NetworkPolicy', 'saas-shared-db-backup-egress'), /matchLabels: \{hmlab\.io\/shared-database: saas, hmlab\.io\/shared-database-kind: production\}/);
+  assert.match(doc('Cluster', 'saas-db-1'), /inheritedMetadata:\n\s+labels: \{hmlab\.io\/shared-database: saas, hmlab\.io\/shared-database-kind: production\}/);
+  assert.match(doc('Cluster', 'saas-staging-db-1'), /inheritedMetadata:\n\s+labels: \{hmlab\.io\/shared-database: saas, hmlab\.io\/shared-database-kind: staging\}/);
 });
 
 test('alerts cover the thresholds of the plan', () => {
