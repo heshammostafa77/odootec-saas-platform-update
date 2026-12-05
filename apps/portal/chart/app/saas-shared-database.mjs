@@ -225,6 +225,8 @@ export const stagingImportLabel = 'hmlab.io/staging-import';
 export const stagingImportSql = "DO $hmlab$ BEGIN IF to_regclass('public.hmlab_http_session') IS NOT NULL THEN TRUNCATE hmlab_http_session; END IF; " +
   "IF to_regclass('public.hmlab_connect_ticket') IS NOT NULL THEN TRUNCATE hmlab_connect_ticket; END IF; END $hmlab$; " +
   "DELETE FROM ir_config_parameter WHERE key IN ('hmlab.connect_initialized', 'web.base.url');";
+// pg_stat_statements: CloudNativePG adds it to every database of a server that loads it (saas-db-N); only a superuser
+// may create it, and the Staging server does not load it, so the restore skips it (as the builds' restores do).
 // Kubernetes expands $(NAME) in a container command, so command substitution uses backticks.
 export const stagingImportScript = `
 export PGSSLMODE=require PGCONNECT_TIMEOUT=15
@@ -238,7 +240,7 @@ until psql -XAt -c "SELECT 1" >/dev/null 2>&1; do
 done
 use_source
 pg_dump --format=custom --no-owner --no-acl --file=/work/odoo.dump
-pg_restore --list /work/odoo.dump | sed -e '/ SCHEMA - public /d' -e '/ COMMENT - EXTENSION /d' > /work/restore.list
+pg_restore --list /work/odoo.dump | sed -e '/ SCHEMA - public /d' -e '/ COMMENT - EXTENSION /d' -e '/ EXTENSION - pg_stat_statements/d' > /work/restore.list
 use_target
 reset_target
 restore() { pg_restore --exit-on-error --no-owner --no-acl --use-list=/work/restore.list --dbname="$TARGET_DATABASE" "$@" /work/odoo.dump; }

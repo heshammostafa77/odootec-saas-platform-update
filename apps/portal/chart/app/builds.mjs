@@ -521,7 +521,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   const resetPublic = "psql -v ON_ERROR_STOP=1 -c '" + clearSchema + "'";
   // Replace the public schema from a custom-format dump and restore the metrics grants.
   const restoreFrom = (state, file, after = '', database = productionDatabase(state).name) =>
-    'test -s ' + file + '; pg_restore --list ' + file + " | sed -e '/ SCHEMA - public /d' -e '/ COMMENT - EXTENSION /d' > /backups/" + state.id + '-restore.list; ' + resetPublic + '; ' +
+    'test -s ' + file + '; pg_restore --list ' + file + " | sed -e '/ SCHEMA - public /d' -e '/ COMMENT - EXTENSION /d' -e '/ EXTENSION - pg_stat_statements/d' > /backups/" + state.id + '-restore.list; ' + resetPublic + '; ' +
     restoreCommand('--no-owner --no-acl --use-list=/backups/' + state.id + '-restore.list --dbname=' + database, file, resetPublic) + '; ' +
     "psql -v ON_ERROR_STOP=1 <<'HMLAB_RESTORE_ACL'\n" +
     "SELECT 'GRANT USAGE ON SCHEMA public TO cnpg_metrics_exporter; " +
