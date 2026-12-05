@@ -11,7 +11,7 @@ import { developmentResources } from './development-instances.mjs';
 import { odooRuntime } from './odoo-runtime.mjs';
 import { databaseImportPolicyName, databaseImportPolicySpec, databasePolicyName, databasePolicySpec } from './database-policy.mjs';
 import { databaseTarget, deploymentDatabase, ensureSharedDatabase, saasSharedServer, saasStagingServer, sharedAccessPolicyName, sharedAccessPolicySpec,
-  sharedDatabaseSettings, sharedDatabaseSupports } from './shared-database.mjs';
+  objectStoreSnapshots, sharedDatabaseSettings, sharedDatabaseSupports } from './shared-database.mjs';
 import { saasSharedDatabaseSettings, stagingImportEgressName, stagingImportEgressSpec, stagingImportJob, stagingImportName, stagingImportSourceSpec } from './saas-shared-database.mjs';
 
 const projectLabel = 'hmlab.io/project';
@@ -241,11 +241,12 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
     }] }),
     storage: { storageClass: settings.storageClass, size: settings.storageSize }
   } });
-  // With buildBackups.target objectStore the rollback snapshots live in the backup bucket (phase 5).
+  // With buildBackups.target objectStore, and for a SaaS client on a shared server, the rollback snapshots live in
+  // the backup bucket (phase 5, objectStoreSnapshots).
   // A growable rollback volume is created on the database's worker at once (the annotation the scheduler
   // would set), so a build's snapshot stays local instead of landing wherever its first build pod runs.
   const backupNode = capacityPlan?.node && !capacityPlan.backupVolume && settings.storageClass === settings.growableStorageClass;
-  if (!development && settings.buildsEnabled && settings.buildBackups?.target !== 'objectStore') await add(core + '/persistentvolumeclaims', 'v1', 'PersistentVolumeClaim', name + '-build-backups', {
+  if (!development && settings.buildsEnabled && !objectStoreSnapshots(settings, target)) await add(core + '/persistentvolumeclaims', 'v1', 'PersistentVolumeClaim', name + '-build-backups', {
     ...(backupNode && { metadata: { annotations: { 'volume.kubernetes.io/selected-node': capacityPlan.node } } }), spec: {
     ...(capacityPlan?.backupVolume && {volumeName:capacityPlan.backupVolume}),
     accessModes: ['ReadWriteOnce'], storageClassName: settings.storageClass,

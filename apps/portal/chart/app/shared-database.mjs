@@ -44,6 +44,12 @@ export function sharedDatabaseSupports(version) {
 // Shared SaaS servers (saas-shared-database.mjs, docs/SAAS-SHARED-DATABASE.md) are saas-db-N and saas-staging-db-N.
 export const saasSharedServer = cluster => /^saas-(staging-)?db-[1-9][0-9]{0,2}$/.test(cluster ?? '');
 export const saasStagingServer = cluster => /^saas-staging-db-[1-9][0-9]{0,2}$/.test(cluster ?? '');
+// Where an environment's rollback snapshots and fresh Staging copies live between build Jobs: the backup bucket
+// (<backups.prefix>/build-snapshots/<environment>/) with buildBackups.target objectStore, and always for a SaaS client
+// on a shared server (no -build-backups volume of its own); otherwise its -build-backups volume.
+export const objectStoreSnapshots = (provisioning, target) => provisioning?.buildBackups?.target === 'objectStore' ||
+  Boolean(target?.shared && saasSharedServer(target.cluster) && provisioning?.backups?.enabled &&
+    provisioning.backups.endpoint && provisioning.backups.bucket && provisioning.backups.existingSecret);
 // SaaS environment names: saas-<id> (Production) and saas-<id>-stg-<12 hex> (Staging, up to 47 characters today).
 // The login is the name with '_', at most 58 characters (PostgreSQL allows 63).
 const saasNamePattern = /^saas-[a-z0-9](?:[a-z0-9-]{0,51}[a-z0-9])?$/;

@@ -35,9 +35,10 @@ spec:
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
     - to: [{ipBlock: {cidr: {{ default "0.0.0.0/0" .backups.allowedCIDR }}{{ if and (not .backups.allowedCIDR) .backups.egressExcept }}, except: {{ toJson .backups.egressExcept }}{{ end }}}}]
       ports: [{port: {{ default "443" (trimPrefix ":" (regexFind ":[0-9]+$" (urlParse .backups.endpoint).host)) }}, protocol: TCP}]
-{{- if eq (dig "buildBackups" "target" "volume" .) "objectStore" }}
+{{- if or (eq (dig "buildBackups" "target" "volume" .) "objectStore") (dig "saasSharedDatabase" "enabled" false $.Values.github) }}
 ---
-# Build Jobs that keep rollback snapshots in the backup bucket (docs/PORTAL-PROVIDERS.md, phase 5).
+# Build Jobs that keep rollback snapshots in the backup bucket (docs/PORTAL-PROVIDERS.md, phase 5): every
+# environment with buildBackups.target objectStore, and SaaS clients on a shared server (docs/SAAS-SHARED-DATABASE.md).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

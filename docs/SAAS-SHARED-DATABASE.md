@@ -160,8 +160,26 @@ and runtime facts show the server, not the client.
   (`environmentTarget`); delete drops the Staging database, login, Secret, Job and policies.
 - Also fixed for shared Production: the Store's active-user count and Connect As read the client's own database.
 
+## Backups and rollback snapshots in RustFS (PR 4)
+
+- Daily, manual and pre-update backups already went to RustFS for every client (`project-backups.mjs`, bucket
+  `hmlab-postgres`, prefix `portal-project-backups/<environment>/`) and follow the client's own login and database
+  since PR 3. Nothing changes there.
+- Rollback snapshots and fresh Staging copies of a client on a shared server (`saas-db-N` or `saas-staging-db-N`) now
+  live in the same bucket under `portal-project-backups/build-snapshots/<environment>/`, as with
+  `buildBackups.target: objectStore`, instead of a `-build-backups` volume: the environment gets no such volume (one
+  disk and one PVC less per environment), and each build Job only gets a scratch `emptyDir`. The rule is
+  `objectStoreSnapshots()` in `shared-database.mjs`; it needs `backups.enabled` with endpoint, bucket and
+  `existingSecret`. Own clusters and demos keep the volume.
+- A build records its choice (`state.objectSnapshots`) when it starts, so a deploy in the middle of a build does not
+  switch it. Builds started before PR 4 keep the platform setting.
+- The `project-build-snapshots` NetworkPolicy (egress to the backup endpoint for pods labelled
+  `hmlab.io/build-snapshot`) now exists whenever `github.saasSharedDatabase.enabled` is on.
+- Delete removes the environment's snapshots from the bucket.
+- Clients placed before PR 4 (client-3 and its Staging) keep their `-build-backups` volume until they are deleted;
+  their next build simply stops using it.
+
 ## Next PRs
 
-4. Daily backups and rollback snapshots to RustFS for shared clients (today they write to the `-build-backups` volume).
 5. Move engine (own to shared, shared to own, between servers), Store Admin action, automatic move on upgrade.
 6. Per-client metrics and Store Admin flags; docs.

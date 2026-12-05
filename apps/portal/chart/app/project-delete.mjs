@@ -5,7 +5,7 @@ import { deleteProjectDns } from './project-dns.mjs';
 import { jobDatabasePolicyName } from './job-database-policy.mjs';
 import { databaseImportPolicyName, databasePolicyName } from './database-policy.mjs';
 import { stagingStorage } from './staging-capacity.mjs';
-import { databaseTarget, environmentTarget, removeSharedDatabase, sharedAccessPolicyName } from './shared-database.mjs';
+import { databaseTarget, environmentTarget, objectStoreSnapshots, removeSharedDatabase, sharedAccessPolicyName } from './shared-database.mjs';
 
 export async function deleteEnvironment(kubernetes, settings, token, pilot, expectedDatabaseUid, { store } = {}) {
   const stagingClass = pilot.parentStateName && stagingStorage(settings).storageClass;
@@ -214,7 +214,7 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
   }
   // Object-stored rollback snapshots and Staging copies go with their environment (phase 5); its
   // off-site project backups are kept by their own retention.
-  if (settings.buildBackups?.target === 'objectStore') {
+  if (objectStoreSnapshots(settings, target)) {
     const snapshots = store || backupStore(settings.backups);
     for (const key of await snapshots.keys(buildSnapshotPrefix(settings.backups, name))) await snapshots.remove(key);
   }

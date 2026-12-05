@@ -160,3 +160,19 @@ test('restores skip pg_stat_statements, which only a superuser may create and th
   const kept = execFileSync('sh', ['-c', "sed -e '/ SCHEMA - public /d' -e '/ COMMENT - EXTENSION /d' -e '/ EXTENSION - pg_stat_statements/d'"], { input: list }).toString();
   assert.equal(kept, '215; 3079 16400 EXTENSION - unaccent \n');
 });
+
+test('rollback snapshots of a client on a shared server go to the backup bucket, not a volume of its own (PR 4)', async () => {
+  const { objectStoreSnapshots } = await import('../chart/app/shared-database.mjs');
+  const backups = { enabled: true, endpoint: 'https://s3.example.com', bucket: 'backups', existingSecret: 'backup-key' };
+  const shared = databaseTarget('saas-abc123', { sharedDatabase: 'saas-db-1' });
+  const staging = databaseTarget('saas-abc123-stg-1', { sharedDatabase: 'saas-staging-db-1' }, 'saas-abc123');
+  assert.equal(objectStoreSnapshots({ backups }, shared), true);
+  assert.equal(objectStoreSnapshots({ backups }, staging), true);
+  // Own clusters and demos on the shared demo database keep the volume; so does a platform without bucket storage.
+  assert.equal(objectStoreSnapshots({ backups }, databaseTarget('saas-abc123', {})), false);
+  assert.equal(objectStoreSnapshots({ backups }, databaseTarget('kfc', { sharedDatabase: 'demos-shared-db' })), false);
+  assert.equal(objectStoreSnapshots({ backups: { ...backups, enabled: false } }, shared), false);
+  assert.equal(objectStoreSnapshots({ backups: { enabled: true } }, shared), false);
+  // The platform-wide setting still moves every environment.
+  assert.equal(objectStoreSnapshots({ buildBackups: { target: 'objectStore' }, backups }, databaseTarget('x', {})), true);
+});

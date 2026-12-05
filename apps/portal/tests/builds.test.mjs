@@ -642,6 +642,22 @@ test('a fresh Staging build copies Production first, through a Job scoped to the
   assert.ok(f.writes.some(w=>w.path.endsWith('/networkpolicies')&&w.body.metadata.name==='sample-job-db'));
   assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'copying');
 });
+test('a build of a SaaS client on a shared server records bucket snapshots and creates no rollback volume',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>new Response(new Uint8Array([31,139,8,0])));
+  const f=fixture('queued',{settings:{...objectStore,buildBackups:undefined},data:{sharedDatabase:'saas-db-1'},
+    state:{environment:'saas-abc123',project:'saas-abc123',previous:undefined,parts:undefined,fullName:'owner/sample'},read:async path=>{
+    if (path.includes('/deployments/')) return {status:200,data:{metadata:{annotations:{}},spec:{...previous,template:{...previous.template,metadata:{annotations:{'hmlab.io/git-revision':'f'.repeat(40)}}}}}};
+    if (path.endsWith('/clusters/saas-db-1')) return {status:200,data:{status:{image:'postgres',conditions:[{type:'Ready',status:'True'}]},spec:{}}};
+    throw Error('Unexpected read '+path);
+  }});
+  await f.pipeline.step(f.record);
+  assert.ok(!f.writes.some(w=>w.path.endsWith('/persistentvolumeclaims')));
+  const saved=JSON.parse(f.writes.at(-1).body.data.state);
+  assert.equal(saved.objectSnapshots,true);
+  const check=f.writes.find(w=>w.path.endsWith('/jobs')).body.spec.template;
+  assert.equal(check.metadata.labels['hmlab.io/build-snapshot'],'true');
+  assert.ok(check.spec.volumes.find(v=>v.name==='backups').emptyDir);
+});
 test('the first Staging build and Production never take a fresh copy',async t=>{
   t.mock.method(globalThis,'fetch',async()=>new Response(new Uint8Array([31,139,8,0])));
   for (const state of [{...stagingState},{freshData:true}]) {
@@ -1189,6 +1205,18 @@ test('volume-stored build snapshots keep the claim and never load the snapshot t
   assert.deepEqual(pod.volumes.find(v=>v.name==='backups').persistentVolumeClaim,{claimName:'sample-build-backups'});
   assert.ok(!pod.containers[0].env.some(e=>e.name==='SNAPSHOT_STORE'));
   assert.doesNotMatch(pod.containers[0].command.join(' '),/SNAPSHOT_STORE/);
+  assert.equal(createdJob(f).spec.template.metadata.labels['hmlab.io/build-snapshot'],undefined);
+});
+test('a build recorded as object-stored (SaaS client on a shared server) uses the bucket while others keep the volume',async()=>{
+  const settings={...objectStore,buildBackups:undefined};
+  let f=fixture('quiescing',{settings,state:{objectSnapshots:true},read:jobReader({})});await f.pipeline.step(f.record);
+  let pod=createdJob(f).spec.template.spec;
+  assert.deepEqual(pod.volumes.find(v=>v.name==='backups'),{name:'backups',emptyDir:{sizeLimit:'3Gi'}});
+  assert.equal(createdJob(f).spec.template.metadata.labels['hmlab.io/build-snapshot'],'true');
+  assert.match(pod.containers[0].command.at(-1),/SNAPSHOT_STORE\\" put /);
+  f=fixture('quiescing',{settings,read:jobReader({})});await f.pipeline.step(f.record);
+  pod=createdJob(f).spec.template.spec;
+  assert.deepEqual(pod.volumes.find(v=>v.name==='backups').persistentVolumeClaim,{claimName:'sample-build-backups'});
   assert.equal(createdJob(f).spec.template.metadata.labels['hmlab.io/build-snapshot'],undefined);
 });
 test('object-stored fresh Staging copies are downloaded for the refresh and deleted afterwards',async()=>{
