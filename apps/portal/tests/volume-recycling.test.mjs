@@ -90,3 +90,20 @@ test('growable volumes are the configured class on the OpenEBS LVM driver only',
   assert.equal(growableVolume({ spec: { storageClassName: 'hmlab-lvm', local: { path: '/x' } } }, settings), false, 'a pool volume is never growable');
   assert.equal(growableVolume(null, settings), false);
 });
+
+test('scrub empties the volume but leaves an ext4 lost+found in place', async () => {
+  const {mkdtempSync,mkdirSync,writeFileSync,readdirSync}=await import('node:fs');
+  const {execFileSync}=await import('node:child_process');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const run=dir=>execFileSync('sh',['-ec',scrubCommand.replaceAll('/data',dir)]);
+  const dir=mkdtempSync(join(tmpdir(),'scrub-'));
+  mkdirSync(join(dir,'lost+found'));mkdirSync(join(dir,'pgdata/base'),{recursive:true});
+  writeFileSync(join(dir,'.hidden'),'x');writeFileSync(join(dir,'backup.zip'),'x');
+  run(dir);
+  assert.deepEqual(readdirSync(dir),['lost+found']);
+  run(dir); // an already empty volume passes again
+  const plain=mkdtempSync(join(tmpdir(),'scrub-'));writeFileSync(join(plain,'a'),'x');
+  run(plain);
+  assert.deepEqual(readdirSync(plain),[]);
+});
