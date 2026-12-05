@@ -1,6 +1,7 @@
 import {saasSizingDefaults,validSaasSizing,saasProvisioningOverrides,saasWorkloadResources,demoSaasSizing} from './saas-sizing.mjs';
 import { databaseClusterPath, databaseTarget, sharedDatabaseMemory, sharedDatabaseReady, sharedDatabaseSettings, sharedDatabaseSupports } from './shared-database.mjs';
 import { moveCandidate, moveInProgress, sharedDatabaseMover } from './shared-database-move.mjs';
+import { saasSharedDatabaseSettings, saasSharedDatabases } from './saas-shared-database.mjs';
 import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
 import {saasRetirement} from './saas-retirement.mjs';
 import {saasSteps} from './saas-steps.mjs';
@@ -94,6 +95,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   // New demos get a database and login in the shared demo cluster instead of a cluster each (shared-database.mjs).
   const sharedDemoDatabase = sharedDatabaseSettings(config.demos?.sharedDatabase);
   if (sharedDemoDatabase && !demoMode) throw Error('github.demos.sharedDatabase needs the demo engine (github.demos.enabled).');
+  // New managed SaaS clients on a shared PostgreSQL server (github.saasSharedDatabase.provisionNew,
+  // docs/SAAS-SHARED-DATABASE.md): placement() names the server with room, or fails while a new one starts.
+  const saasShared = managedSaasEnabled && !demoMode ? saasSharedDatabaseSettings(config.saasSharedDatabase) : null;
+  const saasPlacement = saasShared?.provisionNew ? saasSharedDatabases({ kubernetes, settings: saasShared,
+    namespace: config.provisioning?.namespace || 'hmlab-projects', prometheusUrl: config.prometheusUrl }).placement : null;
   // GitHub accounts (users or organizations) whose installations of the App may supply demo templates.
   const demoAccounts = demoMode ? (Array.isArray(config.demos?.accounts) && config.demos.accounts.length ? config.demos.accounts : [config.owner])
     .map(login => String(login).toLowerCase()) : [];
@@ -1243,6 +1249,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       return {status:409,body:{error:'This Odoo address is already in use.'}};
     const odoo = selectedRelease(config.provisioning,release.odooRelease);
     const name = managedProjectSlug(order.id);
+    // Restores keep their own cluster (the restore path imports into <project>-db), and so do Odoo 18/19.
+    let saasServer;
+    if (saasPlacement && !order.restore && sharedDatabaseSupports(odoo.version)) {
+      try { saasServer = await saasPlacement('production'); }
+      catch (error) { return {status:503,body:{error:String(error?.message || error)}}; }
+    }
     const result = await catalogRequest(projectMaps, {
       metadata:{name:'project-' + name,labels:{'hmlab.io/project-record':'true'}},
       data:{ name, host:(order.odooSubdomain || name) + '.' + config.provisioning.baseDomain, branch:'PRD', proxyMode:config.provisioning.proxy?.mode || 'nginx',
@@ -1251,7 +1263,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         saasOrderId:order.id, saasFingerprint:fingerprint, saasEmail:order.customerEmail, saasTerm:String(order.term),
         ...(order.restore && {saasRestore:JSON.stringify(order.restore)}),
         saasSeed:JSON.stringify(release), saasSizing:JSON.stringify(demoSizing || (await managedSizingDefaults()).body.values), saasPhase:'queued', saasCreatedAt:new Date().toISOString(),
-        ...(sharedDemoDatabase && !order.restore && sharedDatabaseSupports(odoo.version) && {sharedDatabase:sharedDemoDatabase.cluster}) }
+        ...(sharedDemoDatabase && !order.restore && sharedDatabaseSupports(odoo.version) && {sharedDatabase:sharedDemoDatabase.cluster}),
+        ...(saasServer && {sharedDatabase:saasServer}) }
     });
     if (![201,409].includes(result.status)) throw Error('Could not reserve a managed project.');
     const saved = result.status === 201 ? result.data : await managedRecord(order.id);
@@ -1404,7 +1417,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         saasRevision:revision,saasPhase:'provisioning',...(release.bootstrapModule && {saasKitRevision:release.revision})},['repository']);
     }
     const pilot = dynamicPilot(record);
-    await provisionProject(kubernetes,config,pilot,credentials.projectKey,undefined,capacityPlan);
+    // On a shared SaaS server, provision once and wait for the client's login and database before the first build.
+    const target = databaseTarget(pilot.project, record.data);
+    if (!target.shared || data.saasSharedWorkload !== 'true') {
+      await provisionProject(kubernetes,config,pilot,credentials.projectKey,undefined,capacityPlan);
+      if (target.shared) record = await saveManaged(record,{saasSharedWorkload:'true'});
+    }
+    if (target.shared && !await sharedDatabaseReady(kubernetes, pilot.workloadNamespace, target)) return;
     await saveManaged(record,{provisioned:'true'},['workload']);
   }
 

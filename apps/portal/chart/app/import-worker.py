@@ -235,7 +235,8 @@ def odoo_script(script):
     if os.environ.get('HOST'):
         os.environ['PGHOST']=os.environ['HOST']
         os.environ['PGPASSWORD']=os.environ.get('PASSWORD','')
-    subprocess.run(['/entrypoint.sh','odoo','shell','-d','odoo','--no-http','--workers=0','--max-cron-threads=0','--data-dir=/work/data','--addons-path='+os.environ['IMPORT_ADDONS_PATH']],input=script,text=True,check=True)
+    # HMLAB_DATABASE: the client's own database name on a shared SaaS server (odoo in an own cluster).
+    subprocess.run(['/entrypoint.sh','odoo','shell','-d',os.environ.get('HMLAB_DATABASE') or 'odoo','--no-http','--workers=0','--max-cron-threads=0','--data-dir=/work/data','--addons-path='+os.environ['IMPORT_ADDONS_PATH']],input=script,text=True,check=True)
 
 
 def finalize():

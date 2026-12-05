@@ -43,10 +43,11 @@ rules:
 {{- end }}{{ end }}
 {{- with $.Values.github.saasSharedDatabase }}{{ if .enabled }}
   # Shared PostgreSQL servers for SaaS clients (app/saas-shared-database.mjs): the clients' Databases are counted
-  # per server, and the next server's nightly backup is created from the newest one's.
+  # per server, and the next server's nightly backup is created from the newest one's. create/delete: each new
+  # client's own Database (app/shared-database.mjs), dropped again when the client is deleted.
   - apiGroups: ["postgresql.cnpg.io"]
     resources: ["databases"]
-    verbs: ["get", "list"]
+    verbs: ["get", "list", "create", "delete"]
   - apiGroups: ["postgresql.cnpg.io"]
     resources: ["scheduledbackups"]
     verbs: ["get", "create"]

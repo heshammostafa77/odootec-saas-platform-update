@@ -86,9 +86,9 @@ test('Odoo 10 projects are provisioned for push builds with the Odoo 10 user and
 
 test('the Shell uses the Odoo 10 command line for odoo-bin shell', () => {
   const legacy = shellCommand({ project: 'legacy', branch: 'PRD', production: true, version: '10.0', addons: '/mnt/project-addons' })[2];
-  assert.ok(legacy.includes('odoo shell -d odoo --no-xmlrpc'));
+  assert.ok(legacy.includes('odoo shell -d "${HMLAB_DATABASE:-odoo}" --no-xmlrpc'));
   const current = shellCommand({ project: 'p', branch: 'PRD', production: true, version: '20.0', addons: '/mnt/project-addons' })[2];
-  assert.ok(current.includes('odoo shell -d odoo --no-http'));
+  assert.ok(current.includes('odoo shell -d "${HMLAB_DATABASE:-odoo}" --no-http'));
 });
 
 test('Odoo 10 imports run validate and connect with the Python 2 runner and every other step unchanged', async () => {

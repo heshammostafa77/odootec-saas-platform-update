@@ -5,7 +5,7 @@ import { deleteProjectDns } from './project-dns.mjs';
 import { jobDatabasePolicyName } from './job-database-policy.mjs';
 import { databaseImportPolicyName, databasePolicyName } from './database-policy.mjs';
 import { stagingStorage } from './staging-capacity.mjs';
-import { databaseTarget, removeSharedDatabase } from './shared-database.mjs';
+import { databaseTarget, removeSharedDatabase, sharedAccessPolicyName } from './shared-database.mjs';
 
 export async function deleteEnvironment(kubernetes, settings, token, pilot, expectedDatabaseUid, { store } = {}) {
   const stagingClass = pilot.parentStateName && stagingStorage(settings).storageClass;
@@ -175,7 +175,7 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
   await wait(async () => !await checked(clusterPath), 'the PostgreSQL cluster to be removed');
   // A demo on the shared demo database: drop its database and login there; the shared cluster stays.
   const target = databaseTarget(name, pilot.parentStateName ? null : pilot.record?.data);
-  if (target.shared) await wait(() => removeSharedDatabase(kubernetes, namespace, target, name), 'the demo database to be dropped');
+  if (target.shared) await wait(() => removeSharedDatabase(kubernetes, namespace, target, name), 'the shared database to be dropped');
   // A move onto the shared cluster that never switched may have left a login and database there.
   let move = null;
   try { move = JSON.parse(pilot.record?.data?.sharedDatabaseMove || 'null'); } catch {}
@@ -184,9 +184,11 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
     await wait(() => removeSharedDatabase(kubernetes, namespace, leftover, name), 'the unused demo database to be dropped');
   }
   // Keep PostgreSQL ingress closed until its pods are gone.
-  const databasePolicy = group('networking.k8s.io/v1', 'networkpolicies') + '/' + databasePolicyName(name);
-  const policy = await owned(databasePolicy);
-  if (policy) await remove(databasePolicy, policy);
+  // A shared SaaS server's per-client access policy goes once the client's database there is dropped.
+  for (const path of [databasePolicyName(name), sharedAccessPolicyName(name)].map(item => group('networking.k8s.io/v1', 'networkpolicies') + '/' + item)) {
+    const policy = await owned(path);
+    if (policy) await remove(path, policy);
+  }
   for (const claim of (await projectClaims())) {
     if (claimUids.has(claim.metadata.uid)) await remove(claimsPath + '/' + claim.metadata.name, claim);
   }
