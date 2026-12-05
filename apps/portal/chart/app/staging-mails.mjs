@@ -3,6 +3,7 @@
 // that queue read-only from the environment's own PostgreSQL primary, so people can see what Staging would have sent
 // (invitations, password resets, quotations) without any SMTP service. Production is never read here.
 import { psqlRead } from './tenant-users.mjs';
+import { databaseClusterPath, environmentTarget } from './shared-database.mjs';
 
 export const MAIL_LIST_LIMIT = 100;
 const BODY_LIMIT = 200000;
@@ -43,23 +44,23 @@ export function parseMailList(line) {
 // pilot: a Staging environment {workloadNamespace, project}. Returns [status, body].
 export function stagingMails({ kubernetes, read = psqlRead }) {
   async function primary(pilot) {
-    const cluster = await kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' + pilot.workloadNamespace + '/clusters/' + pilot.project + '-db');
+    const cluster = await kubernetes(databaseClusterPath(pilot.workloadNamespace, environmentTarget(pilot)));
     const name = cluster.status === 200 && cluster.data?.status?.currentPrimary;
     return name && /^[a-z0-9][a-z0-9.-]{0,252}$/.test(name) ? name : null;
   }
   return async (pilot, id) => {
-    const pod = await primary(pilot);
+    const pod = await primary(pilot), database = environmentTarget(pilot).name;
     if (!pod) return [409, {error: 'The Staging database is unavailable. Start the environment and try again.'}];
     if (id !== undefined && id !== null) {
       if (!/^[1-9][0-9]{0,9}$/.test(String(id))) return [400, {error: 'Invalid mail.'}];
       let body;
-      try { body = JSON.parse(await read(pilot.workloadNamespace, pod, mailBodyQuery(id), BODY_LIMIT * 2 + 4096) ?? ''); } catch { body = null; }
+      try { body = JSON.parse(await read(pilot.workloadNamespace, pod, mailBodyQuery(id), BODY_LIMIT * 2 + 4096, database) ?? ''); } catch { body = null; }
       return body && body.id === Number(id) && typeof body.body === 'string' ? [200, {id: body.id, body: body.body}] : [404, {error: 'Mail not found.'}];
     }
-    const installed = await read(pilot.workloadNamespace, pod, MAIL_INSTALLED_QUERY, 64);
+    const installed = await read(pilot.workloadNamespace, pod, MAIL_INSTALLED_QUERY, 64, database);
     if (installed === 'f') return [200, {installed: false, total: 0, mails: [], limit: MAIL_LIST_LIMIT}];
     if (installed !== 't') return [502, {error: 'Could not read the Staging mail queue.'}];
-    const list = parseMailList(await read(pilot.workloadNamespace, pod, mailListQuery(), 524288) ?? '');
+    const list = parseMailList(await read(pilot.workloadNamespace, pod, mailListQuery(), 524288, database) ?? '');
     return list ? [200, {...list, limit: MAIL_LIST_LIMIT}] : [502, {error: 'Could not read the Staging mail queue.'}];
   };
 }

@@ -1,5 +1,5 @@
 import {saasSizingDefaults,validSaasSizing,saasProvisioningOverrides,saasWorkloadResources,demoSaasSizing} from './saas-sizing.mjs';
-import { databaseClusterPath, databaseTarget, sharedDatabaseMemory, sharedDatabaseReady, sharedDatabaseSettings, sharedDatabaseSupports } from './shared-database.mjs';
+import { databaseClusterPath, databaseTarget, saasSharedServer, saasStagingServer, sharedDatabaseMemory, sharedDatabaseReady, sharedDatabaseSettings, sharedDatabaseSupports } from './shared-database.mjs';
 import { moveCandidate, moveInProgress, sharedDatabaseMover } from './shared-database-move.mjs';
 import { saasSharedDatabaseSettings, saasSharedDatabases } from './saas-shared-database.mjs';
 import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
@@ -329,7 +329,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       ...pilot, ...(rehearsal && { stagingRehearsal: rehearsal.id }), project: stage.name,
       stateName: pilot.stateName + (stage.legacy ? '-staging' : '-' + stage.name),
       parentStateName: pilot.stateName, stagingPending: !stage.configured, host: stage.host, workloadDeployment: stage.name + '-odoo',
-      record: { ...pilot.record, data: { ...pilot.record.data, ...(rehearsal && { odooRelease: rehearsal.id, odooVersion: rehearsal.version }), branch: stage.branch, proxyMode:stage.proxyMode||'nginx', deleting: stage.deleting || pilot.record.data.deleting, provisioned: stage.configured ? 'true' : '' } }
+      record: { ...pilot.record, data: { ...pilot.record.data, ...(rehearsal && { odooRelease: rehearsal.id, odooVersion: rehearsal.version }), branch: stage.branch, proxyMode:stage.proxyMode||'nginx', deleting: stage.deleting || pilot.record.data.deleting, provisioned: stage.configured ? 'true' : '',
+        // Where this Staging copy's database is: a shared SaaS Staging server, or '' (its own cluster), never Production's.
+        sharedDatabase: saasStagingServer(stage.sharedDatabase) ? stage.sharedDatabase : '' } }
     };
   }
 
@@ -539,9 +541,17 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       catch(error) { return [409,{error:error.message}]; }
       const suffix = createHash('sha256').update(branch).digest('hex').slice(0, 12);
       const name = pilot.project + '-stg-' + suffix;
+      // A client on a shared SaaS server gets its Staging copy on a shared Staging server (an upgrade rehearsal, on a
+      // newer Odoo with an empty database, keeps its own cluster). The disk check stays: the copy still has a
+      // rollback volume.
+      let stagingServer;
+      if (saasPlacement && !rehearsal && saasSharedServer(pilot.record.data.sharedDatabase) && !saasStagingServer(pilot.record.data.sharedDatabase)) {
+        try { stagingServer = await saasPlacement('staging'); }
+        catch (error) { return [503, { error: String(error?.message || error) }]; }
+      }
       if (!await storageAvailable(name, stagingStorage(config.provisioning))) return [409, noStorage];
       stage = { name, branch, proxyMode:config.provisioning.proxy?.mode||'nginx', capacityPlan, createdAt: new Date().toISOString(), host: name + '.' + config.provisioning.baseDomain, source, revision: head.commit.sha,
-        ...(rehearsal && { rehearsal: true, release: rehearsal.release }) };
+        ...(rehearsal && { rehearsal: true, release: rehearsal.release }), ...(stagingServer && { sharedDatabase: stagingServer }) };
       const saved = await catalogRequest(path, {
         metadata: { resourceVersion: metadata.resourceVersion },
         data: { stagingEnvironments: JSON.stringify([...stages.filter(item => !item.legacy), stage]) }

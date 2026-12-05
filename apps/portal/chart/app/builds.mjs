@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { subscriptionPaused, pausedAnnotation } from './subscriptions.mjs';
 import { ensureJobDatabasePolicy, jobDatabaseLabel } from './job-database-policy.mjs';
 import { databaseTarget, deploymentDatabase } from './shared-database.mjs';
+import { stagingImportState } from './saas-shared-database.mjs';
 import { hardenOdooPod } from './pod-hardening.mjs';
 import { odooRuntime } from './odoo-runtime.mjs';
 import { resumeStaging, stoppedAnnotation } from './staging-idle.mjs';
@@ -991,6 +992,18 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         const message = 'Waiting for Staging provisioning; retry the fork if provisioning was interrupted';
         if (state.message !== message) await save(record, state, 'queued', message);
         return {deferred: true};
+      }
+      // A Staging copy on a shared SaaS Staging server gets Production's data from an import Job
+      // (saas-shared-database.mjs); checks and rollout wait for it, as they wait for an own cluster's import.
+      if (!state.development && state.environment !== state.project &&
+          databaseTarget(state.environment, environment.record.data, state.project).shared) {
+        const copy = await stagingImportState(k, ns, state.environment);
+        if (copy === 'failed') return save(record, state, 'failed', 'Copying the Production database into this Staging environment failed. Delete the Staging environment and create it again.');
+        if (copy === 'running') {
+          const message = 'Waiting for the copy of the Production database into Staging';
+          if (state.message !== message) await save(record, state, 'queued', message);
+          return {deferred: true};
+        }
       }
       const access = await installationToken(state.fullName);
       if (!state.pinned) {

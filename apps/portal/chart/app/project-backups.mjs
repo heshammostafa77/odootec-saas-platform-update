@@ -2,7 +2,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {backupStore} from './backup-s3.mjs';
 import {ensureJobDatabasePolicy,jobDatabaseLabel} from './job-database-policy.mjs';
 import {productionBranches} from './production-branch.mjs';
-import {databaseTarget} from './shared-database.mjs';
+import {environmentTarget} from './shared-database.mjs';
 const fail=(message,status=409)=>{const e=Error(message);e.status=status;throw e;};
 export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stages=async()=>[],now=()=>Date.now()}) {
   const settings=config.provisioning?.backups;
@@ -16,8 +16,8 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
   // recordUid: the project record that took the backup (none before 2026-11-28); another uid is a deleted namesake's.
   const mine=(entry,pilot)=>!entry?.recordUid||entry.recordUid===pilot.record.metadata?.uid;
   // Production backups stay valid after a Production branch change: the branches that fed this Production before count.
-  // Where the environment's database lives: its own CNPG cluster, or (SaaS Production) a shared server.
-  const targetOf=pilot=>databaseTarget(pilot.project,pilot.parentStateName?null:pilot.record.data);
+  // Where the environment's database lives: its own CNPG cluster, or a shared SaaS server (Production or Staging).
+  const targetOf=pilot=>environmentTarget(pilot);
   // Backups name the database they came from: 'odoo' in an own cluster, the client's login on a shared server.
   // Both restore into the current database, so a client moved between the two keeps its backups.
   const databaseOf=(entry,pilot)=>entry.database==='odoo'||entry.database===targetOf(pilot).name;

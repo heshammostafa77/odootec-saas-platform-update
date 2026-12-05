@@ -135,17 +135,33 @@ client-3 (`saas-d6ba33f23980410e9dfd55724`) passed: database and login on saas-d
   restores (`project-imports.mjs`, `import-worker.py`), the fresh Staging copy (`builds.mjs` reads Production's
   Odoo env), the Staging fork import (`project-workload.mjs`) and the Shell (`psql`/`odoo-bin shell` use
   `$HMLAB_DATABASE`).
-- Staging copies still get their own small cluster in this PR: their names are too long for the shared login
-  pattern. Staging on `saas-staging-db-N` comes next.
+- Staging copies: see the next section.
 - Delete drops the client's Database, login and Secret, then both policies (`project-delete.mjs`).
 - RBAC: Databases get, list, create, delete.
 
 Known gaps (follow-ups): per-login `statement_timeout`/`work_mem`, per-client metrics (PR 6), Production size page
 and runtime facts show the server, not the client.
 
+## Staging copies on the Staging server (PR 3b)
+
+- A Staging fork of a client on `saas-db-N` (with `provisionNew` on, not an upgrade rehearsal) gets a place from
+  `placement('staging')`, recorded as `sharedDatabase` on its Staging entry. Staging copies of clients with their
+  own cluster, and copies made before this change, keep their own cluster.
+- Login and database: the Staging environment name with `_` (`saas_<id>_stg_<12 hex>`, 47 characters; SaaS names may
+  be up to 58). Secret `<env>-shared-db`, Database `<env>-db` on `saas-staging-db-N`, access policy as for Production.
+- Data: Job `<env>-db-import` (PostgreSQL image) waits for the new database, dumps Production with Production's
+  login, restores it into the Staging database in one transaction (object by object if that fails), then clears
+  Production sessions, Connect tickets, `hmlab.connect_initialized` and `web.base.url` (as the CloudNativePG import
+  does). Policies: `<env>-db-import` lets only that Job into Production's server; `<env>-db-import-egress` lets it
+  reach the two servers and DNS. Builds wait for the Job ("Waiting for the copy of the Production database into
+  Staging"); a failed copy fails the build: delete the Staging environment and create it again. Odoo neutralizes the
+  copy when Staging starts, as always.
+- Fresh-data builds, backups, Shell, Staging mails, Connect As, the user count and delete use the Staging target
+  (`environmentTarget`); delete drops the Staging database, login, Secret, Job and policies.
+- Also fixed for shared Production: the Store's active-user count and Connect As read the client's own database.
+
 ## Next PRs
 
-3b. Staging copies on the Staging server.
 4. Daily backups and rollback snapshots to RustFS for shared clients (today they write to the `-build-backups` volume).
 5. Move engine (own to shared, shared to own, between servers), Store Admin action, automatic move on upgrade.
 6. Per-client metrics and Store Admin flags; docs.
