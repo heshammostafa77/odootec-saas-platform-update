@@ -612,6 +612,46 @@ export function storeApp({ db, provider, env = process.env, billing = billingCli
       await sendSizing(req,res,input=>provider.sizing(row.instance_id,input));
     });
   }
+  // Where the subscription's PostgreSQL database is (a shared server or its own), and Move to own database: the portal
+  // moves it in the next nightly window, 00:00-02:00 Saudi time (docs/SAAS-SHARED-DATABASE.md).
+  app.get('/api/admin/subscriptions/:id/database',account,admin,async(req,res)=>{
+    const row=await managedReady(req.params.id);
+    if (!row || !provider?.database) return error(res,404,'This subscription has no active managed HMLAB deployment.');
+    await sendDatabase(res,()=>provider.database(row.instance_id));
+  });
+  app.post('/api/admin/subscriptions/:id/database',account,admin,async(req,res)=>{
+    if (req.body?.action!=='move-own') return error(res,422,'Choose Move to own database.');
+    const row=await managedReady(req.params.id);
+    if (!row || !provider?.database) return error(res,404,'This subscription has no active managed HMLAB deployment.');
+    await sendDatabase(res,()=>provider.database(row.instance_id,{reason:'admin'}),202);
+  });
+  // Included users. Above 15 a client on a shared database server moves to its own in the next nightly window.
+  app.post('/api/admin/subscriptions/:id/seats',account,admin,async(req,res)=>{
+    const seats=req.body?.seats;
+    if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
+    if (!Number.isInteger(seats) || seats<1 || seats>1000) return error(res,422,'Enter between 1 and 1000 included users.');
+    const {rows:[row]}=await db.query(`UPDATE subscriptions SET seats=$2 WHERE id=$1 AND deleted_at IS NULL
+      AND status IN ('review','provisioning','ready','failed') RETURNING id,status,instance_id,seats`,[req.params.id,seats]);
+    if (!row) return error(res,404,'Subscription unavailable.');
+    let database=null, moveError=null;
+    if (seats>15 && row.status==='ready' && row.instance_id==='managed-'+row.id && provider?.database) {
+      try { database=await provider.database(row.instance_id,{reason:'seats',seats}); }
+      catch (failure) { moveError=[409].includes(failure.status) && failure.detail || 'The move to an own database could not be scheduled. Use Move to own database in Resources.'; }
+    }
+    res.json({seats:row.seats,database,moveError});
+  });
+  async function managedReady(id) {
+    if (!uuid.test(id)) return null;
+    const {rows:[row]}=await db.query('SELECT status,instance_id FROM subscriptions WHERE id=$1',[id]);
+    return row && row.status==='ready' && row.instance_id==='managed-'+id ? row : null;
+  }
+  async function sendDatabase(res,operation,status=200) {
+    try { res.status(status).json(await operation()); }
+    catch (failure) {
+      if ([404,409,422].includes(failure.status)) return error(res,failure.status,failure.detail || 'The database move could not be scheduled.');
+      error(res,502,'Database placement is temporarily unavailable.');
+    }
+  }
   async function sendSizing(req,res,operation) {
     try { res.json(await operation(req.method==='POST'?req.body ?? {}:undefined)); }
     catch (failure) {

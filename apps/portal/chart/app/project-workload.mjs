@@ -202,45 +202,8 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
     if (!image) throw new Error('Could not determine the PostgreSQL image for the Staging copy.');
     await add(group('batch/v1', 'jobs'), 'batch/v1', 'Job', stagingImportName(name), stagingImportJob(name, sourceDatabase, target, image, clearSchema));
   }
-  if (!development && !target.shared) await add(group('postgresql.cnpg.io/v1', 'clusters'), 'postgresql.cnpg.io/v1', 'Cluster', database, { spec: {
-    ...(budgets && {resources:budgets.database}),
-    instances,
-    smartShutdownTimeout: tenantSmartShutdownSeconds,
-    ...((!sourceProject && budgets || instances > 1) && {postgresql:{
-      ...(!sourceProject && budgets && {parameters:{
-        ...productionPostgresParameters,
-        // HMLAB 2 GiB volumes (legacy or growable): keep WAL well below the volume.
-        ...(settings.storageSize==='2Gi' && (settings.legacyProjectStorageClass || settings.growableStorageClass) && {max_wal_size:'512MB'}),
-        // A 1 GiB volume (demo sizing) holds data and WAL: keep WAL well below the volume.
-        ...(settings.storageSize && quantity(settings.storageSize) <= 1024 ** 3 && {max_wal_size:'256MB', min_wal_size:'64MB'})
-      }}),
-      // HA (docs/PORTAL-PROVIDERS.md, phase 4): a commit waits for one standby, so a failover loses
-      // no committed transaction; 'preferred' keeps writes going while no standby is available.
-      ...(instances > 1 && {synchronous:{method:'any', number:1, dataDurability:'preferred'}})
-    }}),
-    ...(settings.postgresImage && { imageName: settings.postgresImage }),
-    enableSuperuserAccess: false,
-    monitoring: { customQueriesConfigMap: [{ name: 'project-odoo-storage-metrics', key: 'queries' }] },
-    affinity: { ...(nodeSelector && {nodeSelector}), topologyKey: 'kubernetes.io/hostname', podAntiAffinityType: 'required' },
-    bootstrap: { initdb: {
-      database: 'odoo', owner: 'odoo',
-      ...(sourceProject && !pilot.stagingRehearsal && {
-        import: {
-          type: 'microservice', databases: [sourceDatabase.name], source: { externalCluster: 'production' },
-          postImportApplicationSQL: [
-            'TRUNCATE hmlab_http_session, hmlab_connect_ticket',
-            "DELETE FROM ir_config_parameter WHERE key IN ('hmlab.connect_initialized', 'web.base.url')"
-          ]
-        }
-      })
-    } },
-    ...(sourceProject && !pilot.stagingRehearsal && { externalClusters: [{
-      name: 'production',
-      connectionParameters: { host: sourceDatabase.host, user: sourceDatabase.user, dbname: sourceDatabase.name },
-      password: { name: sourceDatabase.secret, key: 'password' }
-    }] }),
-    storage: { storageClass: settings.storageClass, size: settings.storageSize }
-  } });
+  if (!development && !target.shared) await add(group('postgresql.cnpg.io/v1', 'clusters'), 'postgresql.cnpg.io/v1', 'Cluster', database, {
+    spec: ownDatabaseClusterSpec({ settings, budgets, instances, nodeSelector, sourceProject, pilot, sourceDatabase }) });
   // With buildBackups.target objectStore, and for a SaaS client on a shared server, the rollback snapshots live in
   // the backup bucket (phase 5, objectStoreSnapshots).
   // A growable rollback volume is created on the database's worker at once (the annotation the scheduler
@@ -326,4 +289,68 @@ PY
       ]
     } }
   } });
+}
+
+// The CloudNativePG Cluster spec of an environment's own database (<environment>-db, database and login odoo): Production,
+// or a Staging fork that imports Production (sourceProject). Also used to move a client off a shared server.
+export function ownDatabaseClusterSpec({ settings, budgets, instances, nodeSelector, sourceProject, pilot, sourceDatabase }) {
+  return {
+    ...(budgets && {resources:budgets.database}),
+    instances,
+    smartShutdownTimeout: tenantSmartShutdownSeconds,
+    ...((!sourceProject && budgets || instances > 1) && {postgresql:{
+      ...(!sourceProject && budgets && {parameters:{
+        ...productionPostgresParameters,
+        // HMLAB 2 GiB volumes (legacy or growable): keep WAL well below the volume.
+        ...(settings.storageSize==='2Gi' && (settings.legacyProjectStorageClass || settings.growableStorageClass) && {max_wal_size:'512MB'}),
+        // A 1 GiB volume (demo sizing) holds data and WAL: keep WAL well below the volume.
+        ...(settings.storageSize && quantity(settings.storageSize) <= 1024 ** 3 && {max_wal_size:'256MB', min_wal_size:'64MB'})
+      }}),
+      // HA (docs/PORTAL-PROVIDERS.md, phase 4): a commit waits for one standby, so a failover loses
+      // no committed transaction; 'preferred' keeps writes going while no standby is available.
+      ...(instances > 1 && {synchronous:{method:'any', number:1, dataDurability:'preferred'}})
+    }}),
+    ...(settings.postgresImage && { imageName: settings.postgresImage }),
+    enableSuperuserAccess: false,
+    monitoring: { customQueriesConfigMap: [{ name: 'project-odoo-storage-metrics', key: 'queries' }] },
+    affinity: { ...(nodeSelector && {nodeSelector}), topologyKey: 'kubernetes.io/hostname', podAntiAffinityType: 'required' },
+    bootstrap: { initdb: {
+      database: 'odoo', owner: 'odoo',
+      ...(sourceProject && !pilot.stagingRehearsal && {
+        import: {
+          type: 'microservice', databases: [sourceDatabase.name], source: { externalCluster: 'production' },
+          postImportApplicationSQL: [
+            'TRUNCATE hmlab_http_session, hmlab_connect_ticket',
+            "DELETE FROM ir_config_parameter WHERE key IN ('hmlab.connect_initialized', 'web.base.url')"
+          ]
+        }
+      })
+    } },
+    ...(sourceProject && !pilot.stagingRehearsal && { externalClusters: [{
+      name: 'production',
+      connectionParameters: { host: sourceDatabase.host, user: sourceDatabase.user, dbname: sourceDatabase.name },
+      password: { name: sourceDatabase.secret, key: 'password' }
+    }] }),
+    storage: { storageClass: settings.storageClass, size: settings.storageSize }
+  };
+}
+
+// What a Production SaaS client on a shared server needs to have its own database again (own-database-move.mjs): the
+// Cluster as provisionProject renders it for its plan (saasSizing), its ingress policy, and the rollback-snapshot volume
+// builds use when the snapshots are not in the bucket. No node is pinned: the scheduler places the new cluster.
+export function ownProductionDatabase(config, pilot) {
+  const name = pilot.project;
+  const sizing = pilot.record?.data.saasSizing && JSON.parse(pilot.record.data.saasSizing);
+  const settings = withGrowableStorage(sizing ? { ...config.provisioning, ...saasProvisioningOverrides(sizing, config.provisioning) } : config.provisioning);
+  const budgets = sizing ? saasWorkloadResources(sizing, settings) : settings.projectCapacity?.enabled ? resourceProfile(settings, true) : null;
+  const labels = { [projectLabel]: name };
+  return {
+    cluster: { apiVersion: 'postgresql.cnpg.io/v1', kind: 'Cluster', metadata: { name: name + '-db', labels },
+      spec: ownDatabaseClusterSpec({ settings, budgets, instances: databaseInstances(settings, true), nodeSelector: null, sourceProject: null, pilot }) },
+    policy: { apiVersion: 'networking.k8s.io/v1', kind: 'NetworkPolicy', metadata: { name: databasePolicyName(name), labels },
+      spec: databasePolicySpec(name, settings) },
+    backups: settings.buildsEnabled && !objectStoreSnapshots(settings, databaseTarget(name, null)) ? { apiVersion: 'v1', kind: 'PersistentVolumeClaim',
+      metadata: { name: name + '-build-backups', labels }, spec: { accessModes: ['ReadWriteOnce'], storageClassName: settings.storageClass,
+        resources: { requests: { storage: settings.buildBackupSize || '10Gi' } } } } : null
+  };
 }

@@ -1,6 +1,7 @@
 import {saasSizingDefaults,validSaasSizing,saasProvisioningOverrides,saasWorkloadResources,demoSaasSizing} from './saas-sizing.mjs';
 import { databaseClusterPath, databaseTarget, objectStoreSnapshots, saasSharedServer, saasStagingServer, sharedDatabaseMemory, sharedDatabaseReady, sharedDatabaseSettings, sharedDatabaseSupports } from './shared-database.mjs';
 import { moveCandidate, moveInProgress, sharedDatabaseMover, stageMoveRecord, stageMoveUpdate } from './shared-database-move.mjs';
+import { nextMoveWindow, ownDatabaseMover, ownMoveActive, ownMoveCleanupDue, ownMoveKey, ownMoveState, scheduleOwnMove, sharedSeatLimit } from './own-database-move.mjs';
 import { saasSharedDatabaseSettings, saasSharedDatabases } from './saas-shared-database.mjs';
 import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
 import {saasRetirement} from './saas-retirement.mjs';
@@ -1273,9 +1274,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       return {status:409,body:{error:'This Odoo address is already in use.'}};
     const odoo = selectedRelease(config.provisioning,release.odooRelease);
     const name = managedProjectSlug(order.id);
-    // Restores keep their own cluster (the restore path imports into <project>-db), and so do Odoo 18/19.
+    // Restores keep their own cluster (the restore path imports into <project>-db), and so do Odoo 18/19 and orders
+    // above 15 included users (Hesham 2026-12-05).
     let saasServer;
-    if (saasPlacement && !order.restore && sharedDatabaseSupports(odoo.version)) {
+    if (saasPlacement && !order.restore && sharedDatabaseSupports(odoo.version) && order.seats <= sharedSeatLimit) {
       try { saasServer = await saasPlacement('production'); }
       catch (error) { return {status:503,body:{error:String(error?.message || error)}}; }
     }
@@ -1720,6 +1722,23 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   let resourcesCache, resourcesPending;
+  // Where a client's Production database lives, and its move to an own database (own-database-move.mjs). POST
+  // schedules the move for the next nightly window: reason admin (Store button) or seats (included users raised above 15).
+  async function managedDatabase(id, input) {
+    const record = await managedRecord(id);
+    if (record?.data.saasOrderId !== id) return {status:404,body:{error:'Managed subscription unavailable.'}};
+    const view = data => ({server:data.sharedDatabase || null, shared:saasSharedServer(data.sharedDatabase), move:ownMoveState(data),
+      seatLimit:sharedSeatLimit, nextWindow:nextMoveWindow(Date.now())});
+    if (!input) return {status:200,body:view(record.data)};
+    if (!saasShared) return {status:409,body:{error:'Shared SaaS databases are not enabled.'}};
+    const scheduled = scheduleOwnMove(record.data, input);
+    if (scheduled.error) return {status:scheduled.status,body:{error:scheduled.error}};
+    if (!scheduled.changed) return {status:200,body:view(record.data)};
+    const saved = await saveManaged(record, {[ownMoveKey]:JSON.stringify(scheduled.state)});
+    console.log('Own database move: scheduled for', record.data.name, '(' + input.reason + ')', 'at', scheduled.state.windowAt);
+    return {status:202,body:view(saved.data)};
+  }
+
   async function managedResources() {
     if (resourcesCache && Date.now()-Date.parse(resourcesCache.checkedAt)<25_000) return resourcesCache;
     resourcesPending ??= (async()=>{
@@ -2697,6 +2716,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       // Builds and imports are tracked by the client (Production name): any of them holds its Staging move too.
       busy: async stage => { const project = stage.replace(/-stg-[0-9a-f]{12}$/, '');
         return Boolean(await builds.hasActive(project) || await imports?.hasActive(project)); } });
+    // A client scheduled to leave its shared server (Store button or a seat raise above 15) moves to an own cluster in
+    // the nightly window; 24 hours later its copy on the shared server is removed.
+    const ownMover = saasShared && ownDatabaseMover({ kubernetes, config, save: (record, data) => saveManaged(record, data),
+      postgresImage: config.provisioning?.postgresImage,
+      busy: async project => Boolean(await builds.hasActive(project) || await imports?.hasActive(project)) });
     // Raises the shared demo database's memory when it is nearly full (sharedDatabase.maxMemoryMi).
     const databaseMemory = demoMode && sharedDemoDatabase?.maxMemoryMi && config.prometheusUrl && sharedDatabaseMemory({ kubernetes,
       settings: sharedDemoDatabase, namespace: config.provisioning.namespace, prometheusUrl: config.prometheusUrl });
@@ -2760,6 +2784,19 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
                 await stagingMover.step(pseudo, stagingPilot(dynamicPilot(record), stage));
             }, {label:'moving the Staging database', quiet:true});
           }
+        }
+        if (ownMover) {
+          const records = (await dynamicProjects()).map(p => p.record).filter(record => record.data.saasOrderId && !record.data.deleting);
+          // One move at a time: one past scheduled first, then the oldest request; then any due clean-up.
+          const moving = records.filter(record => ownMoveActive(record.data));
+          const next = moving.find(record => ownMoveState(record.data).phase !== 'scheduled') ||
+            moving.sort((a, b) => String(ownMoveState(a.data).requestedAt).localeCompare(String(ownMoveState(b.data).requestedAt)))[0] ||
+            records.find(record => ownMoveCleanupDue(record.data, Date.now()));
+          if (next) await locks.tryRun([projectScope(next.data.name), CAPACITY], async () => {
+            const record = await managedRecord(next.data.saasOrderId);
+            if (record && (ownMoveActive(record.data) || ownMoveCleanupDue(record.data, Date.now())))
+              await ownMover.step(record, dynamicPilot(record));
+          }, {label:'moving the client to its own database', quiet:true});
         }
       } catch (error) { console.error('Managed SaaS: provisioning will retry:', String(error?.message || error).slice(0, 300)); }
       finally { setTimeout(tick,5000).unref(); }
@@ -4301,6 +4338,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.managedRestore = managedRestore;
   handler.managedOperations = managedOperations;
   handler.managedResources = managedResources;
+  handler.managedDatabase = managedDatabase;
   handler.managedUpdates = async(id,input,solution)=>{
     const [status,body]=await updates.request(id,input,solution);
     return {status,body};
