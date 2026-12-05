@@ -178,8 +178,28 @@ export function movedPodSpec(spec, target, connectionLimit) {
 
 // kubernetes(path, body?, method?) as everywhere in the portal. `save(record, data)` saves record data and
 // returns the saved record. `busy(project)` is true while a build or import runs.
+// A client's Staging copy moves with the same engine; its move state and server live on its entry in the client's
+// stagingEnvironments. stageMoveRecord is the record the mover sees for it (the client's metadata, so saves stay
+// optimistic); stageMoveUpdate writes the mover's data back onto that entry.
+export function stageMoveRecord(record, stage) {
+  const data = record.data;
+  return { metadata: record.metadata, data: { name: stage.name, saasOrderId: data.saasOrderId, saasPhase: data.saasPhase,
+    provisioned: stage.configured ? 'true' : '', odooVersion: data.odooVersion,
+    ...((stage.deleting || data.deleting) && { deleting: 'true' }), ...(data.saasRetirement && { saasRetirement: data.saasRetirement }),
+    ...(data.saasRestore && { saasRestore: data.saasRestore }),
+    ...(stage.sharedDatabase && { sharedDatabase: stage.sharedDatabase }), ...(stage.sharedDatabaseMove && { sharedDatabaseMove: stage.sharedDatabaseMove }) } };
+}
+export function stageMoveUpdate(stages, name, data) {
+  let stage = null;
+  const updated = stages.filter(item => !item.legacy).map(item => item.name !== name ? item :
+    (stage = { ...item, ...(moveStateKey in data && { [moveStateKey]: data[moveStateKey] }), ...(data.sharedDatabase && { sharedDatabase: data.sharedDatabase }) }));
+  if (!stage) throw Error('The Staging environment is gone.');
+  return { stages: updated, stage };
+}
+
 // `placement(kind)`, for SaaS clients: the shared server with room, or an error while none has room.
-export function sharedDatabaseMover({ kubernetes, settings, save, busy, postgresImage, placement, now = Date.now }) {
+// `placementKind`: 'production', or 'staging' for a client's Staging copy (it goes to a saas-staging-db-N server).
+export function sharedDatabaseMover({ kubernetes, settings, save, busy, postgresImage, placement, placementKind = 'production', now = Date.now }) {
   const core = namespace => '/api/v1/namespaces/' + namespace;
   const group = (namespace, api, resource) => '/apis/' + api + '/namespaces/' + namespace + '/' + resource;
   const deploymentPath = pilot => group(pilot.workloadNamespace, 'apps/v1', 'deployments') + '/' + pilot.workloadDeployment;
@@ -228,7 +248,7 @@ export function sharedDatabaseMover({ kubernetes, settings, save, busy, postgres
     // A SaaS client goes to the shared server with room; with none yet (a new one is starting) it waits a tick.
     let server = settings.cluster;
     if (placement) {
-      try { server = await placement('production'); } catch (error) {
+      try { server = await placement(placementKind); } catch (error) {
         console.error('Shared database move: waiting for a server with room for', pilot.project + ':', String(error.message || error).slice(0, 200));
         return record;
       }
