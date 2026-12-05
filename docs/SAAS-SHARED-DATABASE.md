@@ -194,8 +194,12 @@ bucket (PR 4): saving it updates `saasSizing`, which sizes each build's scratch 
   start it, and once Odoo is available hibernate the old `<env>-db` cluster. Its volume stays as the way back
   until the client is deleted. Before the switch any failure or 30 minutes puts Odoo back on its own cluster
   untouched and drops what was created on the server (`failed`, not tried again).
-- Only Production moves. A Staging copy keeps its own cluster; new Staging copies of a moved client go to
-  `saas-staging-db-N`.
+- Production moves first. Then each Staging copy of a listed client that still has its own cluster moves the
+  same way to the shared Staging server `placement('staging')` names (move state and server on its entry in
+  `stagingEnvironments`; builds and imports of the client hold it). Upgrade rehearsals are skipped. New Staging
+  copies of a moved client go to `saas-staging-db-N` anyway.
+- Development: SaaS clients have no live Development instances; build checks use a throwaway database inside the
+  build pod, so there is nothing to move.
 - Trigger: `github.saasSharedDatabase.moveClients`, a list of Production environment names (`saas-<id>`) in
   the order to move. Hesham approves each client: add one name per approval, e.g.
   `helm upgrade platform-setup ... --reuse-values --set-json 'github.saasSharedDatabase.moveClients=["saas-..."]'`
