@@ -67,13 +67,21 @@ taint, for a future dedicated worker (k8s-w04, planned; the Gold has more free m
 
 | What | When (EET) | Where |
 | --- | --- | --- |
-| PVE job `nightly-pbs-hmlab3`: VMs 201-205, 210, 211, snapshot mode | 21:30 | PBS `backup-hdd` on `hmlab3`. Keep 14 daily, 8 weekly, 12 monthly. Prune 04:30, GC 05:00, verify Saturday 06:00. |
+| PVE job `nightly-pbs-hmlab3`: VMs 202-205, 210, 211, snapshot mode, fleecing on `nvme-fast` | 21:30 | PBS `backup-hdd` on `hmlab3`. Keep 14 daily, 8 weekly, 12 monthly. Prune 04:30, GC 05:00, verify Saturday 06:00. |
+| PVE job `nightly-pbs-cp01`: VM 201 (k8s-cp01) only, snapshot mode, fleecing on `nvme-fast`, no bandwidth limit | 04:00 | PBS `backup-hdd` on `hmlab3`; same retention through the 04:30 prune. About 5 minutes. |
 | PBS sync job `pull-hmlab3` (remove-vanished) | 06:00 (07:00 until 2026-12-05) | PBS `backup-copy` on the Gold, `/mnt/pve/hmlab-16tb/pbs-copy`. GC 08:00. |
 | RustFS bucket `hmlab-postgres` mirror (`hmlab-rustfs-copy.timer`) | 05:00 (06:30 until 2026-12-05) | `/hdd-bulk/rustfs-copy` on `hmlab3`, then a ZFS snapshot; 14 kept. Read-only RustFS user `hmlab3-mirror` (`providers/hmlab/rustfs/scoped_keys.py mirror`). |
 
 Access tokens: the Gold's PVE uses a backup-only PBS token (cannot delete); the Gold's PBS pulls with a
 read-only token. In PBS a token's rights are the intersection of the user's and the token's ACLs, so the user needs
 the role too. No token or key value is stored in Git.
+
+Fleecing (2026-12-05, Hesham): without it, a snapshot backup makes each guest write wait while QEMU sends the old
+block to PBS over the 1 GbE link. On k8s-cp01 that stalled etcd every night at 21:30 (fdatasync up to 16 s, thousands
+of slow-apply warnings, API timeouts for about 4 minutes). With fleecing the old blocks go to a thin local image on
+`nvme-fast` instead. The control plane also has its own 04:00 job. A bandwidth limit or `ionice` does not help here
+(the disks use mq-deadline; a slower backup only lengthens the stall). Rollback copies on hmlab2:
+`/root/jobs.cfg.2026-12-05` (before any change) and `/root/jobs.cfg.2026-12-05-step2` (before fleecing on the 21:30 job).
 
 The Kubernetes VMs run the guest agent with `freeze-fs=0`, so a snapshot backup does not freeze the guests' file
 systems (an fs-freeze during a backup caused two outages on 2026-11-27).

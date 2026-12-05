@@ -132,7 +132,7 @@ note and that action preserve deployment and verification history.
 
 Full record: [handover 18](handover/18-proxmox-two-host-cluster.md). The two HP Z6 G4 hosts `hmlab2` (Gold, node `hmpve`)
 and `hmlab3` (Platinum) form cluster `hmlab` with a QDevice on the Mini PC `hmlab`, which is otherwise isolated.
-Built-in replication every 15 minutes replaces `pve-zsync`. PBS on `hmlab3` takes nightly backups (21:30), and the Gold
+Built-in replication every 15 minutes replaces `pve-zsync`. PBS on `hmlab3` takes nightly backups (21:30; k8s-cp01 at 04:00 on its own; both with fleecing since 2026-12-05), and the Gold
 pulls a copy at 06:00. RustFS is mirrored to `hmlab3` at 05:00 (both moved 2026-12-05, Hesham). `k8s-w02` moved to `hmlab3`. The new tainted test node
 `k8s-w03` (VM 205) runs on `hmlab3`'s 970 EVO. The cloud-init drives of 201 and 202 were moved to `nvme-fast` at 18:00,
 so every k8s VM can now migrate. `openebs-lvm` Helm revision 2 (toleration) is live; repo values are in PR 682. The
