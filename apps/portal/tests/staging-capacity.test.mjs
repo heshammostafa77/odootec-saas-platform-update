@@ -418,3 +418,34 @@ test('provisioning uses the disk sizes in the Staging plan',async()=>{
  assert.equal(objects.find(o=>o.kind==='Cluster').spec.storage.size,'7Gi');
  assert.equal(objects.find(o=>o.kind==='PersistentVolumeClaim').spec.resources.requests.storage,'8Gi');
 });
+
+test('Staging admission reads a shared SaaS client\'s server and accepts Staging copies on a shared Staging server',async()=>{
+ const ready={type:'Ready',status:'True'};
+ let serverReady=true,stagingServerReady=true;
+ const k=async path=>{
+  const items=x=>({status:200,data:{items:x}});
+  if(path.endsWith('/cnpg-controller-manager'))return{status:200,data:{metadata:{generation:1},status:{observedGeneration:1,availableReplicas:1}}};
+  if(path.endsWith('/clusters'))return items([{metadata:{name:'saas-db-1'},status:{conditions:serverReady?[ready]:[]}},
+    {metadata:{name:'saas-staging-db-1'},status:{conditions:stagingServerReady?[ready]:[]}}]);
+  if(path.endsWith('/deployments'))return items([{metadata:{name:'saas-a-stg-0123456789ab-odoo',generation:1},status:{availableReplicas:1,observedGeneration:1}}]);
+  const workers=['w1','w2'].map(n=>csiWorker(n,{memory:'8Gi'}));
+  if(path==='/api/v1/nodes')return items(workers.map(w=>w.node));
+  if(path==='/api/v1/pods')return items([]);
+  if(path.endsWith('/storageclasses'))return items([{metadata:{name:'do-block-storage'},provisioner:driver}]);
+  if(path.endsWith('/csinodes'))return items(workers.map(w=>w.csiNode));
+  if(path.endsWith('/volumeattachments'))return items([]);
+  throw Error('unexpected '+path);
+ };
+ const config={provisioning:{namespace:'test',storage:{mode:'csi'},storageClass:'do-block-storage',databaseInstances:1,
+   stagingCapacity:{enabled:true,maxPerProject:2},projectCapacity:{enabled:true}}};
+ const admit=stagingAdmission(k,config,()=>{throw Error('no metrics');});
+ // saas-a has a Staging copy on the shared Staging server and no <name>-db cluster of its own; saas-b is new.
+ const projects=[{project:'saas-a',record:{data:{sharedDatabase:'saas-db-1',
+   stagingEnvironments:JSON.stringify([{name:'saas-a-stg-0123456789ab',sharedDatabase:'saas-staging-db-1'}])}}},
+   {project:'saas-b',record:{data:{sharedDatabase:'saas-db-1'}}}];
+ assert.equal(await admit({project:'saas-b',stages:[],projects}),null);
+ serverReady=false;
+ await assert.rejects(admit({project:'saas-b',stages:[],projects}),/Production database is not ready/);
+ serverReady=true;stagingServerReady=false;
+ await assert.rejects(admit({project:'saas-b',stages:[],projects}),/Another Staging database/);
+});
