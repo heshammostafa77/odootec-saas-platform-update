@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {billOfMaterials,defaultInputs,estimate,mergeInputs,odooShCost,odooSize,validInputs} from '../src/oci-cost.ts';
+import {billOfMaterials,defaultInputs,estimate,mergeInputs,odooShCost,odooSize,sharedShare,validInputs} from '../src/oci-cost.ts';
 
 const clone = value => JSON.parse(JSON.stringify(value));
 
@@ -62,11 +62,12 @@ test('users per client follow the worker count', async () => {
   assert.equal(usersFor(defaultInputs.sizing, 16).named, 400);
 });
 
-test('cost-saving defaults: OKE Basic, Network LB, one volume per client, archived backups', () => {
+test('cost-saving defaults: OKE Basic, Network LB, one volume per client (none for SaaS on a shared server), archived backups', () => {
   const p = defaultInputs.prices;
   assert.equal(p.okeClusterHour, 0);
   assert.equal(p.loadBalancerHour + p.loadBalancerMbpsHour, 0);
-  assert.ok(['projects', 'saas', 'demos'].every(k => defaultInputs.units[k].volumes === 1));
+  assert.ok(['projects', 'demos'].every(k => defaultInputs.units[k].volumes === 1));
+  assert.equal(defaultInputs.units.saas.volumes, 0);
   const standard = clone(defaultInputs); standard.prices.archivedPercent = 0;
   assert.ok(estimate(defaultInputs).storageTotal < estimate(standard).storageTotal);
   const bad = clone(defaultInputs); bad.prices.archivedPercent = 101;
@@ -96,4 +97,25 @@ test('the bill of materials adds up to the estimate for whole nodes, exact capac
   }
   const names = billOfMaterials(defaultInputs, estimate(defaultInputs)).map(r => r.name);
   assert.ok(names.includes('OKE cluster (Basic)') && names.includes('Network Load Balancer'));
+});
+
+test('SaaS clients and demos share database servers: whole servers, no database of their own', () => {
+  const share = sharedShare(defaultInputs, defaultInputs.units.saas);
+  // 5 clients on 1 server of 2 instances x (0.25 CPU, 1.5 GB) and 2 x (50 + 50) GB billed volumes.
+  assert.deepEqual([share.servers, share.cpu, share.memoryGb, share.blockGb], [1, 0.1, 0.6, 40]);
+  const off = clone(defaultInputs); off.units.saas.shared = false; off.units.saas.volumes = 1;
+  const own = estimate(off).units.find(u => u.kind === 'saas'), shared = estimate(defaultInputs).units.find(u => u.kind === 'saas');
+  assert.ok(shared.cpu < own.cpu && shared.memoryGb < own.memoryGb);
+  // 26 clients need a second server; 25 do not.
+  const many = clone(defaultInputs); many.units.saas.count = 26;
+  assert.equal(sharedShare(many, many.units.saas).servers, 2);
+  many.units.saas.count = 25;
+  assert.equal(sharedShare(many, many.units.saas).servers, 1);
+  // The bill of materials still adds up to the estimate, with the server volumes listed.
+  const r = estimate(defaultInputs), bom = billOfMaterials(defaultInputs, r);
+  assert.ok(bom.some(row => row.name === 'SaaS clients: shared database volumes' && row.quantity === 200));
+  assert.ok(Math.abs(bom.reduce((t, row) => t + row.monthly, 0) - r.total) < 1e-6);
+  assert.equal(validInputs(defaultInputs), true);
+  const bad = clone(defaultInputs); bad.units.saas.perServer = 0;
+  assert.equal(validInputs(bad), false);
 });

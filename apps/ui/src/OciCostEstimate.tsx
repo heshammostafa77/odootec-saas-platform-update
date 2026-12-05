@@ -1,8 +1,8 @@
 import {useEffect,useState} from 'react';
 import {Figure} from './DigitalOceanEstimate';
-import {billOfMaterials,estimate,kindLabels,kinds,mergeInputs,odooShCost,odooSize,usersFor,validInputs,type Cluster,type Inputs,type Kind,type OdooSh,type Prices,type Sizing,type Unit} from './oci-cost';
+import {billOfMaterials,estimate,kindLabels,kinds,mergeInputs,odooShCost,odooSize,sharedShare,usersFor,validInputs,type Cluster,type Inputs,type Kind,type OdooSh,type Prices,type SharedDb,type Sizing,type Unit} from './oci-cost';
 
-const storageKey = 'oci-cost-estimate-v2';
+const storageKey = 'oci-cost-estimate-v3';
 const readSaved = ():Inputs => { try { const raw = localStorage.getItem(storageKey); return mergeInputs(raw ? JSON.parse(raw) : null); } catch { return mergeInputs(null); } };
 const usdFormat = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2});
 const sarFormat = new Intl.NumberFormat('en-US',{style:'currency',currency:'SAR',maximumFractionDigits:2});
@@ -23,6 +23,7 @@ export function OciCostEstimate(){
  const both = (usd:number) => sarFormat.format(usd * rate) + ' · ' + usdFormat.format(usd);
  const setPrice = (key:keyof Prices) => (value:number) => setInputs(i => ({...i, prices:{...i.prices, [key]:value}}));
  const setOdooSh = <K extends keyof OdooSh>(key:K) => (value:OdooSh[K]) => setInputs(i => ({...i, odoosh:{...i.odoosh, [key]:value}}));
+ const setSharedDb = (key:keyof SharedDb) => (value:number) => setInputs(i => ({...i, sharedDb:{...i.sharedDb, [key]:value}}));
  const setSizing = (key:keyof Sizing) => (value:number) => setInputs(i => ({...i, sizing:{...i.sizing, [key]:value}}));
  const setCluster = <K extends keyof Cluster>(key:K) => (value:Cluster[K]) => setInputs(i => ({...i, cluster:{...i.cluster, [key]:value}}));
  const setUnit = <K extends keyof Unit>(kind:Kind, key:K) => (value:Unit[K]) => setInputs(i => ({...i, units:{...i.units, [kind]:{...i.units[kind], [key]:value}}}));
@@ -99,8 +100,10 @@ export function OciCostEstimate(){
       <option value="shared">Shared</option><option value="dedicated">Dedicated</option></select></label>
      {unit.hosting === 'shared' && <Field label="Shared: % of size reserved" max={100} value={unit.sharedReservePercent} onChange={setUnit(kind,'sharedReservePercent')}/>}
      <Field label="Hours running per month (730 = always)" max={730} value={unit.hours} onChange={setUnit(kind,'hours')}/>
-     <Field label="PostgreSQL CPU" value={unit.postgresCpu} onChange={setUnit(kind,'postgresCpu')}/>
-     <Field label="PostgreSQL memory (GB)" value={unit.postgresMemoryGb} onChange={setUnit(kind,'postgresMemoryGb')}/>
+     {kind !== 'projects' && <label className="infra-estimate-check"><input type="checkbox" checked={unit.shared} onChange={event => setUnit(kind,'shared')(event.target.checked)}/> Database on a shared server</label>}
+     {unit.shared ? <Field label="Clients per shared server" step="1" min={1} value={unit.perServer} onChange={setUnit(kind,'perServer')}/> : <>
+      <Field label="PostgreSQL CPU" value={unit.postgresCpu} onChange={setUnit(kind,'postgresCpu')}/>
+      <Field label="PostgreSQL memory (GB)" value={unit.postgresMemoryGb} onChange={setUnit(kind,'postgresMemoryGb')}/></>}
      {kind === 'projects' && <>
       <Field label="Staging environments each" step="1" value={unit.extraEnvironments} onChange={setUnit(kind,'extraEnvironments')}/>
       <Field label="Staging CPU each" value={unit.extraCpu} onChange={setUnit(kind,'extraCpu')}/>
@@ -110,8 +113,20 @@ export function OciCostEstimate(){
      <Field label="Block volumes each" step="1" value={unit.volumes} onChange={setUnit(kind,'volumes')}/>
      <Field label="Backups (object storage GB)" value={unit.objectGb} onChange={setUnit(kind,'objectGb')}/>
     </div>
-    <p className="infra-note">Odoo with {unit.workers} worker{unit.workers === 1 ? '' : 's'}: {fixed(odoo.cpu, 2)} CPU and {fixed(odoo.memoryGb, 2)} GB. About {users(kind)} concurrent users, {named(kind)} named users. Disk billed: {fixed(row(kind)?.blockGb ?? NaN, 0)} GB ({unit.volumes} volume{unit.volumes === 1 ? '' : 's'}, at least {inputs.cluster.minVolumeGb} GB each on OCI).</p>
+    <p className="infra-note">Odoo with {unit.workers} worker{unit.workers === 1 ? '' : 's'}: {fixed(odoo.cpu, 2)} CPU and {fixed(odoo.memoryGb, 2)} GB. About {users(kind)} concurrent users, {named(kind)} named users. {unit.shared && (() => { const share = sharedShare(inputs, unit); return 'Database share: ' + fixed(share.cpu, 2) + ' CPU, ' + fixed(share.memoryGb, 2) + ' GB and ' + fixed(share.blockGb, 1) + ' GB of volumes (' + (share.servers || 1) + ' shared server' + (share.servers > 1 ? 's' : '') + ' at ' + unit.perServer + ' clients each). '; })()}Disk billed: {fixed(row(kind)?.blockGb ?? NaN, 0)} GB ({unit.volumes} volume{unit.volumes === 1 ? '' : 's'}, at least {inputs.cluster.minVolumeGb} GB each on OCI).</p>
    </div>; })}
+  </details>
+
+  <details className="infra-estimate-inputs">
+   <summary>Shared database server</summary>
+   <div className="infra-estimate-fields infra-controls">
+    <Field label="Instances (primary + standbys)" step="1" min={1} value={inputs.sharedDb.instances} onChange={setSharedDb('instances')}/>
+    <Field label="CPU per instance" value={inputs.sharedDb.cpu} onChange={setSharedDb('cpu')}/>
+    <Field label="Memory per instance (GB)" value={inputs.sharedDb.memoryGb} onChange={setSharedDb('memoryGb')}/>
+    <Field label="Data volume per instance (GB)" value={inputs.sharedDb.dataGb} onChange={setSharedDb('dataGb')}/>
+    <Field label="WAL volume per instance (GB)" value={inputs.sharedDb.walGb} onChange={setSharedDb('walGb')}/>
+   </div>
+   <p className="infra-note">What HMLAB runs today for SaaS clients (saas-db-N, up to 25 clients each) and for demos (demos-shared-db): two PostgreSQL instances on different workers, 250m CPU and 1.5 GiB each (grows to 3 GiB per instance for demos), 15 GB data and 5 GB WAL volumes. Their cost is shared by the clients on the server, so a SaaS client no longer pays for a database of its own and has no volume of its own. Projects keep their own database. Staging databases (saas-staging-db-N) are not included.</p>
   </details>
 
   <details className="infra-estimate-inputs">

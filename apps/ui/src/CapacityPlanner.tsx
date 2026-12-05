@@ -62,7 +62,8 @@ export function CapacityPlanner({plan}:{plan:CapacityPlan|null|undefined}){
      kind.limit?kind.limit.current+' of '+kind.limit.max+' running (platform limit)':'',
      kind.perProject?'At most '+kind.perProject+' per project; no platform-wide limit':'',
      kind.storage===null&&['development','builds'].includes(kind.id)?'Database on the worker\'s scratch disk, not '+(plan.storage||'block storage'):'',
-     kind.databaseInstances>1?kind.databaseInstances+' database instances on separate workers':''].filter(Boolean);
+     kind.databaseInstances>1?kind.databaseInstances+' database instances on separate workers':'',
+     kind.sharedDatabase?'Database on '+(kind.sharedDatabase.servers===1?'a shared server':kind.sharedDatabase.servers+' shared servers')+', booking '+bytes(kind.sharedDatabase.serverBooked.memory)+' and '+cores(kind.sharedDatabase.serverBooked.cpu)+', split over '+(kind.sharedDatabase.per?kind.sharedDatabase.per+' clients per server':(kind.sharedDatabase.clients??0)+' demos running now'):''].filter(Boolean);
     return <tr key={kind.id}><th scope="row">{kind.label}</th><td>{footprint(kind)}</td><td>{kind.source}</td>
      <td><strong>{fit.placed[kind.id]??0}</strong></td>
      <td><strong>{fail.count??'—'}</strong>{fail.count!==null&&<small className="infra-resource-detail">{fail.limiting==='The platform limit'?'Platform limit reached':fail.limiting==='Fit now'?'Same as fit now':fail.limiting+' runs out first'}</small>}</td>

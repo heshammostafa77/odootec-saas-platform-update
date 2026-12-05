@@ -11,7 +11,8 @@ export type PlanNode={name:string;role:string;ready:boolean;usable:boolean;reaso
 export type Res={cpu:number;memory:number};
 export type Kind={id:string;label:string;source:string;cpu:number;memory:number;storage:number|null;databaseInstances:number;
  headroom:Res|null;limit:{max:number;current:number}|null;perProject:number|null;
- parts:{odoo:Res;database:Res;gateway:Res}|null;disk:{database:number;backup:number}|null};
+ parts:{odoo:Res;database:Res;gateway:Res}|null;disk:{database:number;backup:number}|null;
+ sharedDatabase:{servers:number;clients:number|null;serverBooked:Res;per:number|null}|null};
 export type Client={id:string;label:string;kind:string;cpu:number;memory:number;storage:number|null;databaseInstances:number};
 export type Size={id:string;label:string;cpu:number;memory:number};
 export type Area={id:string;label:string;environments:number;cpu:{booked:number;used:number};memory:{booked:number;used:number}};
@@ -32,12 +33,13 @@ export function parseCapacityPlan(value:unknown):CapacityPlan|null{
  const kinds=list(d.kinds).flatMap(k=>{
   const cpu=num(k.cpu),memory=num(k.memory);
   if(!str(k.id)||cpu===null||memory===null||cpu<0||memory<0)return [];
-  const l=k.limit?obj(k.limit):null,p=obj(k.parts),d=obj(k.disk);
+  const l=k.limit?obj(k.limit):null,p=obj(k.parts),d=obj(k.disk),sd=obj(k.sharedDatabase),booked=res(sd.serverBooked);
   const parts=res(p.odoo)&&res(p.database)&&res(p.gateway)?{odoo:res(p.odoo)!,database:res(p.database)!,gateway:res(p.gateway)!}:null;
   return [{id:str(k.id),label:str(k.label)||str(k.id),source:str(k.source),cpu,memory,storage:num(k.storage),
    databaseInstances:num(k.databaseInstances)??1,headroom:k.headroom?res(k.headroom):null,
    limit:l&&num(l.max)!==null?{max:num(l.max)!,current:num(l.current)??0}:null,perProject:num(k.perProject),parts,
-   disk:num(d.database)!==null&&num(d.backup)!==null?{database:num(d.database)!,backup:num(d.backup)!}:null}];
+   disk:num(d.database)!==null&&num(d.backup)!==null?{database:num(d.database)!,backup:num(d.backup)!}:null,
+   sharedDatabase:booked&&num(sd.servers)!==null?{servers:num(sd.servers)!,clients:num(sd.clients),serverBooked:booked,per:num(sd.per)}:null}];
  });
  const clients=list(d.clients).flatMap(c=>{const r=res(c);return str(c.id)&&r?[{id:str(c.id),label:str(c.label)||str(c.id),kind:str(c.kind)||'projects',
   ...r,storage:num(c.storage),databaseInstances:num(c.databaseInstances)??1}]:[];});
