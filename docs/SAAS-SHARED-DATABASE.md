@@ -142,6 +142,12 @@ client-3 (`saas-d6ba33f23980410e9dfd55724`) passed: database and login on saas-d
 Known gaps (follow-ups): per-login `statement_timeout`/`work_mem`, per-client metrics (PR 6), Production size page
 and runtime facts show the server, not the client.
 
+Store → subscription → Resources (`managedSizing` in `github.mjs`) works for a shared client: it used to read the
+client's own `<env>-db` cluster and answered "Managed subscription unavailable". The PostgreSQL disk and compute it
+shows are the plan's (`saasSizing`) and cannot change there, because they belong to the server (422); Odoo compute
+still changes on the client's Deployment. The rollback size has no volume to grow when the snapshots are in the
+bucket (PR 4): saving it updates `saasSizing`, which sizes each build's scratch volume.
+
 ## Staging copies on the Staging server (PR 3b)
 
 - A Staging fork of a client on `saas-db-N` (with `provisionNew` on, not an upgrade rehearsal) gets a place from

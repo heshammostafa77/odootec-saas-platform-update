@@ -1,5 +1,5 @@
 import {saasSizingDefaults,validSaasSizing,saasProvisioningOverrides,saasWorkloadResources,demoSaasSizing} from './saas-sizing.mjs';
-import { databaseClusterPath, databaseTarget, saasSharedServer, saasStagingServer, sharedDatabaseMemory, sharedDatabaseReady, sharedDatabaseSettings, sharedDatabaseSupports } from './shared-database.mjs';
+import { databaseClusterPath, databaseTarget, objectStoreSnapshots, saasSharedServer, saasStagingServer, sharedDatabaseMemory, sharedDatabaseReady, sharedDatabaseSettings, sharedDatabaseSupports } from './shared-database.mjs';
 import { moveCandidate, moveInProgress, sharedDatabaseMover } from './shared-database-move.mjs';
 import { saasSharedDatabaseSettings, saasSharedDatabases } from './saas-shared-database.mjs';
 import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
@@ -1125,6 +1125,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return {status:200,body:{values,version:saved.data.metadata.resourceVersion}};
   }
 
+  const sharedKeys = ['databaseGiB','postgresCpuMillis','postgresMemoryMiB'];
   async function managedSizing(id, input) {
     const [status,body] = await (input ? locked([managedScope(id), CAPACITY], {label:'changing the subscription size'}, read, STORE_WAIT) : read());
     return {status,body};
@@ -1138,14 +1139,22 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       const ns = pilot.workloadNamespace;
       const dbPath = '/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters/'+pilot.project+'-db';
       const backupPath = '/api/v1/namespaces/'+ns+'/persistentvolumeclaims/'+pilot.project+'-build-backups';
-      // Object-stored build snapshots (phase 5) have no claim: the build scratch size stands in for it.
-      const objectSnapshots = config.provisioning.buildBackups?.target === 'objectStore';
-      const scratch = () => {
-        const size = record.data.saasSizing && JSON.parse(record.data.saasSizing).backupGiB;
-        return {status:200,data:{spec:{resources:{requests:{storage:size ? size+'Gi' : config.provisioning.buildBackupSize || '10Gi'}}},status:{}}};
-      };
+      // A client on a shared SaaS server (docs/SAAS-SHARED-DATABASE.md) has no cluster of its own: its PostgreSQL
+      // volume and limits belong to the server, so they show the saved subscription values and cannot change here.
+      const target = databaseTarget(pilot.project, record.data);
+      const sharedServer = target.shared && saasSharedServer(target.cluster) ? target.cluster : '';
+      let saved = {};
+      try { saved = JSON.parse(record.data.saasSizing || '{}') || {}; } catch {}
+      saved = {...saasSizingDefaults, ...saved};
+      // Object-stored build snapshots (phase 5, and every client on a shared server) have no claim: the build
+      // scratch size saved on the record stands in for it.
+      const objectSnapshots = objectStoreSnapshots(config.provisioning, target);
+      const scratch = () => ({status:200,data:{spec:{resources:{requests:{storage:record.data.saasSizing ? saved.backupGiB+'Gi' :
+        config.provisioning.buildBackupSize || '10Gi'}}},status:{}}});
+      const sharedCluster = () => ({status:200,data:{metadata:{generation:0},spec:{storage:{size:saved.databaseGiB+'Gi'},
+        resources:{limits:{cpu:saved.postgresCpuMillis+'m',memory:saved.postgresMemoryMiB+'Mi'}}}}});
       const [deployment,database,backup] = await Promise.all([workload(pilot),dbPath,backupPath].map(path=>
-        path===backupPath && objectSnapshots ? scratch() : kubernetes(path)));
+        path===backupPath && objectSnapshots ? scratch() : path===dbPath && sharedServer ? sharedCluster() : kubernetes(path)));
       if ([deployment,database,backup].some(item=>item.status!==200)) return unavailable;
       const app = deployment.data.spec.template.spec.containers.find(container=>container.name==='odoo');
       if (!app) return unavailable;
@@ -1160,12 +1169,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       };
       const revision = [record.metadata.resourceVersion,deployment.data.metadata.generation,database.data.metadata.generation].join('/');
       if (!input) {
-        const claims = await kubernetes('/api/v1/namespaces/'+ns+'/persistentvolumeclaims?'+
+        const claims = sharedServer ? {status:404} : await kubernetes('/api/v1/namespaces/'+ns+'/persistentvolumeclaims?'+
           new URLSearchParams({labelSelector:'cnpg.io/cluster='+pilot.project+'-db'}));
         const postgresCapacityGiB = claims.status===200 ? claims.data.items
           .filter(claim=>claim.status?.phase==='Bound').map(claim=>toGiB(claim.status.capacity.storage)) : [];
         return [200,{values,version:revision,postgresCapacityGiB,
-          backupCapacityGiB:backup.data.status?.capacity?.storage ? toGiB(backup.data.status.capacity.storage) : null}];
+          backupCapacityGiB:backup.data.status?.capacity?.storage ? toGiB(backup.data.status.capacity.storage) : null,
+          ...(sharedServer && {sharedDatabase:sharedServer,fixed:sharedKeys})}];
       }
       if (input.version!==revision) return [409,{error:'Subscription settings changed. Reload and try again.'}];
       if (expired(record.data) || deployment.data.metadata.annotations?.[buildLock] ||
@@ -1173,6 +1183,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         return [409,{error:'Wait for active operations to finish before changing subscription settings.'}];
       const desired = validSaasSizing({...values,...input.values});
       if (!desired) return [422,{error:'Enter valid compute limits.'}];
+      if (sharedServer && sharedKeys.some(key=>desired[key]!==values[key]))
+        return [422,{error:'This subscription\'s database is on the shared server '+sharedServer+
+          ': its PostgreSQL volume and limits are set for the whole server. Change only the Odoo limits and the rollback size.'}];
       // Volumes only grow, on growable storage (hmlab-lvm), within the free space of the worker that holds them.
       if (desired.databaseGiB < values.databaseGiB || desired.backupGiB < values.backupGiB)
         return [422,{error:'Volumes can only grow. Keep or raise the PostgreSQL and rollback volume sizes.'}];
@@ -1228,8 +1241,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       for (const target of compute) {
         if ((await patch(target)).status!==200) return [409,{error:'A workload changed while saving. Reload to see which settings took effect.'}];
       }
-      // Builds size their rollback snapshots from the record (saasSizing), so keep it in step.
-      if (compute.length) await saveManaged(record, {saasSizing:JSON.stringify(desired)});
+      // Builds size their rollback snapshots from the record (saasSizing), so keep it in step, also when only the
+      // object-stored rollback size changed (no Kubernetes object to patch then).
+      if (Object.keys(desired).some(key=>desired[key]!==values[key])) await saveManaged(record, {saasSizing:JSON.stringify(desired)});
       return [200,{values:desired}];
     }
   }
