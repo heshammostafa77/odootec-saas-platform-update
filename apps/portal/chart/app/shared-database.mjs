@@ -43,25 +43,38 @@ export function sharedDatabaseSupports(version) {
 
 // Shared SaaS servers (saas-shared-database.mjs, docs/SAAS-SHARED-DATABASE.md) are saas-db-N and saas-staging-db-N.
 export const saasSharedServer = cluster => /^saas-(staging-)?db-[1-9][0-9]{0,2}$/.test(cluster ?? '');
+export const saasStagingServer = cluster => /^saas-staging-db-[1-9][0-9]{0,2}$/.test(cluster ?? '');
+// SaaS environment names: saas-<id> (Production) and saas-<id>-stg-<12 hex> (Staging, up to 47 characters today).
+// The login is the name with '_', at most 58 characters (PostgreSQL allows 63).
+const saasNamePattern = /^saas-[a-z0-9](?:[a-z0-9-]{0,51}[a-z0-9])?$/;
 
 // The login and database name in a shared cluster, '-' → '_': demo_ + the project name on the demo cluster; on a
 // shared SaaS server the environment name itself, which already starts with saas- (saas_<id>, saas_<id>_stg_<hash>).
 export function sharedDatabaseRole(project, cluster) {
-  if (!namePattern.test(project)) throw Error('Invalid project name for a shared database.');
   if (saasSharedServer(cluster)) {
-    if (!project.startsWith('saas-') || project.length > 63) throw Error('Invalid SaaS environment name for a shared database.');
+    if (!saasNamePattern.test(project ?? '')) throw Error('Invalid SaaS environment name for a shared database.');
     return project.replaceAll('-', '_');
   }
+  if (!namePattern.test(project)) throw Error('Invalid project name for a shared database.');
   return 'demo_' + project.replaceAll('-', '_');
 }
 
-// Where an environment's PostgreSQL lives. `data` is the project record's data; only Production of a record
-// created on the shared cluster uses it (Staging and Development never exist for demos).
+// Where an environment's PostgreSQL lives. `data` is the project record's data: Production of a record created on a
+// shared cluster uses it. A Staging pilot's data (github.mjs stagingPilot) names its own server instead, a SaaS
+// Staging server, and only such a server counts for an environment other than Production. Development instances
+// carry Production's data and never use it.
 export function databaseTarget(environment, data, project = environment) {
-  const cluster = environment === project && data?.sharedDatabase;
+  const cluster = (environment === project || saasStagingServer(data?.sharedDatabase)) && data?.sharedDatabase;
   if (!cluster) return { shared: false, cluster: environment + '-db', host: environment + '-db-rw', name: 'odoo', user: 'odoo', secret: environment + '-db-app' };
   const role = sharedDatabaseRole(environment, cluster);
   return { shared: true, cluster, host: cluster + '-rw', name: role, user: role, secret: environment + '-shared-db', resource: environment + '-db' };
+}
+// The target of a portal pilot: Production, a Staging copy (on its SaaS Staging server, or its own cluster), or a
+// Development instance (its own database).
+export function environmentTarget(pilot) {
+  const data = pilot.record?.data;
+  if (!pilot.parentStateName) return databaseTarget(pilot.project, data);
+  return databaseTarget(pilot.project, saasStagingServer(data?.sharedDatabase) ? data : null);
 }
 export const databaseClusterPath = (namespace, target) => api + namespace + '/clusters/' + target.cluster;
 

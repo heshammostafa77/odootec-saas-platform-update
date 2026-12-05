@@ -1,4 +1,5 @@
 import { envoyResources, proxyModeKey } from './project-envoy.mjs';
+import { clearSchema } from './builds.mjs';
 import { projectProxyRules } from './project-proxy.mjs';
 import { databaseInstances, resourceProfile, stagingResources, stagingStorage, productionResources, productionPostgresParameters, tenantSmartShutdownSeconds, quantity, withGrowableStorage } from './staging-capacity.mjs';
 import { newTenantCredential, tenantSecretName } from './tenant-secrets.mjs';
@@ -9,9 +10,9 @@ import { selectedRelease } from './odoo-releases.mjs';
 import { developmentResources } from './development-instances.mjs';
 import { odooRuntime } from './odoo-runtime.mjs';
 import { databaseImportPolicyName, databaseImportPolicySpec, databasePolicyName, databasePolicySpec } from './database-policy.mjs';
-import { databaseTarget, deploymentDatabase, ensureSharedDatabase, saasSharedServer, sharedAccessPolicyName, sharedAccessPolicySpec,
+import { databaseTarget, deploymentDatabase, ensureSharedDatabase, saasSharedServer, saasStagingServer, sharedAccessPolicyName, sharedAccessPolicySpec,
   sharedDatabaseSettings, sharedDatabaseSupports } from './shared-database.mjs';
-import { saasSharedDatabaseSettings } from './saas-shared-database.mjs';
+import { saasSharedDatabaseSettings, stagingImportEgressName, stagingImportEgressSpec, stagingImportJob, stagingImportName, stagingImportSourceSpec } from './saas-shared-database.mjs';
 
 const projectLabel = 'hmlab.io/project';
 
@@ -123,7 +124,10 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   // A demo created on the shared demo database (shared-database.mjs), or a SaaS client placed on a shared SaaS server
   // (saas-shared-database.mjs), has its own login and database in that cluster instead of a cluster of its own.
   // Everything else keeps <environment>-db with database and login odoo.
-  const target = development || sourceProject ? databaseTarget(name, null) : databaseTarget(name, pilot.record?.data);
+  // A Staging copy of a client on a shared SaaS server is on a shared Staging server when github.mjs placed it there
+  // (its pilot's sharedDatabase); else it gets its own cluster with a CloudNativePG import, as before.
+  const target = development ? databaseTarget(name, null) : sourceProject
+    ? databaseTarget(name, saasStagingServer(pilot.record?.data?.sharedDatabase) ? pilot.record.data : null) : databaseTarget(name, pilot.record?.data);
   const saasServer = target.shared && saasSharedServer(target.cluster);
   const shared = target.shared && (saasServer ? saasSharedDatabaseSettings(config.saasSharedDatabase)
     : sharedDatabaseSettings(config.demos?.sharedDatabase ?? {enabled:true, cluster:target.cluster}));
@@ -175,8 +179,13 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   if (runtime.smtpEgress) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
     smtpEgressPolicyName(name), { spec: smtpEgressPolicySpec(name) });
   // An upgrade rehearsal Staging starts on an empty database and never reaches Production's: no import, no policy.
+  // On a shared Staging server the import Job (below) reads Production, not a CloudNativePG import pod.
+  const sharedImport = sourceProject && !development && !pilot.stagingRehearsal && target.shared;
   if (sourceProject && !development && !pilot.stagingRehearsal) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
-    databaseImportPolicyName(name), { spec: databaseImportPolicySpec(name, sourceProject, sourceDatabase.cluster) });
+    databaseImportPolicyName(name), { spec: sharedImport ? stagingImportSourceSpec(name, sourceDatabase.cluster)
+      : databaseImportPolicySpec(name, sourceProject, sourceDatabase.cluster) });
+  if (sharedImport) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
+    stagingImportEgressName(name), { spec: stagingImportEgressSpec(name, sourceDatabase.cluster, target.cluster) });
   await add(core + '/secrets', 'v1', 'Secret', secret, { stringData: {
     ...(!sourceProject && pilot.record?.data.saasOrderId && {
       'saas-login':pilot.record.data.saasEmail, 'saas-company':pilot.record.data.displayName,
@@ -187,6 +196,12 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
     'odoo-password': newTenantCredential()
   } });
   if (target.shared) await ensureSharedDatabase(kubernetes, namespace, target, shared);
+  // Created once: a retried fork finds it and leaves it as it is (the Job waits for the new database to exist).
+  if (sharedImport) {
+    const image = settings.postgresImage || (await kubernetes(group('postgresql.cnpg.io/v1', 'clusters') + '/' + target.cluster)).data?.status?.image;
+    if (!image) throw new Error('Could not determine the PostgreSQL image for the Staging copy.');
+    await add(group('batch/v1', 'jobs'), 'batch/v1', 'Job', stagingImportName(name), stagingImportJob(name, sourceDatabase, target, image, clearSchema));
+  }
   if (!development && !target.shared) await add(group('postgresql.cnpg.io/v1', 'clusters'), 'postgresql.cnpg.io/v1', 'Cluster', database, { spec: {
     ...(budgets && {resources:budgets.database}),
     instances,

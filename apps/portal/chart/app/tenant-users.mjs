@@ -4,6 +4,7 @@
 // OdooBot), base.public_user, base.default_user and base.template_portal_user. Managed tenants have
 // no separate platform login (the portal connects as base.user_admin, which is the customer's own
 // login), so the customer's administrator counts as one user. Read-only; returns only a number.
+import { databaseClusterPath, environmentTarget } from './shared-database.mjs';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -21,10 +22,11 @@ export function parseActiveUsers(output) {
 // Same exec channel as the Production Runtime facts (project-runtime.mjs): psql in the tenant's
 // PostgreSQL primary, read-only transaction, no credentials leave the pod. Resolves the last output
 // line, or null when psql failed or printed more than maxBytes.
-export function psqlRead(namespace, pod, sql, maxBytes = 1024) {
+// database: the environment's database (odoo, or its own name on a shared server, shared-database.mjs).
+export function psqlRead(namespace, pod, sql, maxBytes = 1024, database = 'odoo') {
   const WebSocket = createRequire(import.meta.url)('/terminal/ws.cjs').WebSocket;
   const query = new URLSearchParams({ container: 'postgres', stdout: 'true', stderr: 'true' });
-  for (const arg of ['timeout', '10', 'psql', '-U', 'postgres', '-d', 'odoo', '-At', '-v', 'ON_ERROR_STOP=1',
+  for (const arg of ['timeout', '10', 'psql', '-U', 'postgres', '-d', database, '-At', '-v', 'ON_ERROR_STOP=1',
     '-c', 'SET default_transaction_read_only = on', '-c', sql]) query.append('command', arg);
   const path = '/api/v1/namespaces/' + encodeURIComponent(namespace) + '/pods/' + encodeURIComponent(pod) + '/exec?' + query;
   return new Promise(resolve => {
@@ -48,18 +50,19 @@ export function psqlRead(namespace, pod, sql, maxBytes = 1024) {
   });
 }
 
-export async function postgresActiveUsers(namespace, pod) {
-  const last = await psqlRead(namespace, pod, activeUsersQuery);
+export async function postgresActiveUsers(namespace, pod, database = 'odoo') {
+  const last = await psqlRead(namespace, pod, activeUsersQuery, 1024, database);
   return last === null ? null : parseActiveUsers(last);
 }
 
 // pilot: {workloadNamespace, project}. Reads the CNPG cluster's current primary, then counts.
 export function tenantUsers({ kubernetes, count = postgresActiveUsers, now = () => new Date() }) {
   return async pilot => {
-    const cluster = await kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' + pilot.workloadNamespace + '/clusters/' + pilot.project + '-db');
+    const target = environmentTarget(pilot);
+    const cluster = await kubernetes(databaseClusterPath(pilot.workloadNamespace, target));
     const primary = cluster.status === 200 && cluster.data?.status?.currentPrimary;
     if (!primary || !/^[a-z0-9][a-z0-9.-]{0,252}$/.test(primary)) return { status: 409, body: { error: 'The subscription database is unavailable.' } };
-    const activeUsers = await count(pilot.workloadNamespace, primary);
+    const activeUsers = await count(pilot.workloadNamespace, primary, target.name);
     if (!Number.isSafeInteger(activeUsers)) return { status: 502, body: { error: 'Could not count Odoo users.' } };
     return { status: 200, body: { activeUsers, checkedAt: now().toISOString() } };
   };

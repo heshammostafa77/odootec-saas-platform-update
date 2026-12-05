@@ -5,7 +5,7 @@ import { deleteProjectDns } from './project-dns.mjs';
 import { jobDatabasePolicyName } from './job-database-policy.mjs';
 import { databaseImportPolicyName, databasePolicyName } from './database-policy.mjs';
 import { stagingStorage } from './staging-capacity.mjs';
-import { databaseTarget, removeSharedDatabase, sharedAccessPolicyName } from './shared-database.mjs';
+import { databaseTarget, environmentTarget, removeSharedDatabase, sharedAccessPolicyName } from './shared-database.mjs';
 
 export async function deleteEnvironment(kubernetes, settings, token, pilot, expectedDatabaseUid, { store } = {}) {
   const stagingClass = pilot.parentStateName && stagingStorage(settings).storageClass;
@@ -77,6 +77,8 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
     group('networking.k8s.io/v1', 'networkpolicies') + '/' + name + '-odoo',
     group('networking.k8s.io/v1', 'networkpolicies') + '/' + jobDatabasePolicyName(name),
     group('networking.k8s.io/v1', 'networkpolicies') + '/' + databaseImportPolicyName(name),
+    // A Staging copy on a shared SaaS Staging server: its import Job's egress (the Job goes with the project's Jobs).
+    group('networking.k8s.io/v1', 'networkpolicies') + '/' + name + '-db-import-egress',
     // A demo moved onto the shared demo database (shared-database-move.mjs).
     group('networking.k8s.io/v1', 'networkpolicies') + '/' + name + '-shared-db-egress',
     group('networking.k8s.io/v1', 'networkpolicies') + '/' + name + '-db-move',
@@ -174,7 +176,7 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
   if (cluster) await remove(clusterPath, cluster);
   await wait(async () => !await checked(clusterPath), 'the PostgreSQL cluster to be removed');
   // A demo on the shared demo database: drop its database and login there; the shared cluster stays.
-  const target = databaseTarget(name, pilot.parentStateName ? null : pilot.record?.data);
+  const target = environmentTarget(pilot);
   if (target.shared) await wait(() => removeSharedDatabase(kubernetes, namespace, target, name), 'the shared database to be dropped');
   // A move onto the shared cluster that never switched may have left a login and database there.
   let move = null;

@@ -4,7 +4,8 @@
 // The live cluster is the catalog: a server's clients are the CloudNativePG Database objects that name it, so the
 // counts can never drift from what PostgreSQL holds. This module lists the servers, chooses one for a new client,
 // and creates the next server (saas-db-2, ...) from the newest one when the open servers are nearly full.
-// Provisioning a client on the chosen server comes in a later PR; nothing here touches an existing server.
+// Provisioning a client on the chosen server is in project-workload.mjs; a Staging copy on a Staging server gets its
+// Production data from the import Job below (stagingImportJob).
 
 const api = '/apis/postgresql.cnpg.io/v1/namespaces/';
 const sharedLabel = 'hmlab.io/shared-database';
@@ -212,4 +213,99 @@ export function saasSharedDatabases({ kubernetes, namespace, settings, prometheu
     throw Error('No shared ' + kind + ' database server has room' + (plan.starting.length || plan.create ? '; a new one is starting. Retry in a few minutes.' : '.'));
   }
   return { list, report, check, start, placement };
+}
+
+// A Staging copy on a shared SaaS Staging server: one Job dumps Production's database with Production's login and
+// restores it into the Staging login's database, with the same clean-up as the CloudNativePG fork import of an own
+// cluster (no Production sessions, Connect tickets or host). Builds wait for it (builds.mjs). Odoo neutralizes the
+// copy when Staging starts, as for every Staging. It reaches only the two servers on 5432 and DNS.
+export const stagingImportName = environment => environment + '-db-import';
+export const stagingImportEgressName = environment => environment + '-db-import-egress';
+export const stagingImportLabel = 'hmlab.io/staging-import';
+export const stagingImportSql = "DO $hmlab$ BEGIN IF to_regclass('public.hmlab_http_session') IS NOT NULL THEN TRUNCATE hmlab_http_session; END IF; " +
+  "IF to_regclass('public.hmlab_connect_ticket') IS NOT NULL THEN TRUNCATE hmlab_connect_ticket; END IF; END $hmlab$; " +
+  "DELETE FROM ir_config_parameter WHERE key IN ('hmlab.connect_initialized', 'web.base.url');";
+// Kubernetes expands $(NAME) in a container command, so command substitution uses backticks.
+export const stagingImportScript = `
+export PGSSLMODE=require PGCONNECT_TIMEOUT=15
+use_source() { export PGHOST="$SOURCE_HOST" PGUSER="$SOURCE_USER" PGDATABASE="$SOURCE_DATABASE" PGPASSWORD="$SOURCE_PASSWORD"; }
+use_target() { export PGHOST="$TARGET_HOST" PGUSER="$TARGET_USER" PGDATABASE="$TARGET_DATABASE" PGPASSWORD="$TARGET_PASSWORD"; }
+reset_target() { psql -X -v ON_ERROR_STOP=1 -c "$CLEAR_SQL"; }
+use_target
+n=0
+until psql -XAt -c "SELECT 1" >/dev/null 2>&1; do
+  n=\`expr $n + 1\`; [ "$n" -lt 60 ] || { echo "The Staging database did not become available within 5 minutes." >&2; exit 1; }; sleep 5
+done
+use_source
+pg_dump --format=custom --no-owner --no-acl --file=/work/odoo.dump
+pg_restore --list /work/odoo.dump | sed -e '/ SCHEMA - public /d' -e '/ COMMENT - EXTENSION /d' > /work/restore.list
+use_target
+reset_target
+restore() { pg_restore --exit-on-error --no-owner --no-acl --use-list=/work/restore.list --dbname="$TARGET_DATABASE" "$@" /work/odoo.dump; }
+restore --single-transaction || { echo "Single-transaction restore failed; retrying object by object" >&2; reset_target; restore; }
+rm -f /work/odoo.dump
+psql -X -v ON_ERROR_STOP=1 -c "$POST_SQL"
+psql -X -v ON_ERROR_STOP=1 <<'HMLAB_IMPORT_ACL'
+SELECT 'GRANT USAGE ON SCHEMA public TO cnpg_metrics_exporter; GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter;'
+WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cnpg_metrics_exporter') AND to_regclass('public.hmlab_filestore_metrics') IS NOT NULL
+\\gexec
+HMLAB_IMPORT_ACL
+echo "Production data copied into the Staging database."
+`;
+
+// source / target: { host, user, name, secret, cluster } (shared-database.mjs databaseTarget, or Production's own).
+// clearSql: builds.mjs clearSchema (passed in, so this module does not import builds.mjs, which imports it).
+export function stagingImportJob(environment, source, target, image, clearSql) {
+  const secretEnv = (name, secret) => ({ name, valueFrom: { secretKeyRef: { name: secret, key: 'password' } } });
+  return {
+    spec: {
+      backoffLimit: 1, activeDeadlineSeconds: 3600,
+      template: {
+        metadata: { labels: { 'hmlab.io/job-database': environment, [stagingImportLabel]: environment } },
+        spec: {
+          restartPolicy: 'Never', automountServiceAccountToken: false, enableServiceLinks: false,
+          securityContext: { seccompProfile: { type: 'RuntimeDefault' }, runAsNonRoot: true, runAsUser: 26, runAsGroup: 26, fsGroup: 26 },
+          containers: [{
+            name: 'import', image, command: ['sh', '-ec', stagingImportScript],
+            env: [
+              { name: 'SOURCE_HOST', value: source.host }, { name: 'SOURCE_USER', value: source.user },
+              { name: 'SOURCE_DATABASE', value: source.name }, secretEnv('SOURCE_PASSWORD', source.secret),
+              { name: 'TARGET_HOST', value: target.host }, { name: 'TARGET_USER', value: target.user },
+              { name: 'TARGET_DATABASE', value: target.name }, secretEnv('TARGET_PASSWORD', target.secret),
+              { name: 'CLEAR_SQL', value: clearSql }, { name: 'POST_SQL', value: stagingImportSql }
+            ],
+            securityContext: { runAsNonRoot: true, runAsUser: 26, runAsGroup: 26, allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
+            resources: { requests: { cpu: '50m', memory: '128Mi' }, limits: { cpu: '1', memory: '512Mi' } },
+            volumeMounts: [{ name: 'work', mountPath: '/work' }]
+          }],
+          volumes: [{ name: 'work', emptyDir: { sizeLimit: '4Gi' } }]
+        }
+      }
+    }
+  };
+}
+
+// Production's server admits the import Job (ingress); the Job may reach both servers and DNS (egress). The Staging
+// server admits it through the Staging copy's access policy (label hmlab.io/job-database).
+export const stagingImportSourceSpec = (environment, sourceCluster) => ({
+  podSelector: { matchLabels: { 'cnpg.io/cluster': sourceCluster } }, policyTypes: ['Ingress'],
+  ingress: [{ from: [{ podSelector: { matchLabels: { [stagingImportLabel]: environment } } }], ports: [{ port: 5432, protocol: 'TCP' }] }]
+});
+export const stagingImportEgressSpec = (environment, sourceCluster, targetCluster) => ({
+  podSelector: { matchLabels: { [stagingImportLabel]: environment } }, policyTypes: ['Egress'],
+  egress: [
+    { to: [{ podSelector: { matchLabels: { 'cnpg.io/cluster': sourceCluster } } }, { podSelector: { matchLabels: { 'cnpg.io/cluster': targetCluster } } }],
+      ports: [{ port: 5432, protocol: 'TCP' }] },
+    { to: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'kube-system' } }, podSelector: { matchLabels: { 'k8s-app': 'kube-dns' } } }],
+      ports: [{ port: 53, protocol: 'UDP' }, { port: 53, protocol: 'TCP' }] }
+  ]
+});
+
+// The import Job's state for builds: 'none' (no Job: an own cluster, or long finished), 'running', 'passed' or 'failed'.
+export async function stagingImportState(kubernetes, namespace, environment) {
+  const job = await kubernetes('/apis/batch/v1/namespaces/' + namespace + '/jobs/' + stagingImportName(environment));
+  if (job.status === 404) return 'none';
+  if (job.status !== 200) throw Error('Could not read the Staging import (' + job.status + ').');
+  if (job.data.status?.succeeded) return 'passed';
+  return job.data.status?.conditions?.some(c => c.type === 'Failed' && c.status === 'True') ? 'failed' : 'running';
 }

@@ -88,3 +88,63 @@ test('the Shell opens the database Odoo uses (HMLAB_DATABASE on a shared server)
   assert.match(script, /odoo shell -d "\$\{HMLAB_DATABASE:-odoo\}"/);
   assert.match(script, /psql -h "\$HOST" -U "\$\{USER:-odoo\}" -d "\$\{HMLAB_DATABASE:-odoo\}"/);
 });
+
+// Staging copies on a shared SaaS Staging server (PR 3b).
+import { environmentTarget, saasStagingServer } from '../chart/app/shared-database.mjs';
+import { stagingImportEgressSpec, stagingImportJob, stagingImportScript, stagingImportSourceSpec, stagingImportState }
+  from '../chart/app/saas-shared-database.mjs';
+
+const stg = 'saas-d6ba33f23980410e9dfd55724-stg-0123456789ab';
+
+test('a Staging copy on a Staging server gets its own login there; Development never uses Production\'s server', () => {
+  assert.equal(saasStagingServer('saas-staging-db-1'), true);
+  assert.equal(saasStagingServer('saas-db-1'), false);
+  const staging = environmentTarget({ project: stg, parentStateName: 'p', record: { data: { sharedDatabase: 'saas-staging-db-1' } } });
+  assert.deepEqual(staging, { shared: true, cluster: 'saas-staging-db-1', host: 'saas-staging-db-1-rw', name: stg.replaceAll('-', '_'),
+    user: stg.replaceAll('-', '_'), secret: stg + '-shared-db', resource: stg + '-db' });
+  // Builds pass the Production name as `project`: a Staging server still counts, Production's server does not.
+  assert.equal(databaseTarget(stg, { sharedDatabase: 'saas-staging-db-1' }, 'saas-d6ba33f23980410e9dfd55724').cluster, 'saas-staging-db-1');
+  assert.equal(databaseTarget('dev-x', { sharedDatabase: 'saas-db-1' }, 'saas-d6ba33f23980410e9dfd55724').shared, false);
+  // A Staging pilot without a Staging server (own cluster), or a Development pilot carrying Production's data.
+  assert.equal(environmentTarget({ project: stg, parentStateName: 'p', record: { data: { sharedDatabase: '' } } }).cluster, stg + '-db');
+  assert.equal(environmentTarget({ project: 'dev-x', parentStateName: 'p', record: { data: { sharedDatabase: 'saas-db-1' } } }).cluster, 'dev-x-db');
+  assert.throws(() => sharedDatabaseRole('saas-' + 'a'.repeat(60), 'saas-staging-db-1'), /SaaS environment name/);
+});
+
+test('the import Job copies Production with Production\'s login into the Staging login\'s database', () => {
+  const source = { host: 'saas-db-1-rw', user: 'saas_abc', name: 'saas_abc', secret: 'saas-abc-shared-db', cluster: 'saas-db-1' };
+  const target = databaseTarget(stg, { sharedDatabase: 'saas-staging-db-1' });
+  const job = stagingImportJob(stg, source, target, 'postgres:18', 'CLEAR');
+  const pod = job.spec.template;
+  assert.deepEqual(pod.metadata.labels, { 'hmlab.io/job-database': stg, 'hmlab.io/staging-import': stg });
+  assert.equal(pod.metadata.labels['hmlab.io/project'], undefined);
+  const env = Object.fromEntries(pod.spec.containers[0].env.map(e => [e.name, e.value ?? e.valueFrom.secretKeyRef.name]));
+  assert.deepEqual([env.SOURCE_HOST, env.SOURCE_USER, env.SOURCE_DATABASE, env.SOURCE_PASSWORD], ['saas-db-1-rw', 'saas_abc', 'saas_abc', 'saas-abc-shared-db']);
+  assert.deepEqual([env.TARGET_HOST, env.TARGET_USER, env.TARGET_DATABASE, env.TARGET_PASSWORD],
+    ['saas-staging-db-1-rw', target.user, target.name, stg + '-shared-db']);
+  assert.equal(env.CLEAR_SQL, 'CLEAR');
+  assert.match(env.POST_SQL, /TRUNCATE hmlab_http_session/);
+  assert.match(env.POST_SQL, /hmlab\.connect_initialized/);
+  assert.doesNotMatch(env.POST_SQL + stagingImportScript, /\$\$|\$\(/);
+  assert.equal(pod.spec.automountServiceAccountToken, false);
+  assert.ok((stg + '-db-import').length <= 63);
+});
+
+test('only the import Job reaches Production\'s server, and it reaches nothing but the two servers and DNS', () => {
+  assert.deepEqual(stagingImportSourceSpec(stg, 'saas-db-1'), { podSelector: { matchLabels: { 'cnpg.io/cluster': 'saas-db-1' } },
+    policyTypes: ['Ingress'], ingress: [{ from: [{ podSelector: { matchLabels: { 'hmlab.io/staging-import': stg } } }], ports: [{ port: 5432, protocol: 'TCP' }] }] });
+  const egress = stagingImportEgressSpec(stg, 'saas-db-1', 'saas-staging-db-1');
+  assert.deepEqual(egress.podSelector, { matchLabels: { 'hmlab.io/staging-import': stg } });
+  assert.deepEqual(egress.egress[0].to.map(t => t.podSelector.matchLabels['cnpg.io/cluster']), ['saas-db-1', 'saas-staging-db-1']);
+  assert.deepEqual(egress.egress[1].ports.map(p => p.port), [53, 53]);
+});
+
+test('builds read the import Job: none, running, passed or failed', async () => {
+  const states = { 404: null, run: { status: {} }, ok: { status: { succeeded: 1 } },
+    bad: { status: { conditions: [{ type: 'Failed', status: 'True' }] } } };
+  const k = data => async () => data ? { status: 200, data } : { status: 404, data: {} };
+  assert.equal(await stagingImportState(k(states[404]), 'ns', stg), 'none');
+  assert.equal(await stagingImportState(k(states.run), 'ns', stg), 'running');
+  assert.equal(await stagingImportState(k(states.ok), 'ns', stg), 'passed');
+  assert.equal(await stagingImportState(k(states.bad), 'ns', stg), 'failed');
+});
