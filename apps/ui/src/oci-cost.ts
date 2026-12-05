@@ -14,8 +14,11 @@ export type Cluster = {
  platformCpu:number; platformMemoryGb:number; platformBlockGb:number; platformObjectGb:number;
 };
 export type Kind = 'projects'|'saas'|'demos';
+// One shared PostgreSQL server (saas-db-N for SaaS clients, demos-shared-db for demos): a primary and a standby, each
+// with a data volume and a WAL volume, serving up to perServer clients (HMLAB, 2026-12-05).
+export type SharedDb = {instances:number; cpu:number; memoryGb:number; dataGb:number; walGb:number};
 export type Unit = {
- count:number; workers:number; hosting:'shared'|'dedicated'; sharedReservePercent:number; hours:number;
+ shared:boolean; perServer:number; count:number; workers:number; hosting:'shared'|'dedicated'; sharedReservePercent:number; hours:number;
  postgresCpu:number; postgresMemoryGb:number; extraEnvironments:number; extraCpu:number; extraMemoryGb:number;
  blockGb:number; volumes:number; objectGb:number;
 };
@@ -25,7 +28,7 @@ export type OdooSh = {
  workerAnnual:number; gbAnnual:number; stagingAnnual:number; dedicatedAnnual:number;
  workerMonthly:number; gbMonthly:number; stagingMonthly:number; dedicatedMonthly:number;
 };
-export type Inputs = {prices:Prices; sizing:Sizing; cluster:Cluster; units:Record<Kind,Unit>; odoosh:OdooSh};
+export type Inputs = {prices:Prices; sizing:Sizing; sharedDb:SharedDb; cluster:Cluster; units:Record<Kind,Unit>; odoosh:OdooSh};
 
 export const HOURS_PER_MONTH = 730;
 export const kinds:Kind[] = ['projects','saas','demos'];
@@ -53,16 +56,21 @@ export const defaultInputs:Inputs = {
  odoosh:defaultOdooSh,
  // Odoo limits per HTTP worker plus a base for the main, live-chat and cron processes (sizing proposal 2026-12-02).
  // Users per worker from the same tests: 6 to 8 heavy users active at once; Odoo's own rule of 25 named users.
+ // 2 instances at 250m CPU and 1.5 GiB each, 15 GB data and 5 GB WAL volumes (providers/hmlab/manifests/saas/shared-databases.yaml).
+ sharedDb:{instances:2, cpu:0.25, memoryGb:1.5, dataGb:15, walGb:5},
  sizing:{workerCpu:0.5, workerMemoryMiB:384, baseCpu:0.5, baseMemoryMiB:512, concurrentLowPerWorker:6, concurrentHighPerWorker:8, namedPerWorker:25},
  cluster:{nodeOcpus:4, nodeMemoryGb:32, autoNodeSize:true, bootVolumeGb:50, minVolumeGb:50, usablePercent:85, spareNode:true, wholeNodes:true,
   // Portal, Store, billing, Demos engine, gateway, monitoring and cluster services.
   platformCpu:6, platformMemoryGb:16, platformBlockGb:200, platformObjectGb:200},
  units:{
-  projects:{count:5, workers:2, hosting:'shared', sharedReservePercent:50, hours:HOURS_PER_MONTH, postgresCpu:1, postgresMemoryGb:1,
+  projects:{shared:false, perServer:1, count:5, workers:2, hosting:'shared', sharedReservePercent:50, hours:HOURS_PER_MONTH, postgresCpu:1, postgresMemoryGb:1,
    extraEnvironments:1, extraCpu:1, extraMemoryGb:1.5, blockGb:30, volumes:1, objectGb:90},
-  saas:{count:5, workers:1, hosting:'shared', sharedReservePercent:50, hours:HOURS_PER_MONTH, postgresCpu:1, postgresMemoryGb:1,
-   extraEnvironments:0, extraCpu:0, extraMemoryGb:0, blockGb:10, volumes:1, objectGb:30},
-  demos:{count:5, workers:1, hosting:'shared', sharedReservePercent:50, hours:HOURS_PER_MONTH, postgresCpu:0.5, postgresMemoryGb:1,
+  // SaaS clients on a shared server have no volume of their own (database on the server, files in the database,
+  // rollback snapshots in object storage), so 0 volumes: its data size (10 GB) is billed through the server and only
+  // used for the Odoo.sh comparison. The cap is 25 clients per server. Demos keep a 2 GiB volume each.
+  saas:{shared:true, perServer:25, count:5, workers:1, hosting:'shared', sharedReservePercent:50, hours:HOURS_PER_MONTH, postgresCpu:1, postgresMemoryGb:1,
+   extraEnvironments:0, extraCpu:0, extraMemoryGb:0, blockGb:10, volumes:0, objectGb:30},
+  demos:{shared:true, perServer:50, count:5, workers:1, hosting:'shared', sharedReservePercent:50, hours:HOURS_PER_MONTH, postgresCpu:0.5, postgresMemoryGb:1,
    extraEnvironments:0, extraCpu:0, extraMemoryGb:0, blockGb:5, volumes:1, objectGb:0}
  }
 };
@@ -80,7 +88,19 @@ export function odooSize(sizing:Sizing, workers:number){
  return {cpu:sizing.baseCpu + n * sizing.workerCpu, memoryGb:(sizing.baseMemoryMiB + n * sizing.workerMemoryMiB) / 1024};
 }
 
+// A client's share of its shared PostgreSQL server. Servers are whole: ceil(count / perServer) of them, so the share is
+// the server cost over the clients actually on it; a type with none yet shows the share of a full server. Block volumes
+// are billed at the smallest OCI size each (2 instances x data and WAL volumes).
+export function sharedShare(i:Inputs, u:Unit){
+ const d = i.sharedDb, per = Math.max(1, u.perServer);
+ const divisor = u.count > 0 ? u.count / Math.ceil(u.count / per) : per;
+ const volumeGb = d.instances * (Math.max(d.dataGb, i.cluster.minVolumeGb) + Math.max(d.walGb, i.cluster.minVolumeGb));
+ return {servers:u.count > 0 ? Math.ceil(u.count / per) : 0, cpu:d.instances * d.cpu / divisor, memoryGb:d.instances * d.memoryGb / divisor, blockGb:volumeGb / divisor, serverVolumeGb:volumeGb};
+}
+
 const vcpuHour = (p:Prices) => p.ocpuHour / 2;
+// Block volumes a client owns: with a shared server and no volume of its own, none.
+const ownBlockGb = (u:Unit, minVolumeGb:number) => u.shared && u.volumes === 0 ? 0 : Math.max(u.blockGb, u.volumes * minVolumeGb);
 const blockRate = (p:Prices) => p.blockGbMonth + p.blockVpus * p.blockVpuGbMonth;
 // Object storage rate: the archived share of backups is billed at the Archive price.
 const objectRate = (p:Prices) => p.objectGbMonth * (1 - p.archivedPercent / 100) + p.archiveGbMonth * p.archivedPercent / 100;
@@ -100,13 +120,13 @@ export const nodeShapes = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32].flatMap(ocpus => [8
 const finite = (value:number) => Number.isFinite(value) && value >= 0;
 
 export function validInputs(i:Inputs){
- const numbers = [...Object.values(i.prices), ...Object.values(i.sizing), ...Object.values(i.odoosh).filter(v => typeof v === 'number'),
+ const numbers = [...Object.values(i.prices), ...Object.values(i.sizing), ...Object.values(i.sharedDb), ...Object.values(i.odoosh).filter(v => typeof v === 'number'),
   i.cluster.nodeOcpus, i.cluster.nodeMemoryGb, i.cluster.bootVolumeGb, i.cluster.minVolumeGb, i.cluster.platformCpu, i.cluster.platformMemoryGb, i.cluster.platformBlockGb, i.cluster.platformObjectGb,
   ...kinds.flatMap(k => {const u = i.units[k]; return [u.count, u.workers, u.hours, u.postgresCpu, u.postgresMemoryGb, u.extraEnvironments,
-   u.extraCpu, u.extraMemoryGb, u.blockGb, u.volumes, u.objectGb, u.sharedReservePercent];})];
+   u.extraCpu, u.extraMemoryGb, u.blockGb, u.volumes, u.objectGb, u.sharedReservePercent, u.perServer];})];
  return numbers.every(finite) && i.cluster.nodeOcpus > 0 && i.cluster.nodeMemoryGb > 0 && i.cluster.usablePercent > 0 &&
-  i.cluster.usablePercent <= 100 && kinds.every(k => i.units[k].hours <= HOURS_PER_MONTH && i.units[k].sharedReservePercent <= 100 && i.prices.archivedPercent <= 100 &&
-  Number.isInteger(i.units[k].count) && Number.isInteger(i.units[k].volumes) && Number.isInteger(i.units[k].workers) && i.units[k].workers >= 1);
+  i.cluster.usablePercent <= 100 && Number.isInteger(i.sharedDb.instances) && i.sharedDb.instances >= 1 && kinds.every(k => i.units[k].hours <= HOURS_PER_MONTH && i.units[k].sharedReservePercent <= 100 && i.prices.archivedPercent <= 100 &&
+  Number.isInteger(i.units[k].count) && Number.isInteger(i.units[k].perServer) && i.units[k].perServer >= 1 && Number.isInteger(i.units[k].volumes) && Number.isInteger(i.units[k].workers) && i.units[k].workers >= 1);
 }
 
 // Monthly estimate. Compute is what the nodes must hold: limits on Dedicated, the reserved share of limits on
@@ -116,8 +136,9 @@ export function estimate(i:Inputs):Estimate{
  const p = i.prices, c = i.cluster;
  const rows = kinds.map(kind => {
   const u = i.units[kind], odoo = odooSize(i.sizing, u.workers);
-  const cpu = odoo.cpu + u.postgresCpu + u.extraEnvironments * u.extraCpu;
-  const memoryGb = odoo.memoryGb + u.postgresMemoryGb + u.extraEnvironments * u.extraMemoryGb;
+  const share = u.shared ? sharedShare(i, u) : null;
+  const cpu = odoo.cpu + (share ? share.cpu : u.postgresCpu) + u.extraEnvironments * u.extraCpu;
+  const memoryGb = odoo.memoryGb + (share ? share.memoryGb : u.postgresMemoryGb) + u.extraEnvironments * u.extraMemoryGb;
   const reserve = u.hosting === 'dedicated' ? 1 : u.sharedReservePercent / 100, time = u.hours / HOURS_PER_MONTH;
   return {kind, u, cpu, memoryGb, reservedCpu:cpu * reserve * time, reservedMemoryGb:memoryGb * reserve * time};
  });
@@ -155,7 +176,8 @@ export function estimate(i:Inputs):Estimate{
  const units = rows.map(r => {
   const compute = rate(r.reservedCpu, r.reservedMemoryGb) * scale;
   // OCI block volumes are at least minVolumeGb each, so small clients pay for the minimum per volume.
-  const blockGb = Math.max(r.u.blockGb, r.u.volumes * c.minVolumeGb);
+  // A client on a shared server also carries its share of the server's volumes.
+  const blockGb = ownBlockGb(r.u, c.minVolumeGb) + (r.u.shared ? sharedShare(i, r.u).blockGb : 0);
   const block = blockGb * blockRate(p), object = r.u.objectGb * objectRate(p);
   return {kind:r.kind, count:r.u.count, blockGb, cpu:r.cpu, memoryGb:r.memoryGb, reservedCpu:r.reservedCpu, reservedMemoryGb:r.reservedMemoryGb,
    compute, block, object, direct:compute + block + object, platformShare:0, perUnit:0, total:0};
@@ -187,7 +209,7 @@ export function mergeInputs(saved:unknown):Inputs{
  for (const k of kinds) if (!['shared','dedicated'].includes(units[k].hosting)) units[k].hosting = 'shared';
  const odoosh = pick(defaultInputs.odoosh, s.odoosh);
  if (!['annual','monthly'].includes(odoosh.billing)) odoosh.billing = 'annual';
- return {odoosh, prices:pick(defaultInputs.prices, s.prices), sizing:pick(defaultInputs.sizing, s.sizing), cluster:pick(defaultInputs.cluster, s.cluster), units};
+ return {odoosh, prices:pick(defaultInputs.prices, s.prices), sizing:pick(defaultInputs.sizing, s.sizing), sharedDb:pick(defaultInputs.sharedDb, s.sharedDb), cluster:pick(defaultInputs.cluster, s.cluster), units};
 }
 
 // What the same client would cost on Odoo.sh (USD per month): workers, storage (the client's disk size) and staging
@@ -235,7 +257,11 @@ export function billOfMaterials(i:Inputs, e:Estimate):BomRow[]{
  objectRows('Storage', 'Platform backups', c.platformObjectGb);
  for (const u of e.units) {
   const unit = i.units[u.kind];
-  add('Storage', kindLabels[u.kind] + ': block volumes', unit.count + ' clients × ' + unit.volumes + ' volume' + (unit.volumes === 1 ? '' : 's') + ', ' + gb(u.blockGb) + ' GB billed each, ' + tier, u.blockGb * u.count, 'GB', block);
+  if (unit.shared) {
+   const share = sharedShare(i, unit), own = ownBlockGb(unit, c.minVolumeGb);
+   add('Storage', kindLabels[u.kind] + ': shared database volumes', share.servers + ' server' + (share.servers === 1 ? '' : 's') + ' × ' + gb(share.serverVolumeGb) + ' GB (' + i.sharedDb.instances + ' instances, data and WAL), ' + tier, share.serverVolumeGb * share.servers, 'GB', block);
+   add('Storage', kindLabels[u.kind] + ': block volumes', unit.count + ' clients × ' + unit.volumes + ' volume' + (unit.volumes === 1 ? '' : 's') + ', ' + gb(own) + ' GB billed each, ' + tier, own * u.count, 'GB', block);
+  } else add('Storage', kindLabels[u.kind] + ': block volumes', unit.count + ' clients × ' + unit.volumes + ' volume' + (unit.volumes === 1 ? '' : 's') + ', ' + gb(u.blockGb) + ' GB billed each, ' + tier, u.blockGb * u.count, 'GB', block);
   objectRows('Storage', kindLabels[u.kind] + ' backups', unit.objectGb * u.count);
  }
  return rows;

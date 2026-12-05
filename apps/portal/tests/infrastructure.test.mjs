@@ -199,3 +199,33 @@ test('capacity planner books a Development instance like its admission check and
   assert.equal(plan.nodes[0].reason, 'tainted dedicated=alfares');
   assert.equal(plan.nodes[0].usable, false);
 });
+
+test('capacity planner books new SaaS clients and demos as Odoo plus a share of their shared database server', async () => {
+  const {capacityPlanner} = await import('../chart/app/infrastructure.mjs');
+  const gi = 1024 ** 3;
+  const node = {metadata:{name:'w1', labels:{}}, spec:{}, status:{allocatable:{cpu:'20', memory:'47Gi'}, conditions:[{type:'Ready', status:'True'}]}};
+  const pod = (namespace, name, environment, extra = {}) => ({namespace, name, node:'w1', environment, phase:'Running', cpuRequest:0.1, memoryRequest:0.5 * gi,
+    createdAt:'2026-12-05T00:00:00Z', hmlabProject:true, ...extra});
+  const server = (namespace, name) => ({namespace, name, desired:2, cpuRequest:0.25, memoryRequest:1.5 * gi});
+  const base = {settings:{buildsEnabled:true, storageSize:'2Gi', databaseInstances:1, proxy:{mode:'envoy-only'}, cpuRequests:{production:{odoo:'100m', database:'150m'}}}, projectNamespace:'projects',
+    pods:[pod('projects', 'shop-odoo', 'shop'), pod('demos', 'a-odoo', 'a'), pod('demos', 'b-odoo', 'b')],
+    names:new Map([['shop', {project:'shop', subscription:'order-1'}]]), nodes:[node], pvcs:[],
+    databases:[server('projects', 'saas-db-1'), server('projects', 'saas-staging-db-1'), server('demos', 'demos-shared-db')]};
+  const kind = (plan, id) => plan.kinds.find(row => row.id === id);
+  const on = capacityPlanner({...base, saasShared:{provisionNew:true, cap:25}});
+  // 2 instances x 250m / 1.5 GiB over 25 clients: 20m and 120 MiB each, on top of Odoo.
+  assert.ok(Math.abs(kind(on, 'saas').cpu - 0.12) < 1e-9);
+  assert.equal(kind(on, 'saas').memory, 0.5 * gi + 3 * gi / 25);
+  assert.equal(kind(on, 'saas').storage, null);
+  assert.equal(kind(on, 'saas').disk, null);
+  assert.equal(kind(on, 'saas').sharedDatabase.servers, 1);
+  assert.equal(kind(on, 'saas').sharedDatabase.clients, 1);
+  assert.ok(Math.abs(on.clients[0].cpu - 0.12) < 1e-9);
+  // Demos: the server's 3 GiB over the 2 demos running now.
+  assert.ok(Math.abs(kind(on, 'demos').cpu - 0.35) < 1e-9);
+  assert.equal(kind(on, 'demos').memory, 0.5 * gi + 1.5 * gi);
+  // Placement off: SaaS keeps its own-database booking.
+  const off = capacityPlanner({...base, saasShared:{provisionNew:false, cap:25}});
+  assert.equal(kind(off, 'saas').memory, 1.5 * gi);
+  assert.equal(kind(off, 'saas').sharedDatabase, undefined);
+});

@@ -1,5 +1,6 @@
 import { choosePlacement, databaseInstances, growableProvisioning, placementBudget, podRequest, quantity, resourceProfile, stagingStorage, storageMode } from './staging-capacity.mjs';
 import { saasSizingDefaults } from './saas-sizing.mjs';
+import { saasSharedDatabaseSettings } from './saas-shared-database.mjs';
 import { sizePresets } from './production-size.mjs';
 import { developmentResourceName, developmentResources, developmentSettings } from './development-instances.mjs';
 import { stagingEnvironments } from './subscriptions.mjs';
@@ -127,7 +128,7 @@ export function projectResourceUsage(namespace, pods, claims, metrics) {
 const activePhase = pod => !['Succeeded', 'Failed'].includes(pod.phase) && !pod.deleting;
 const pressureTypes = ['DiskPressure', 'MemoryPressure', 'PIDPressure'];
 export function capacityPlanner({settings, projectNamespace, nodes, pods, pvcs, names, podCpu = [], podMemory = [],
-  alertCpu = [], alertMemory = [], memoryAvailable = [], openebs = null, complete = true}) {
+  alertCpu = [], alertMemory = [], memoryAvailable = [], openebs = null, complete = true, databases = [], saasShared = null}) {
   const key = (namespace, name) => namespace + '/' + name;
   const usage = series => new Map(series.filter(sample => Number.isFinite(sample.value))
     .map(sample => [key(sample.labels.namespace, sample.labels.pod), sample.value]));
@@ -216,6 +217,29 @@ export function capacityPlanner({settings, projectNamespace, nodes, pods, pvcs, 
       disk: disk(saasSizingDefaults.databaseGiB * gib, saasSizingDefaults.backupGiB * gib),
       databaseInstances: productionInstances, headroom: headroom(true), limit: null}
   ];
+  // Shared PostgreSQL servers: a new SaaS client (Odoo 20+) or demo gets a database on a shared server instead of
+  // its own cluster, so it books only Odoo (and gateway) plus its share of the server's requests. A server books
+  // instances x requests whatever its number of clients, so the share is the server's booking over the clients it
+  // serves: the cap (25) for SaaS, the demos running now for demos. Staging servers are left out.
+  const serverBooking = servers => servers.length
+    ? {cpu: Math.max(...servers.map(server => server.cpuRequest * server.desired)), memory: Math.max(...servers.map(server => server.memoryRequest * server.desired))} : null;
+  const serversOf = (namespaces, test) => databases.filter(server => namespaces.has(server.namespace) && test.test(server.name) &&
+    server.desired > 0 && Number.isFinite(server.cpuRequest) && Number.isFinite(server.memoryRequest));
+  const saasServers = saasShared?.provisionNew ? serversOf(new Set([projectNamespace]), /^saas-db-[1-9][0-9]*$/) : [];
+  const demoServers = serversOf(demoNamespaces, /^demos-shared-db$/);
+  const shareOf = (servers, clients) => {
+    const booking = serverBooking(servers);
+    return booking && clients > 0 ? {cpu: booking.cpu / clients, memory: booking.memory / clients} : null;
+  };
+  const saasKind = kinds.find(kind => kind.id === 'saas');
+  const saasShare = shareOf(saasServers, saasShared?.cap || 25);
+  if (saasShare) {
+    const {odoo, gateway} = saasKind.parts;
+    Object.assign(saasKind, {source: 'Portal settings · database share on ' + saasServers.map(server => server.name).join(', '),
+      parts: {odoo, gateway, database: saasShare}, cpu: odoo.cpu + gateway.cpu + saasShare.cpu, memory: odoo.memory + gateway.memory + saasShare.memory,
+      storage: null, disk: null, databaseInstances: 1,
+      sharedDatabase: {servers: saasServers.length, clients: null, serverBooked: serverBooking(saasServers), per: saasShared.cap}});
+  }
   // A live Development instance: one pod with Odoo, its gateway and an in-pod PostgreSQL on scratch space (no volume).
   const development = measure(() => developmentSettings(settings));
   if (development?.enabled) {
@@ -245,11 +269,15 @@ export function capacityPlanner({settings, projectNamespace, nodes, pods, pvcs, 
   }
   const clients = [...clientGroups].map(([name, {record, pods: group}]) => {
     const claims = pvcs.filter(claim => claim.namespace === projectNamespace && claim.environment === name && Number.isFinite(claim.requestBytes));
-    return {id: name, label: record.displayName || record.project || name, kind: record.subscription ? 'saas' : 'projects',
-      cpu: group.reduce((sum, pod) => sum + (pod.cpuRequest ?? 0), 0), memory: group.reduce((sum, pod) => sum + (pod.memoryRequest ?? 0), 0),
+    // A SaaS client with no PostgreSQL pod of its own is on a shared server: add its share of the server.
+    const onShared = Boolean(record.subscription && saasShare && !group.some(pod => pod.cluster));
+    const share = onShared ? saasShare : {cpu: 0, memory: 0};
+    return {id: name, label: record.displayName || record.project || name, kind: record.subscription ? 'saas' : 'projects', shared: onShared,
+      cpu: group.reduce((sum, pod) => sum + (pod.cpuRequest ?? 0), 0) + share.cpu, memory: group.reduce((sum, pod) => sum + (pod.memoryRequest ?? 0), 0) + share.memory,
       storage: growable && claims.length ? claims.reduce((sum, claim) => sum + claim.requestBytes, 0) : null,
       databaseInstances: group.filter(pod => pod.cluster).length || 1};
   }).sort((a, b) => b.memory - a.memory || a.label.localeCompare(b.label));
+  if (saasShare) saasKind.sharedDatabase.clients = clients.filter(client => client.shared).length;
   const sizes = sizePresets.map(preset => ({id: preset.id, label: preset.label,
     cpu: quantity(preset.requests.cpu), memory: quantity(preset.requests.memory)}));
   // Demos: the newest running demo shows what the Demos engine books today.
@@ -264,8 +292,10 @@ export function capacityPlanner({settings, projectNamespace, nodes, pods, pvcs, 
   if (newest) {
     const [{namespace, environment}] = newest;
     const claims = pvcs.filter(claim => claim.namespace === namespace && claim.environment === environment && Number.isFinite(claim.requestBytes));
-    kinds.push({id: 'demos', label: 'Demo client', source: 'Newest running demo (' + environment + ')',
-      cpu: newest.reduce((sum, pod) => sum + (pod.cpuRequest ?? 0), 0), memory: newest.reduce((sum, pod) => sum + (pod.memoryRequest ?? 0), 0),
+    const demoShare = !newest.some(pod => pod.cluster) ? shareOf(demoServers, demoGroups.size) : null;
+    kinds.push({id: 'demos', label: 'Demo client', source: 'Newest running demo (' + environment + ')' + (demoShare ? ' · database share on demos-shared-db' : ''),
+      cpu: newest.reduce((sum, pod) => sum + (pod.cpuRequest ?? 0), 0) + (demoShare?.cpu ?? 0), memory: newest.reduce((sum, pod) => sum + (pod.memoryRequest ?? 0), 0) + (demoShare?.memory ?? 0),
+      ...(demoShare && {sharedDatabase: {servers: demoServers.length, clients: demoGroups.size, serverBooked: serverBooking(demoServers), per: null}}),
       storage: openebs !== null && claims.length ? claims.reduce((sum, claim) => sum + claim.requestBytes, 0) : null,
       databaseInstances: newest.filter(pod => pod.cluster).length || 1, headroom: null, limit: null});
   }
@@ -407,7 +437,9 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
           ?.parameters?.barmanObjectName || null,
         backupServer: object.spec.plugins?.find(item => item.name === 'barman-cloud.cloudnative-pg.io' && item.enabled !== false)
           ?.parameters?.serverName || object.metadata.name,
-        recoveryPoint: object.status?.firstRecoverabilityPoint || null
+        recoveryPoint: object.status?.firstRecoverabilityPoint || null,
+        cpuRequest: measure(() => quantity(object.spec.resources?.requests?.cpu)),
+        memoryRequest: measure(() => quantity(object.spec.resources?.requests?.memory))
       })),
       list('PostgreSQL backups', '/apis/postgresql.cnpg.io/v1/backups', object => ({
         ...identity(object), cluster: object.spec.cluster?.name || '', method: object.spec.method || 'barmanObjectStore',
@@ -574,7 +606,7 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
     const builds = new Map(buildRecords);
     let plan = null;
     try { plan = capacityPlanner({settings: settings || {}, projectNamespace, nodes: rawNodes, pods, pvcs, names,
-      podCpu: allPodCpu, podMemory: allPodMemory, alertCpu, alertMemory, memoryAvailable, openebs,
+      podCpu: allPodCpu, podMemory: allPodMemory, alertCpu, alertMemory, memoryAvailable, openebs, databases, saasShared: measure(() => saasSharedDatabaseSettings(config.saasSharedDatabase)),
       complete: !errors.some(error => ['nodes', 'pods'].includes(error.source))}); }
     catch (error) { errors.push({source: 'capacity planner', message: error.message}); }
     return {
