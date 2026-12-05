@@ -38,6 +38,12 @@ metadata:
     hmlab.io/client-cap: "25"
 spec:
   instances: 2
+  # CloudNativePG copies only these labels onto the instance Pods (not metadata.labels). The backup egress
+  # policy below selects the Production Pods by them; without them WAL archiving to RustFS is blocked.
+  inheritedMetadata:
+    labels:
+      hmlab.io/shared-database: saas
+      hmlab.io/shared-database-kind: production
   # Shutdown bounds: stopDelay is also the Pod grace period and caps the CNPG 1.30 old-primary
   # shutdown hang after a failover (docs/security/CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md).
   stopDelay: 300
@@ -117,6 +123,10 @@ metadata:
 spec:
   # One instance: a Staging copy is made again from its Production. No Barman, as for Staging today.
   instances: 1
+  inheritedMetadata:
+    labels:
+      hmlab.io/shared-database: saas
+      hmlab.io/shared-database-kind: staging
   stopDelay: 300
   smartShutdownTimeout: 15
   primaryUpdateStrategy: unsupervised
@@ -209,6 +219,7 @@ spec:
 ---
 # Database pods in hmlab-projects may otherwise reach only DNS, the API server and each other
 # (project-database-egress); the Production servers also archive WAL and base backups to RustFS.
+# Selects the instance Pods by the labels each Production Cluster sets in spec.inheritedMetadata.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
