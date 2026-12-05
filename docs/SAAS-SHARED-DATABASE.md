@@ -118,7 +118,8 @@ created; the controller only reads.
 ## New clients on a shared server (PR 3)
 
 Switch: `github.saasSharedDatabase.provisionNew` (default `false`). Turn it on for one test client first, then leave
-it on. With it off nothing changes for new clients.
+it on. With it off nothing changes for new clients. LIVE on HMLAB since 2026-12-05 (platform-setup 388); test client
+client-3 (`saas-d6ba33f23980410e9dfd55724`) passed: database and login on saas-db-1, no own cluster, site up.
 
 - At order time (`reserveManagedProject`) a new Odoo 20+ client that is not a restore gets the server from
   `placement('production')` and stores it as `sharedDatabase` on its project record. With no room the order answers

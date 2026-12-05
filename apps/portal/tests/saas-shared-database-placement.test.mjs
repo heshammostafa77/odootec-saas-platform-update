@@ -50,7 +50,7 @@ test('settings: off by default, cap within the approved 20 to 30', () => {
   assert.throws(() => saasSharedDatabaseSettings({ enabled: true, cap: 19 }), /cap/);
   assert.throws(() => saasSharedDatabaseSettings({ enabled: true, other: 1 }), /must be/);
   const hmlab = readFileSync(new URL('../../../environments/hmlab/values-hmlab-github.yaml', import.meta.url), 'utf8');
-  assert.match(hmlab, /saasSharedDatabase: \{enabled: true, cap: 25, stagingCap: 40, reserve: 3, maxServers: 10\}/);
+  assert.match(hmlab, /saasSharedDatabase: \{enabled: true, cap: 25, stagingCap: 40, reserve: 3, maxServers: 10, provisionNew: true\}/);
 });
 
 test('the live servers are the catalog: clients are the Databases that name a server', async () => {
