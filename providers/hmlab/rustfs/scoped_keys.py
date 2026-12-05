@@ -9,6 +9,7 @@ keys, so no chart or ObjectStore change). The admin key is not kept in the clust
   python3 providers/hmlab/rustfs/scoped_keys.py plan                 # show users, prefixes, Secrets
   python3 providers/hmlab/rustfs/scoped_keys.py apply <namespace>    # one namespace at a time
   python3 providers/hmlab/rustfs/scoped_keys.py check <namespace>    # what the namespace key can reach
+  python3 providers/hmlab/rustfs/scoped_keys.py apply <namespace>/<secret>   # a second, narrower key in a namespace
   python3 providers/hmlab/rustfs/scoped_keys.py mirror               # read-only key for the hmlab3 copy
 
 `mirror` creates the read-only user `hmlab3-mirror` (list and read the whole bucket, no write or
@@ -52,7 +53,8 @@ SECRET = 'hmlab-rustfs'
 ADMIN_ENV = ('RUSTFS_ADMIN_ACCESS_KEY_ID', 'RUSTFS_ADMIN_SECRET_ACCESS_KEY')
 CA_SECRET = ('kube-system', SECRET)
 
-# namespace -> (RustFS user, prefixes it may read, write and delete under)
+# target -> (RustFS user, prefixes it may read, write and delete under). A target is a namespace (its hmlab-rustfs
+# Secret) or <namespace>/<secret> for a second Secret with its own narrower key in the same namespace.
 SCOPES = {
     'demos-engine': ('hmlab-demos-engine', ['demos-engine/']),
     'odootec-demos': ('hmlab-odootec-demos', ['odootec-demos/']),
@@ -64,6 +66,9 @@ SCOPES = {
     # Tenant backup, update, restore and import Jobs. All tenants share these prefixes until the
     # portal issues per-project keys (follow-up); the key no longer reaches platform, Store or etcd.
     'hmlab-projects': ('hmlab-project-backups', ['portal-project-backups/', 'portal-project-backups-imports/']),
+    # The shared SaaS servers' Barman archive (providers/hmlab/manifests/saas/shared-databases.yaml). Their Clusters live in
+    # hmlab-projects next to the clients, so they get their own Secret that reaches only their prefix, not tenant backups.
+    'hmlab-projects/saas-shared-db-rustfs': ('hmlab-saas-shared-db', ['saas-shared-db/']),
     # One Secret serves both the platform-db Barman archive and the portal's project backups.
     'hmlab-platform': ('hmlab-platform', ['platform-db/', 'portal-project-backups/', 'portal-project-backups-imports/']),
 }
@@ -100,14 +105,20 @@ def kubectl(*args, data=None):
     return subprocess.run(['kubectl', *args], input=data, capture_output=True, text=True, check=True).stdout
 
 
-def existing_secret(namespace):
-    """The namespace's hmlab-rustfs Secret, or None when it does not exist yet (a new namespace)."""
-    result = subprocess.run(['kubectl', 'get', 'secret', '-n', namespace, SECRET, '-o', 'json'], capture_output=True, text=True)
+def target(name):
+    """(namespace, Secret name) of a SCOPES key: 'ns' is ns/hmlab-rustfs, 'ns/secret' names its own Secret."""
+    namespace, _, secret = name.partition('/')
+    return namespace, secret or SECRET
+
+
+def existing_secret(namespace, name=SECRET):
+    """The namespace's Secret, or None when it does not exist yet (a new namespace or a new Secret)."""
+    result = subprocess.run(['kubectl', 'get', 'secret', '-n', namespace, name, '-o', 'json'], capture_output=True, text=True)
     if result.returncode == 0:
         return json.loads(result.stdout)
     if 'NotFound' in result.stderr:
         return None
-    raise SystemExit(f'kubectl get secret {namespace}/{SECRET} failed: {result.stderr.strip()[:200]}')
+    raise SystemExit(f'kubectl get secret {namespace}/{name} failed: {result.stderr.strip()[:200]}')
 
 
 def secret_data(namespace, name):
@@ -188,10 +199,11 @@ def run_checks(client, prefixes):
     return failed
 
 
-def apply(namespace, backup_dir):
-    user, prefixes = SCOPES[namespace]
+def apply(scope, backup_dir):
+    user, prefixes = SCOPES[scope]
+    namespace, SECRET = target(scope)  # noqa: N806 (the Secret this scope writes)
     admin, ca = admin_client()
-    current = existing_secret(namespace)
+    current = existing_secret(namespace, SECRET)
     if current is None:
         # New namespace: start from the public CA only, never from another namespace's key.
         ca_pem = json.loads(kubectl('get', 'secret', '-n', CA_SECRET[0], CA_SECRET[1], '-o', 'json'))['data']['ca.crt']
@@ -230,8 +242,9 @@ def apply(namespace, backup_dir):
     print(f'{namespace}/{SECRET} now holds the {user} key')
 
 
-def check(namespace):
-    _, prefixes = SCOPES[namespace]
+def check(scope):
+    _, prefixes = SCOPES[scope]
+    namespace, SECRET = target(scope)  # noqa: N806
     data = secret_data(namespace, SECRET)
     print(f'{namespace}/{SECRET} key {data["ACCESS_KEY_ID"][:20]}:')
     if run_checks(S3(data['ACCESS_KEY_ID'], data['ACCESS_SECRET_KEY'], data['ca.crt']), prefixes):
@@ -283,7 +296,7 @@ def main():
     args = parser.parse_args()
     if args.command == 'plan':
         for namespace, (user, prefixes) in SCOPES.items():
-            print(f'{namespace:16s} {user:24s} {", ".join(prefixes)}')
+            print(f'{namespace:38s} {user:24s} {", ".join(prefixes)}')
         return
     if args.command == 'mirror':
         return mirror()

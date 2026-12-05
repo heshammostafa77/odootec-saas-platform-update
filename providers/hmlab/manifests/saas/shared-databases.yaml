@@ -1,0 +1,406 @@
+# Shared PostgreSQL for managed SaaS clients (docs/SAAS-SHARED-DATABASE.md; plan approved by Hesham 2026-12-05).
+# Same pattern as the shared demo database (providers/hmlab/manifests/demos/shared-database.yaml), for Production:
+#   saas-db-1          Production clients, primary + standby on different workers, Barman WAL archive to RustFS.
+#   saas-staging-db-1  Staging copies of those clients, one instance, no Barman (a Staging copy is rebuilt from Production).
+# Each client gets its own database and login (saas_<project>, Staging saas_<project>_<branch>), added and dropped
+# by the portal (later PRs). Up to 25 Production clients per server (Staging: 40); the portal creates saas-db-2 from
+# this template when the open servers have 3 or fewer places left.
+#
+# Git Projects, Dedicated hosting and clients on Odoo 18/19 never use these servers (Odoo 18/19 keep LISTEN/NOTIFY in
+# "postgres", which every client would share; Odoo 20 uses PGDATABASE_SYSTEM = its own database).
+#
+# The servers live in hmlab-projects next to the clients' Odoo pods: CloudNativePG reads each managed role's password
+# from a Secret in the Cluster's namespace, which is also where Odoo reads it (<project>-shared-db).
+#
+# Prerequisite (not in Git): the Secret saas-shared-db-rustfs in hmlab-projects, with a RustFS key that reaches only
+# saas-shared-db/ and the public CA:  python3 providers/hmlab/rustfs/scoped_keys.py apply hmlab-projects/saas-shared-db-rustfs
+# (hmlab-projects has no hmlab-rustfs Secret today, and tenant backups stay out of this key's reach.)
+#
+# Sizes come from phase 0 (2026-12-05, 7 days): each of the 4 clients' own server used 110-170 MiB, about 14m CPU,
+# at most 4 connections and about 1 transaction a second; every database was about 60 MB.
+#
+# First creation only:  kubectl apply -f shared-databases.yaml
+# NEVER kubectl apply the Cluster documents again once clients exist: `managed.roles: []` would remove every client
+# login the portal added. Change a live Cluster with a merge patch of only the fields that change, e.g.
+#   kubectl patch cluster saas-db-1 -n hmlab-projects --type merge -p '{"spec":{"postgresql":{"parameters":{...}}}}'
+# and update this file to match. The other documents can be applied on their own. Delete a server only when
+# `kubectl get databases -n hmlab-projects -l hmlab.io/shared-database=<server>` is empty.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: saas-db-1
+  namespace: hmlab-projects
+  labels:
+    hmlab.io/shared-database: saas
+    hmlab.io/shared-database-kind: production
+  annotations:
+    # Read by the portal's placement (later PR); 20 to 30 allowed.
+    hmlab.io/client-cap: "25"
+spec:
+  instances: 2
+  # Shutdown bounds: stopDelay is also the Pod grace period and caps the CNPG 1.30 old-primary
+  # shutdown hang after a failover (docs/security/CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md).
+  stopDelay: 300
+  smartShutdownTimeout: 15
+  primaryUpdateStrategy: unsupervised
+  # Same image as every project database, so a client's dump restores either way.
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
+  enableSuperuserAccess: false
+  postgresql:
+    parameters:
+      # 25% of the 2 GiB limit. Raised together with the memory (patch both).
+      shared_buffers: 512MB
+      effective_cache_size: 1536MB
+      work_mem: 8MB
+      maintenance_work_mem: 128MB
+      # 25 clients x 24 connections (each login and database is capped at 24, Odoo db_maxconn 16).
+      max_connections: "600"
+      # One client must not hold locks or fill the disk for the others. statement_timeout is set per login.
+      idle_in_transaction_session_timeout: 10min
+      temp_file_limit: 2GB
+      max_wal_size: 2GB
+      # Per-database query time for the "client heavy load" alert (saas-shared-db-metrics below).
+      # CloudNativePG preloads pg_stat_statements and creates it in "postgres" when one of its settings is set.
+      pg_stat_statements.max: "5000"
+      pg_stat_statements.track: top
+    # A commit waits for the standby while it is up; 'preferred' keeps clients writing while it is not.
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: preferred
+    # Isolation: a login may open only the database with its own name (saas_<project>). Everything else over
+    # the network is refused before CloudNativePG's default rule; replication and the operator use its fixed rules.
+    # "postgres" is open only because the Odoo images' wait-for-psql.py checks the server there before Odoo starts.
+    pg_hba:
+      - host sameuser all all scram-sha-256
+      - host postgres all all scram-sha-256
+      - host all all all reject
+  # The portal adds one managed role per client here; this list starts empty.
+  managed:
+    roles: []
+  monitoring:
+    enablePodMonitor: false
+    customQueriesConfigMap:
+      - name: saas-shared-db-metrics
+        key: queries
+  affinity:
+    podAntiAffinityType: required
+    topologyKey: kubernetes.io/hostname
+  # Growable; the alert below fires at 75%. 25 clients of 60 MB to 2 GiB fit with room.
+  storage:
+    storageClass: hmlab-lvm
+    size: 15Gi
+  walStorage:
+    storageClass: hmlab-lvm
+    size: 5Gi
+  # Starting size (the 4 clients use about 0.5 GiB as four servers). The portal adds 512 MiB per instance (1 GiB for
+  # the pair) when one has used 80% of its request for 15 minutes, up to 8 GiB per instance (later PR), as on demos.
+  resources:
+    requests: {cpu: 250m, memory: 1536Mi}
+    limits: {cpu: "4", memory: 2Gi}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: saas-shared-db-rustfs
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: saas-staging-db-1
+  namespace: hmlab-projects
+  labels:
+    hmlab.io/shared-database: saas
+    hmlab.io/shared-database-kind: staging
+  annotations:
+    hmlab.io/client-cap: "40"
+spec:
+  # One instance: a Staging copy is made again from its Production. No Barman, as for Staging today.
+  instances: 1
+  stopDelay: 300
+  smartShutdownTimeout: 15
+  primaryUpdateStrategy: unsupervised
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
+  enableSuperuserAccess: false
+  postgresql:
+    parameters:
+      shared_buffers: 256MB
+      effective_cache_size: 768MB
+      work_mem: 8MB
+      maintenance_work_mem: 128MB
+      max_connections: "600"
+      idle_in_transaction_session_timeout: 10min
+      temp_file_limit: 2GB
+      max_wal_size: 1GB
+    pg_hba:
+      - host sameuser all all scram-sha-256
+      - host postgres all all scram-sha-256
+      - host all all all reject
+  managed:
+    roles: []
+  monitoring:
+    enablePodMonitor: false
+    customQueriesConfigMap:
+      - name: saas-shared-db-metrics
+        key: queries
+  storage:
+    storageClass: hmlab-lvm
+    size: 10Gi
+  # kfc's Staging used 74-87 MiB as its own server.
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {cpu: "2", memory: 1Gi}
+---
+# Who may reach a shared SaaS server on 5432: only pods the portal labels for that server
+# (hmlab.io/shared-database: <server>), which are a client's Odoo pods and its build, backup, restore and move Jobs.
+# Also its own instances (replication), the operator and Prometheus. project-default-deny-ingress denies the rest.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: saas-db-1
+  namespace: hmlab-projects
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: saas-db-1}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: saas-db-1}
+    - from:
+        - podSelector:
+            matchLabels: {hmlab.io/shared-database: saas-db-1}
+      ports: [{port: 5432, protocol: TCP}]
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: cnpg-system}
+      ports: [{port: 8000, protocol: TCP}]
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: hmlab-monitoring}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: prometheus}
+      ports: [{port: 9187, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: saas-staging-db-1
+  namespace: hmlab-projects
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: saas-staging-db-1}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {hmlab.io/shared-database: saas-staging-db-1}
+      ports: [{port: 5432, protocol: TCP}]
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: cnpg-system}
+      ports: [{port: 8000, protocol: TCP}]
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: hmlab-monitoring}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: prometheus}
+      ports: [{port: 9187, protocol: TCP}]
+---
+# Database pods in hmlab-projects may otherwise reach only DNS, the API server and each other
+# (project-database-egress); the Production servers also archive WAL and base backups to RustFS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: saas-shared-db-backup-egress
+  namespace: hmlab-projects
+spec:
+  podSelector:
+    matchLabels: {hmlab.io/shared-database: saas, hmlab.io/shared-database-kind: production}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: {cidr: 10.0.0.54/32}
+      ports: [{port: 9000, protocol: TCP}]
+---
+# WAL archive and nightly base backups of every Production server, kept 30 days like the other important
+# databases. Each server writes under saas-shared-db/<server>/. One client is restored from it by recovering the
+# server into a temporary cluster and copying that one database (runbook in docs/SAAS-SHARED-DATABASE.md); the
+# client's daily logical backup (portal-project-backups/) stays the first choice.
+# No trailing slash after the folder: Barman adds its own and RustFS rejects "//" listings (PR 718).
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: saas-shared-db-rustfs
+  namespace: hmlab-projects
+spec:
+  retentionPolicy: "30d"
+  configuration:
+    destinationPath: s3://hmlab-postgres/saas-shared-db
+    endpointURL: https://10.0.0.54:9000
+    endpointCA:
+      name: saas-shared-db-rustfs
+      key: ca.crt
+    s3Credentials:
+      accessKeyId:
+        name: saas-shared-db-rustfs
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: saas-shared-db-rustfs
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+  instanceSidecarConfiguration:
+    resources:
+      requests: {cpu: 10m, memory: 128Mi}
+      limits: {memory: 512Mi}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: saas-db-1-daily
+  namespace: hmlab-projects
+spec:
+  # 23:30 UTC = 01:30 Cairo, before the 02:00 Cairo database backups and the 03:00 project backups.
+  schedule: "0 30 23 * * *"
+  immediate: true
+  backupOwnerReference: none
+  cluster:
+    name: saas-db-1
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+---
+# Per-database figures for the alerts below and the Store Admin flags (later PR). CloudNativePG's default metrics
+# already give size (cnpg_pg_database_size_bytes), connections (cnpg_backends_total) and transactions
+# (cnpg_pg_stat_database_*) per datname; this adds query time per database from pg_stat_statements.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: saas-shared-db-metrics
+  namespace: hmlab-projects
+  labels:
+    cnpg.io/reload: ""
+data:
+  queries: |
+    saas_db_statements:
+      query: |
+        SELECT d.datname,
+               COALESCE(sum(s.total_exec_time), 0) / 1000 AS exec_seconds,
+               COALESCE(sum(s.calls), 0) AS calls
+        FROM pg_database d
+        LEFT JOIN pg_stat_statements s ON s.dbid = d.oid
+        WHERE d.datname LIKE 'saas\_%'
+        GROUP BY d.datname
+      target_databases: ["postgres"]
+      predicate_query: "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements')"
+      metrics:
+        - datname: {usage: LABEL, description: Client database}
+        - exec_seconds: {usage: COUNTER, description: Total statement execution time in seconds}
+        - calls: {usage: COUNTER, description: Statements executed}
+---
+# Thresholds from the approved plan (docs/SAAS-SHARED-DATABASE.md, "Monitoring"). Placement, memory growth and
+# moves are done by the portal (later PRs); these alerts say when they could not, or when a client outgrew the plan.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: saas-shared-db
+  namespace: hmlab-monitoring
+  labels:
+    release: hmlab-monitor
+spec:
+  groups:
+    - name: saas-shared-db-clients
+      rules:
+        - alert: HMLABSaasClientDatabaseLarge
+          expr: max by (cnpg_cluster, datname) (cnpg_pg_database_size_bytes{namespace="hmlab-projects",cnpg_cluster=~"saas-db-[0-9]+",datname=~"saas_.+"}) > 15 * 1024 * 1024 * 1024
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: A SaaS client database on a shared server is above 15 GiB.
+            description: >-
+              {{ $labels.datname }} on {{ $labels.cnpg_cluster }} is {{ $value | humanize1024 }}B. Suggest a bigger plan;
+              above 20 GiB it should move to its own database.
+        - alert: HMLABSaasClientOutgrewShared
+          expr: max by (cnpg_cluster, datname) (cnpg_pg_database_size_bytes{namespace="hmlab-projects",cnpg_cluster=~"saas-db-[0-9]+",datname=~"saas_.+"}) > 20 * 1024 * 1024 * 1024
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: A SaaS client database is above 20 GiB; move it to its own database.
+            description: '{{ $labels.datname }} on {{ $labels.cnpg_cluster }} is {{ $value | humanize1024 }}B. Use "Move to own database" in Store Admin.'
+        - alert: HMLABSaasClientConnectionsHigh
+          expr: sum by (cnpg_cluster, datname) (cnpg_backends_total{namespace="hmlab-projects",cnpg_cluster=~"saas-(staging-)?db-[0-9]+",datname=~"saas_.+"}) > 20
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A SaaS client is using over 20 of its 24 database connections.
+            description: '{{ $labels.datname }} on {{ $labels.cnpg_cluster }} has {{ $value }} connections. Check for stuck jobs or crons.'
+        # Over 30% of the server's query time for an hour. The plan's "3 days in a week" is counted by the portal.
+        - alert: HMLABSaasClientHeavyLoad
+          expr: >-
+            sum by (cnpg_cluster, datname) (rate(cnpg_saas_db_statements_exec_seconds{namespace="hmlab-projects",cnpg_cluster=~"saas-db-[0-9]+"}[1h]))
+            / on (cnpg_cluster) group_left
+            sum by (cnpg_cluster) (rate(cnpg_saas_db_statements_exec_seconds{namespace="hmlab-projects",cnpg_cluster=~"saas-db-[0-9]+"}[1h]))
+            > 0.3
+            and on (cnpg_cluster)
+            sum by (cnpg_cluster) (rate(cnpg_saas_db_statements_exec_seconds{namespace="hmlab-projects",cnpg_cluster=~"saas-db-[0-9]+"}[1h])) > 0.05
+          for: 1h
+          labels:
+            severity: info
+          annotations:
+            summary: One SaaS client is using over 30% of a shared server's query time.
+            description: '{{ $labels.datname }} on {{ $labels.cnpg_cluster }}. If this repeats on 3 days in a week, move it to its own database.'
+    - name: saas-shared-db-servers
+      rules:
+        # The portal adds memory at 80% of the request (up to its ceiling); 90% for 30 minutes means it could not.
+        - alert: HMLABSaasSharedDatabaseMemoryHigh
+          expr: >-
+            max by (pod) (container_memory_working_set_bytes{namespace="hmlab-projects",container="postgres",pod=~"saas-(staging-)?db-[0-9]+-[0-9]+"})
+            / max by (pod) (kube_pod_container_resource_requests{namespace="hmlab-projects",container="postgres",pod=~"saas-(staging-)?db-[0-9]+-[0-9]+",resource="memory"}) > 0.9
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: A shared SaaS database instance is using over 90% of its memory request.
+            description: '{{ $labels.pod }} is at the memory ceiling or could not be resized. Raise the ceiling or open a new server.'
+        - alert: HMLABSaasSharedDatabaseDiskHigh
+          expr: >-
+            max by (persistentvolumeclaim) (kubelet_volume_stats_used_bytes{namespace="hmlab-projects",persistentvolumeclaim=~"saas-(staging-)?db-[0-9]+-[0-9]+(-wal)?"}
+            / kubelet_volume_stats_capacity_bytes{namespace="hmlab-projects",persistentvolumeclaim=~"saas-(staging-)?db-[0-9]+-[0-9]+(-wal)?"}) > 0.75
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A shared SaaS database volume is over 75% full.
+            description: '{{ $labels.persistentvolumeclaim }} is {{ $value | humanizePercentage }} full. Grow it by 20 GiB (hmlab-lvm is growable).'
+        - alert: HMLABSaasSharedDatabaseNoStandby
+          expr: max by (cnpg_cluster) (cnpg_pg_replication_streaming_replicas{namespace="hmlab-projects",cnpg_cluster=~"saas-db-[0-9]+"}) < 1
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: A shared SaaS Production server has no streaming standby.
+            description: Every client on {{ $labels.cnpg_cluster }} depends on it; restore its standby before the primary fails.
+        - alert: HMLABSaasSharedDatabaseWalArchiveFailing
+          expr: >-
+            max by (cnpg_cluster) (cnpg_pg_stat_archiver_last_failed_time{namespace="hmlab-projects",cnpg_cluster=~"saas-db-[0-9]+"})
+            > max by (cnpg_cluster) (cnpg_pg_stat_archiver_last_archived_time{namespace="hmlab-projects",cnpg_cluster=~"saas-db-[0-9]+"})
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: WAL archiving to RustFS is failing on a shared SaaS server.
+            description: Point-in-time recovery of {{ $labels.cnpg_cluster }} stops at the last archived WAL. Check the ObjectStore and the saas-shared-db-rustfs key.
+        - alert: HMLABSaasSharedDatabaseBackupMissing
+          expr: (time() - max by (cnpg_cluster) (cnpg_collector_last_available_backup_timestamp{namespace="hmlab-projects",cnpg_cluster=~"saas-db-[0-9]+"})) > 26 * 3600
+          for: 30m
+          labels:
+            severity: critical
+          annotations:
+            summary: A shared SaaS server has no base backup from the last 26 hours.
+            description: Check ScheduledBackup {{ $labels.cnpg_cluster }}-daily and the Barman plugin logs.

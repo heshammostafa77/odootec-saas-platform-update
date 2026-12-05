@@ -142,9 +142,9 @@ sys.exit(0 if ok else 'The workload policy must admit digest-pinned project-deps
                side && /^      limits: \{memory: / {ok=1}
                END { if (kind) print ns, ok }' \
     providers/hmlab/manifests/postgres-backup-store.yaml providers/hmlab/manifests/demos/backups.yaml apps/store/infra/hmlab-backup.yaml \
-    providers/hmlab/manifests/demos/shared-database.yaml)
-  [ "$(printf '%s\n' "$stores" | grep -c ' 1$')" = 5 ] && ! printf '%s\n' "$stores" | grep -q ' 0$' ||
-    { echo "Every HMLAB Barman ObjectStore (5 expected) must set a sidecar memory limit:"; printf '%s\n' "$stores"; exit 1; }
+    providers/hmlab/manifests/demos/shared-database.yaml providers/hmlab/manifests/saas/shared-databases.yaml)
+  [ "$(printf '%s\n' "$stores" | grep -c ' 1$')" = 6 ] && ! printf '%s\n' "$stores" | grep -q ' 0$' ||
+    { echo "Every HMLAB Barman ObjectStore (6 expected) must set a sidecar memory limit:"; printf '%s\n' "$stores"; exit 1; }
   # Portal workload admission policy (security review N7, workload-policy.yaml): it must render for
   # both HMLAB portals, and every image their values name must be on its allow list.
   for target in "platform-setup hmlab-platform environments/hmlab/values-hmlab.yaml environments/hmlab/values-hmlab-github.yaml environments/hmlab/values-hmlab-platform-modules.yaml" \

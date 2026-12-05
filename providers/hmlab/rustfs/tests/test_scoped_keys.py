@@ -19,6 +19,12 @@ class ScopedKeysTest(unittest.TestCase):
             if namespace not in ('hmlab-platform',):
                 self.assertNotIn('platform-db/', prefixes, namespace)
 
+    def test_shared_saas_servers_get_their_own_secret_and_only_their_prefix(self):
+        self.assertEqual(scoped_keys.target('hmlab-projects'), ('hmlab-projects', 'hmlab-rustfs'))
+        self.assertEqual(scoped_keys.target('hmlab-projects/saas-shared-db-rustfs'), ('hmlab-projects', 'saas-shared-db-rustfs'))
+        self.assertEqual(scoped_keys.SCOPES['hmlab-projects/saas-shared-db-rustfs'], ('hmlab-saas-shared-db', ['saas-shared-db/']))
+        self.assertNotIn('saas-shared-db/', scoped_keys.SCOPES['hmlab-projects'][1])
+
     def test_policy_only_names_its_prefixes_and_no_admin_or_bucket_config_actions(self):
         statements = scoped_keys.policy(['a/', 'b/'])['Statement']
         actions = {action for statement in statements for action in statement['Action']}

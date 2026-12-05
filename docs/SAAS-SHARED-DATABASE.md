@@ -1,0 +1,102 @@
+# Shared PostgreSQL for managed SaaS clients
+
+Status: plan approved by Hesham on 2026-12-05 (cap of 25 clients per server, move the 4 existing clients after a
+test client passes, automatic move to an own database on a plan upgrade above 15 users or to Dedicated hosting).
+Plan: https://claude.ai/artifact/M91xoY4o4DHnt8kZn3NDkb. Built in steps; nothing is applied until Hesham approves
+each step. Git Projects, Dedicated hosting and clients on Odoo 18 or 19 keep their own database.
+
+It follows the shared demo database (`docs/demos-portal/SHARED-DATABASE.md`), with Production settings.
+
+## Phase 0 measurements (2026-12-05, read-only, 7 days)
+
+| Client | Environment | Database size | PostgreSQL memory avg / max | CPU avg | Max connections |
+| --- | --- | --- | --- | --- | --- |
+| kfc | Production | 65 MB | 114 / 127 MiB | 14m | 4 |
+| kfc | Staging | 62 MB | 74 / 87 MiB | 14m | 2 |
+| zara | Production | 60 MB | 111 / 121 MiB | 14m | 4 |
+| client-1 | Production | 61 MB | 113 / 154 MiB | 13m | 3 |
+| clent-2 | Production | 61 MB | 113 / 170 MiB | 13m | 4 |
+
+All run Odoo 20.0 Enterprise and PostgreSQL 18.6, one instance each, on k8s-w01, booking 150m CPU and 1 GiB each
+(Staging 50m / 256 MiB). None uses Barman: each has a nightly `<project>-daily` CronJob that writes to its
+`-build-backups` volume. CNPG 1.30.1, Barman Cloud plugin 0.15.1. Raw outputs: `~/claude_folder/saas-shared-db-phase0/`
+on Hesham's Mac.
+
+## Servers (PR 1: `providers/hmlab/manifests/saas/shared-databases.yaml`)
+
+| | saas-db-1 (Production) | saas-staging-db-1 (Staging) |
+| --- | --- | --- |
+| Instances | 2, on different workers, synchronous `preferred` | 1 |
+| Clients | up to 25 (`hmlab.io/client-cap`) | up to 40 |
+| Memory booked / limit per instance | 1.5 / 2 GiB, grown by the portal at 80% (later PR) | 512 MiB / 1 GiB |
+| CPU booked / limit per instance | 250m / 4 | 100m / 2 |
+| Disk | 15 GiB data + 5 GiB WAL, growable `hmlab-lvm` | 10 GiB |
+| Backups | Barman WAL archive + nightly base backup (23:30 UTC = 01:30 Cairo) to `s3://hmlab-postgres/saas-shared-db`, 30 days | none (rebuilt from Production) |
+
+The servers live in `hmlab-projects`, next to the clients' Odoo pods, because CloudNativePG reads each managed
+role's password from a Secret in the Cluster's namespace, and Odoo reads the same Secret (`<project>-shared-db`).
+
+Isolation, as on demos: `pg_hba` lets a login open only the database with its own name (`saas_<project>`) and
+`postgres` (Odoo's start-up check), and rejects the rest; no superuser access; each login is a CNPG managed role
+without createdb, createrole, replication or bypassrls. Only pods the portal labels
+`hmlab.io/shared-database: <server>` reach port 5432 (network policy). Odoo 20 keeps its bus and cron notifications in
+its own database (`PGDATABASE_SYSTEM`); that is why Odoo 18 and 19 clients stay on their own cluster.
+
+Per-client limits (set on the login by the portal, later PR): 24 connections on the login and database, Odoo
+`db_maxconn` 16, `statement_timeout` 5 minutes (backup, restore, upgrade and move jobs set 0 for their session),
+`work_mem` 8 MB, `temp_file_limit` 2 GB. Server-wide: `idle_in_transaction_session_timeout` 10 minutes,
+`max_connections` 600 (25 x 24).
+
+## Alerts (PrometheusRule `saas-shared-db`)
+
+| Alert | Fires when |
+| --- | --- |
+| HMLABSaasClientDatabaseLarge | a client database is over 15 GiB for 1 hour |
+| HMLABSaasClientOutgrewShared | a client database is over 20 GiB for 1 hour (move it to its own database) |
+| HMLABSaasClientConnectionsHigh | a client uses over 20 connections for 15 minutes |
+| HMLABSaasClientHeavyLoad | a client takes over 30% of a server's query time for 1 hour (`pg_stat_statements`, custom metric `cnpg_saas_db_statements_exec_seconds`) |
+| HMLABSaasSharedDatabaseMemoryHigh | an instance is over 90% of its memory request for 30 minutes |
+| HMLABSaasSharedDatabaseDiskHigh | a data or WAL volume is over 75% full |
+| HMLABSaasSharedDatabaseNoStandby | a Production server has no streaming standby for 15 minutes |
+| HMLABSaasSharedDatabaseWalArchiveFailing | WAL archiving to RustFS fails for 15 minutes |
+| HMLABSaasSharedDatabaseBackupMissing | no base backup in 26 hours |
+
+## Creating the servers (each step needs Hesham's approval)
+
+1. `python3 providers/hmlab/rustfs/scoped_keys.py apply hmlab-projects/saas-shared-db-rustfs` with the RustFS admin
+   key in the environment (see the script). It creates the Secret `saas-shared-db-rustfs` with a key that reaches only
+   `saas-shared-db/`; it does not touch other Secrets.
+2. `kubectl apply -f providers/hmlab/manifests/saas/shared-databases.yaml` (first creation only). Wait for
+   `saas-db-1` 2/2 and `saas-staging-db-1` 1/1 ready, the first base backup completed, WAL archiving working
+   (`kubectl get cluster saas-db-1 -n hmlab-projects -o jsonpath='{.status.conditions}'`) and the retention check
+   clean in the plugin log.
+3. No client uses the servers until the portal code (later PRs) is deployed and turned on.
+
+Never `kubectl apply` a Cluster document again once a client exists: its `managed.roles: []` would remove the client
+logins. Patch only the fields that change and keep the file in step. Apply the other documents on their own.
+
+Rollback before any client: `kubectl delete -f` the file (removes both servers, their policies, alerts and
+ScheduledBackup), then delete the `saas-shared-db/` prefix in RustFS if wanted.
+
+## Restoring one client from Barman
+
+The client's daily logical backup stays the first choice for one client. To restore one client to a point in time:
+
+1. Create a temporary Cluster `saas-db-1-restore` in `hmlab-projects` with `bootstrap.recovery` from the
+   `saas-shared-db-rustfs` ObjectStore (`serverName: saas-db-1`, `recoveryTarget.targetTime`), one instance,
+   `enableSuperuserAccess: false`, and no WAL archiver (so it does not write into the live server's archive).
+2. Once it is ready, `pg_dump -Fc` the client's database from it, and restore that dump with the portal's normal
+   restore path (it stops Odoo, restores and starts Odoo).
+3. Delete the temporary Cluster and its volume.
+
+This runbook is tested once during the HMLAB rollout (phase 3).
+
+## Next PRs
+
+2. Server catalog, placement, cap and automatic new server; Store Admin list.
+3. SaaS provisioning on a shared server (login, database, Secret, limits, pod labels, egress policy, Odoo settings);
+   Staging on the Staging server.
+4. Daily backups and rollback snapshots to RustFS for shared clients (today they write to the `-build-backups` volume);
+   builds, Shell, restore and delete with the client's own login.
+5. Move engine (own to shared, shared to own, between servers), Store Admin action, automatic move on upgrade.
+6. Per-client metrics and Store Admin flags; docs.
