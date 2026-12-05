@@ -41,9 +41,17 @@ export function sharedDatabaseSupports(version) {
   return Number.isInteger(major) && major >= 20;
 }
 
-// The login and database name of a demo in the shared cluster: demo_ + the project name, '-' → '_'.
-export function sharedDatabaseRole(project) {
+// Shared SaaS servers (saas-shared-database.mjs, docs/SAAS-SHARED-DATABASE.md) are saas-db-N and saas-staging-db-N.
+export const saasSharedServer = cluster => /^saas-(staging-)?db-[1-9][0-9]{0,2}$/.test(cluster ?? '');
+
+// The login and database name in a shared cluster, '-' → '_': demo_ + the project name on the demo cluster; on a
+// shared SaaS server the environment name itself, which already starts with saas- (saas_<id>, saas_<id>_stg_<hash>).
+export function sharedDatabaseRole(project, cluster) {
   if (!namePattern.test(project)) throw Error('Invalid project name for a shared database.');
+  if (saasSharedServer(cluster)) {
+    if (!project.startsWith('saas-') || project.length > 63) throw Error('Invalid SaaS environment name for a shared database.');
+    return project.replaceAll('-', '_');
+  }
   return 'demo_' + project.replaceAll('-', '_');
 }
 
@@ -52,7 +60,7 @@ export function sharedDatabaseRole(project) {
 export function databaseTarget(environment, data, project = environment) {
   const cluster = environment === project && data?.sharedDatabase;
   if (!cluster) return { shared: false, cluster: environment + '-db', host: environment + '-db-rw', name: 'odoo', user: 'odoo', secret: environment + '-db-app' };
-  const role = sharedDatabaseRole(environment);
+  const role = sharedDatabaseRole(environment, cluster);
   return { shared: true, cluster, host: cluster + '-rw', name: role, user: role, secret: environment + '-shared-db', resource: environment + '-db' };
 }
 export const databaseClusterPath = (namespace, target) => api + namespace + '/clusters/' + target.cluster;
@@ -68,7 +76,7 @@ export function deploymentDatabase(env = []) {
 const roleSpec = (target, settings) => ({
   name: target.user, ensure: 'present', login: true, inherit: true, connectionLimit: settings.connectionLimit,
   superuser: false, createdb: false, createrole: false, replication: false, bypassrls: false,
-  comment: 'Demo ' + target.resource.slice(0, -3) + ' (shared demo database)',
+  comment: (saasSharedServer(target.cluster) ? 'SaaS client ' : 'Demo ') + target.resource.slice(0, -3) + ' (shared database)',
   passwordSecret: { name: target.secret }
 });
 
@@ -107,8 +115,9 @@ export async function ensureSharedDatabase(kubernetes, namespace, target, settin
     if (current?.ensure === 'present' && current.passwordSecret?.name === target.secret) return null;
     return [...roles.filter(role => role.name !== target.user), roleSpec(target, settings)];
   });
+  // hmlab.io/shared-database names the server: the shared SaaS servers count their clients by it (saas-shared-database.mjs).
   const database = await kubernetes(api + namespace + '/databases', { apiVersion: 'postgresql.cnpg.io/v1', kind: 'Database',
-    metadata: { name: target.resource, labels },
+    metadata: { name: target.resource, labels: { ...labels, 'hmlab.io/shared-database': target.cluster } },
     spec: { name: target.name, owner: target.user, cluster: { name: target.cluster }, ensure: 'present',
       databaseReclaimPolicy: 'delete', connectionLimit: settings.connectionLimit } });
   if (database.status === 409) {
@@ -229,4 +238,15 @@ export function sharedDatabaseMemory({ kubernetes, settings, namespace, promethe
     return next;
   }
   return { check };
+}
+
+// A shared SaaS server admits a client's pods on 5432 through one policy per client (NetworkPolicies add up): its
+// Odoo pods (hmlab.io/project) and its build, backup and import Jobs (hmlab.io/job-database), nothing else. The
+// demo cluster's own policy admits every demo pod instead (providers/hmlab/manifests/demos/shared-database.yaml).
+export const sharedAccessPolicyName = environment => environment + '-shared-db-access';
+export function sharedAccessPolicySpec(environment, cluster) {
+  return { podSelector: { matchLabels: { 'cnpg.io/cluster': cluster } }, policyTypes: ['Ingress'],
+    ingress: [{ from: [{ podSelector: { matchLabels: { [projectLabel]: environment } } },
+      { podSelector: { matchLabels: { 'hmlab.io/job-database': environment } } }],
+    ports: [{ port: 5432, protocol: 'TCP' }] }] };
 }

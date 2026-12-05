@@ -20,7 +20,9 @@ const serverName = /^(saas-db|saas-staging-db)-([1-9][0-9]{0,2})$/;
 //   maxServers: per kind, a guard against a loop creating servers.
 //   maxDiskRatio: a server above this share of its data volume takes no new clients (needs prometheusUrl).
 //   autoCreate: false leaves creating servers to an administrator (the list still shows it is needed).
-const keys = ['enabled', 'cap', 'stagingCap', 'reserve', 'maxServers', 'maxDiskRatio', 'autoCreate', 'connectionLimit'];
+//   provisionNew: new Odoo 20+ SaaS clients get their Production database on a shared server (off by default; the
+//     test client goes first, docs/SAAS-SHARED-DATABASE.md). Restores, Odoo 18/19 and Dedicated keep their own.
+const keys = ['enabled', 'cap', 'stagingCap', 'reserve', 'maxServers', 'maxDiskRatio', 'autoCreate', 'connectionLimit', 'provisionNew'];
 export function saasSharedDatabaseSettings(input) {
   if (input === undefined || input === null || input.enabled === false) return null;
   if (typeof input !== 'object' || Array.isArray(input) || input.enabled !== true || Object.keys(input).some(key => !keys.includes(key)))
@@ -33,10 +35,11 @@ export function saasSharedDatabaseSettings(input) {
   const maxDiskRatio = input.maxDiskRatio ?? 0.7;
   if (typeof maxDiskRatio !== 'number' || maxDiskRatio < 0.3 || maxDiskRatio > 0.9)
     throw Error('github.saasSharedDatabase.maxDiskRatio must be between 0.3 and 0.9.');
-  if (![undefined, true, false].includes(input.autoCreate)) throw Error('github.saasSharedDatabase.autoCreate must be true or false.');
+  for (const key of ['autoCreate', 'provisionNew'])
+    if (![undefined, true, false].includes(input[key])) throw Error('github.saasSharedDatabase.' + key + ' must be true or false.');
   return { cap: value('cap', 25, 20, 30), stagingCap: value('stagingCap', 40, 10, 60), reserve: value('reserve', 3, 1, 10),
     maxServers: value('maxServers', 10, 1, 50), connectionLimit: value('connectionLimit', 24, 5, 100), maxDiskRatio,
-    autoCreate: input.autoCreate !== false };
+    autoCreate: input.autoCreate !== false, provisionNew: input.provisionNew === true };
 }
 
 const healthy = cluster => cluster.status?.phase === 'Cluster in healthy state' &&
@@ -175,7 +178,8 @@ export function saasSharedDatabases({ kubernetes, namespace, settings, prometheu
   const list = () => listSharedServers(kubernetes, namespace, settings, { diskRatio });
   async function report() {
     const servers = await list();
-    return { settings: { cap: settings.cap, stagingCap: settings.stagingCap, reserve: settings.reserve, autoCreate: settings.autoCreate },
+    return { settings: { cap: settings.cap, stagingCap: settings.stagingCap, reserve: settings.reserve, autoCreate: settings.autoCreate,
+      provisionNew: settings.provisionNew },
       servers, plans: Object.keys(kinds).map(kind => capacityPlan(servers, kind, settings)) };
   }
   async function check() {

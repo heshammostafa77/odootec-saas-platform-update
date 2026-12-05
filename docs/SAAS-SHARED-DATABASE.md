@@ -115,11 +115,36 @@ Setting `github.saasSharedDatabase` (HMLAB: `{enabled: true, cap: 25, stagingCap
 Deploy: platform-setup only (no new terminal-assets module). With the setting on and fewer than 22 clients nothing is
 created; the controller only reads.
 
+## New clients on a shared server (PR 3)
+
+Switch: `github.saasSharedDatabase.provisionNew` (default `false`). Turn it on for one test client first, then leave
+it on. With it off nothing changes for new clients.
+
+- At order time (`reserveManagedProject`) a new Odoo 20+ client that is not a restore gets the server from
+  `placement('production')` and stores it as `sharedDatabase` on its project record. With no room the order answers
+  503 with "a new one is starting, retry". Odoo 18/19, restores and Dedicated keep their own cluster.
+- Provisioning (`project-workload.mjs`, shared with demos, `shared-database.mjs`): Secret `<env>-shared-db`, a managed
+  login and a `Database` both named after the environment with `_` (`saas_<id>`), connection limit 24, label
+  `hmlab.io/shared-database=<server>` on the Database, and NetworkPolicy `<env>-shared-db-access` that admits only
+  the client's own pods (`hmlab.io/project`) and jobs (`hmlab.io/job-database`) to the server on 5432. Odoo gets
+  `HOST=<server>-rw`, `USER`/`HMLAB_DATABASE=saas_<id>` and `PGDATABASE_SYSTEM` (Odoo 20). The order waits for the
+  Database to be applied before the first build.
+- Everything that used `<env>-db-rw` / `odoo` now follows the client's target: daily and manual backups
+  (`project-backups.mjs`, backups record `database: saas_<id>`; old `odoo` backups stay restorable), imports and
+  restores (`project-imports.mjs`, `import-worker.py`), the fresh Staging copy (`builds.mjs` reads Production's
+  Odoo env), the Staging fork import (`project-workload.mjs`) and the Shell (`psql`/`odoo-bin shell` use
+  `$HMLAB_DATABASE`).
+- Staging copies still get their own small cluster in this PR: their names are too long for the shared login
+  pattern. Staging on `saas-staging-db-N` comes next.
+- Delete drops the client's Database, login and Secret, then both policies (`project-delete.mjs`).
+- RBAC: Databases get, list, create, delete.
+
+Known gaps (follow-ups): per-login `statement_timeout`/`work_mem`, per-client metrics (PR 6), Production size page
+and runtime facts show the server, not the client.
+
 ## Next PRs
 
-3. SaaS provisioning on a shared server (login, database, Secret, limits, pod labels, egress policy, Odoo settings);
-   Staging on the Staging server.
-4. Daily backups and rollback snapshots to RustFS for shared clients (today they write to the `-build-backups` volume);
-   builds, Shell, restore and delete with the client's own login.
+3b. Staging copies on the Staging server.
+4. Daily backups and rollback snapshots to RustFS for shared clients (today they write to the `-build-backups` volume).
 5. Move engine (own to shared, shared to own, between servers), Store Admin action, automatic move on upgrade.
 6. Per-client metrics and Store Admin flags; docs.

@@ -9,7 +9,9 @@ import { selectedRelease } from './odoo-releases.mjs';
 import { developmentResources } from './development-instances.mjs';
 import { odooRuntime } from './odoo-runtime.mjs';
 import { databaseImportPolicyName, databaseImportPolicySpec, databasePolicyName, databasePolicySpec } from './database-policy.mjs';
-import { databaseTarget, ensureSharedDatabase, sharedDatabaseSettings, sharedDatabaseSupports } from './shared-database.mjs';
+import { databaseTarget, deploymentDatabase, ensureSharedDatabase, saasSharedServer, sharedAccessPolicyName, sharedAccessPolicySpec,
+  sharedDatabaseSettings, sharedDatabaseSupports } from './shared-database.mjs';
+import { saasSharedDatabaseSettings } from './saas-shared-database.mjs';
 
 const projectLabel = 'hmlab.io/project';
 
@@ -67,10 +69,19 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   let pullSecrets = release.imagePullSecret ? [{ name: release.imagePullSecret }] : [];
   // A Development branch with its own Odoo version (branch-releases.mjs) uses that catalog release's image, addons
   // path, shared-state module and pull secret instead of Production's.
+  // Where Production's database is: its own cluster, or its login and database on a shared SaaS server. A Staging
+  // copy imports from there with Production's login.
+  let sourceDatabase = sourceProject && { host: sourceProject + '-db-rw', user: 'odoo', name: 'odoo', secret: sourceProject + '-db-app',
+    cluster: sourceProject + '-db', shared: false };
   if (sourceProject && settings.buildsEnabled && !(development && pilot.developmentRelease) && !pilot.stagingRehearsal) {
     const source = await kubernetes('/apis/apps/v1/namespaces/' + namespace + '/deployments/' + sourceProject + '-odoo');
     const pod = source.data?.spec?.template?.spec;
     const app = pod?.containers.find(container => container.name === 'odoo');
+    const live = deploymentDatabase(app?.env);
+    if (live.shared) {
+      if (!live.host?.endsWith('-rw') || !live.secret) throw new Error('Could not determine the Production database for this Staging fork.');
+      sourceDatabase = { ...live, cluster: live.host.slice(0, -3) };
+    }
     const paths = app?.args?.find(arg => arg.startsWith('--addons-path='))?.slice('--addons-path='.length).split(',');
     const module = pod?.volumes?.find(volume => volume.name === 'module')?.configMap?.name;
     if (source.status !== 200 || !app?.image || !paths?.length || (!module && !paths.includes('/opt/hmlab/addons'))) {
@@ -109,13 +120,16 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   };
   const secret = tenantSecretName(name);
   const database = name + '-db';
-  // A demo created on the shared demo database (shared-database.mjs) has its own login and database in that
-  // cluster instead of a cluster of its own. Everything else keeps <environment>-db with database and login odoo.
+  // A demo created on the shared demo database (shared-database.mjs), or a SaaS client placed on a shared SaaS server
+  // (saas-shared-database.mjs), has its own login and database in that cluster instead of a cluster of its own.
+  // Everything else keeps <environment>-db with database and login odoo.
   const target = development || sourceProject ? databaseTarget(name, null) : databaseTarget(name, pilot.record?.data);
-  const shared = target.shared && sharedDatabaseSettings(config.demos?.sharedDatabase ?? {enabled:true, cluster:target.cluster});
-  if (target.shared && !shared) throw new Error('The shared demo database is not configured.');
-  if (target.shared && !settings.buildsEnabled) throw new Error('The shared demo database needs push builds.');
-  if (target.shared && !sharedDatabaseSupports(release.version)) throw new Error('The shared demo database needs Odoo 20 or later.');
+  const saasServer = target.shared && saasSharedServer(target.cluster);
+  const shared = target.shared && (saasServer ? saasSharedDatabaseSettings(config.saasSharedDatabase)
+    : sharedDatabaseSettings(config.demos?.sharedDatabase ?? {enabled:true, cluster:target.cluster}));
+  if (target.shared && !shared) throw new Error('The shared database is not configured.');
+  if (target.shared && !settings.buildsEnabled) throw new Error('The shared database needs push builds.');
+  if (target.shared && !sharedDatabaseSupports(release.version)) throw new Error('The shared database needs Odoo 20 or later.');
   const postgres = target.host;
   const service = name + '-odoo';
   const databaseSelector = { 'cnpg.io/cluster': target.cluster };
@@ -155,11 +169,14 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   // The shared demo database's own policy (providers/hmlab/manifests/demos/shared-database.yaml) admits demo pods.
   if (!development && !target.shared) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
     databasePolicyName(name), { spec: databasePolicySpec(name, settings) });
+  // A shared SaaS server admits this client's pods and Jobs only through this policy.
+  if (saasServer) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
+    sharedAccessPolicyName(name), { spec: sharedAccessPolicySpec(name, target.cluster) });
   if (runtime.smtpEgress) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
     smtpEgressPolicyName(name), { spec: smtpEgressPolicySpec(name) });
   // An upgrade rehearsal Staging starts on an empty database and never reaches Production's: no import, no policy.
   if (sourceProject && !development && !pilot.stagingRehearsal) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
-    databaseImportPolicyName(name), { spec: databaseImportPolicySpec(name, sourceProject) });
+    databaseImportPolicyName(name), { spec: databaseImportPolicySpec(name, sourceProject, sourceDatabase.cluster) });
   await add(core + '/secrets', 'v1', 'Secret', secret, { stringData: {
     ...(!sourceProject && pilot.record?.data.saasOrderId && {
       'saas-login':pilot.record.data.saasEmail, 'saas-company':pilot.record.data.displayName,
@@ -194,7 +211,7 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
       database: 'odoo', owner: 'odoo',
       ...(sourceProject && !pilot.stagingRehearsal && {
         import: {
-          type: 'microservice', databases: ['odoo'], source: { externalCluster: 'production' },
+          type: 'microservice', databases: [sourceDatabase.name], source: { externalCluster: 'production' },
           postImportApplicationSQL: [
             'TRUNCATE hmlab_http_session, hmlab_connect_ticket',
             "DELETE FROM ir_config_parameter WHERE key IN ('hmlab.connect_initialized', 'web.base.url')"
@@ -204,8 +221,8 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
     } },
     ...(sourceProject && !pilot.stagingRehearsal && { externalClusters: [{
       name: 'production',
-      connectionParameters: { host: sourceProject + '-db-rw', user: 'odoo', dbname: 'odoo' },
-      password: { name: sourceProject + '-db-app', key: 'password' }
+      connectionParameters: { host: sourceDatabase.host, user: sourceDatabase.user, dbname: sourceDatabase.name },
+      password: { name: sourceDatabase.secret, key: 'password' }
     }] }),
     storage: { storageClass: settings.storageClass, size: settings.storageSize }
   } });

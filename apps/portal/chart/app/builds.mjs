@@ -496,6 +496,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   // Dumping and restoring a large database takes longer: two more minutes per GiB of a database disk above the default.
   const largeDatabaseSeconds = state => state.checkDatabaseSize ? Math.ceil(quantity(state.checkDatabaseSize) / 2 ** 30) * 120 : 0;
   function copySource(state) {
+    // Builds started before shared SaaS databases recorded no source: Production then has its own cluster.
+    const source = state.sourceDatabase || { host: state.project + '-db-rw', user: 'odoo', name: 'odoo', secret: state.project + '-db-app' };
     // Shared backup lock: waits for a running Production upgrade, never blocks daily backups.
     const command = "find /backups -maxdepth 1 -name '*-source.dump' ! -name '" + state.id + "-source.dump' -delete; " +
       'pg_dump --format=custom --no-owner --no-acl --file=/backups/' + state.id + '-source.tmp; mv /backups/' + state.id + '-source.tmp ' + sourceDump(state) +
@@ -504,8 +506,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       snapshotGuard + "\ncur=c.cursor()\ncur.execute('SELECT pg_database_size(current_database())')\ncheck_space('/backups',cur.fetchone()[0]," +
       quantity(state.backupVolumeSize || settings.buildBackupSize || '10Gi') + ")\ntry: subprocess.run(['sh','-ec'," + JSON.stringify(command) + "],check=True)\nfinally: c.close()";
     return { ...pg(state, command, true), command: ['python3', '-c', script],
-      env: [{ name: 'PGHOST', value: state.project + '-db-rw' }, { name: 'PGUSER', value: 'odoo' }, { name: 'PGDATABASE', value: 'odoo' },
-        secretEnv('PGPASSWORD', state.project + '-db-app', 'password')] };
+      env: [{ name: 'PGHOST', value: source.host }, { name: 'PGUSER', value: source.user }, { name: 'PGDATABASE', value: source.name },
+        secretEnv('PGPASSWORD', source.secret, 'password')] };
   }
   // One transaction instead of one commit per object: on HMLAB volumes every commit waits for a disk flush,
   // so an Odoo dump (thousands of tables, indexes and constraints) restored in 86-183 s object by object and in
@@ -630,8 +632,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     if (!state.development) {
       // The copy Job reads Production only; every other Job uses its own environment's database.
       const database = type === 'copy' ? state.project : state.environment;
-      const shared = type !== 'copy' && productionDatabase(state).shared;
-      await ensureJobDatabasePolicy(k, ns, database, shared ? productionDatabase(state).cluster : undefined);
+      // The copy Job reaches the cluster Production's data is on (state.sourceDatabase), the others their own.
+      const cluster = type === 'copy' ? state.sourceDatabase?.cluster : productionDatabase(state).shared ? productionDatabase(state).cluster : undefined;
+      await ensureJobDatabasePolicy(k, ns, database, cluster);
       podLabels[jobDatabaseLabel] = database;
     }
     // Finished build Jobs (and the pod logs the portal shows) are kept for buildJobRetentionSeconds
@@ -1108,7 +1111,15 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       // Never copy Production's data into an upgrade rehearsal: it runs a newer Odoo version.
       if (state.freshData && (state.fresh || state.environment === state.project || environment.stagingRehearsal)) delete state.freshData;
       if (state.freshData) {
-        const production = await checked('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + state.project + '-db');
+        // Production's database as its Odoo container connects to it: its own cluster, or its login on a shared
+        // SaaS server (docs/SAAS-SHARED-DATABASE.md). The copy job dumps it with that login.
+        const live = deploymentDatabase((await checked('/apis/apps/v1/namespaces/' + ns + '/deployments/' + state.project + '-odoo'))
+          .spec?.template?.spec?.containers?.find(c => c.name === 'odoo')?.env);
+        if (live.shared && (!live.host?.endsWith('-rw') || !live.secret))
+          return save(record, state, 'failed', 'Could not determine the Production database, so no fresh copy was taken.');
+        state.sourceDatabase = live.shared ? { host: live.host, user: live.user, name: live.name, secret: live.secret, cluster: live.host.slice(0, -3), shared: true }
+          : { host: state.project + '-db-rw', user: 'odoo', name: 'odoo', secret: state.project + '-db-app', cluster: state.project + '-db', shared: false };
+        const production = await checked('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + state.sourceDatabase.cluster);
         if (!production.status?.conditions?.some(c => c.type === 'Ready' && c.status === 'True'))
           return save(record, state, 'failed', 'Production PostgreSQL is not ready, so no fresh copy was taken. Retry when Production is healthy.');
       }
@@ -1134,7 +1145,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         // Without an answer the configured sizes stay.
         const read = path => k(path).catch(() => null);
         // A demo on the shared demo database has no disk of its own: the configured check size stays.
-        const own = !databaseTarget(state.freshData ? state.project : state.environment, environment.record.data, state.project).shared;
+        const own = state.freshData ? !state.sourceDatabase?.shared : !databaseTarget(state.environment, environment.record.data, state.project).shared;
         const [claim, cluster] = await Promise.all([objectSnapshots ? null : read(core + '/persistentvolumeclaims/' + state.environment + '-build-backups'),
           own ? read('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + (state.freshData ? state.project : state.environment) + '-db') : null]);
         state.backupVolumeSize = larger(claim?.status === 200 && claim.data?.spec?.resources?.requests?.storage,

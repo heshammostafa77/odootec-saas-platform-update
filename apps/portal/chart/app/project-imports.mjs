@@ -10,6 +10,7 @@ import {ensureJobDatabasePolicy,jobDatabaseLabel} from './job-database-policy.mj
 import {UPGRADE_BACKUP_TYPE} from './production-upgrade.mjs';
 import {importDisks} from './production-size.mjs';
 import {quantity} from './staging-capacity.mjs';
+import {deploymentDatabase} from './shared-database.mjs';
 const terminal=new Set(['completed','failed','rolled_back','recovery_required']);
 const importPhases = {
   uploading: ['INFO', 'Uploading the backup ZIP to private storage.'],
@@ -265,9 +266,14 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     const u=record.productionUpgrade;
     const s=record.rollback&&type!=='rollback'?{...record,revision:record.rollback.to,previous:{...record.previous,template:record.rollback.template}}:
       u&&type!=='rollback'?{...record,version:u.target,revision:u.sha,previous:{...record.previous,template:u.template}}:record;
-    const pilot=await environment(s.project,s.branch),cluster=await checked('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters/'+s.environment+'-db');
-    const pgImage=storage.image||cluster.status?.image||settings.postgresImage;
     const app=s.previous.template.spec.containers.find(c=>c.name==='odoo');
+    // The environment's database as Odoo connects to it: its own cluster (odoo), or its login and database on a
+    // shared SaaS server (docs/SAAS-SHARED-DATABASE.md).
+    const live=deploymentDatabase(app.env);
+    if(live.shared&&(!live.host?.endsWith('-rw')||!live.secret))fail('The environment database could not be determined.',409);
+    const target=live.shared?{...live,cluster:live.host.slice(0,-3)}:{host:s.environment+'-db-rw',user:'odoo',name:'odoo',secret:s.environment+'-db-app',cluster:s.environment+'-db'};
+    const pilot=await environment(s.project,s.branch),cluster=await checked('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters/'+target.cluster);
+    const pgImage=storage.image||cluster.status?.image||settings.postgresImage;
     const codeVolumes=s.previous.template.spec.volumes.filter(v=>['module','custom-addon','runner','bundle','source'].includes(v.name));
     const codeMounts=app.volumeMounts.filter(v=>['module','custom-addon','source'].includes(v.name));
     const odooEnv=[{name:'HOST',value:'127.0.0.1'},{name:'USER',value:'odoo'},{name:'PASSWORD',value:'unused-local-trust'},
@@ -290,19 +296,20 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     }else{
       const archiveKey=type==='apply'?s.prefix+'/validated.zip':s.rollbackKey;
       const archiveSha=type==='apply'?s.report.sha256:s.rollbackSha;
-      const database=[{name:'PGHOST',value:s.environment+'-db-rw'},{name:'PGPASSWORD',valueFrom:{secretKeyRef:{name:s.environment+'-db-app',key:'password'}}},
+      const database=[{name:'PGHOST',value:target.host},{name:'PGUSER',value:target.user},{name:'PGDATABASE',value:target.name},
+        {name:'PGPASSWORD',valueFrom:{secretKeyRef:{name:target.secret,key:'password'}}},
         {name:'IMPORT_APPLY_KEY',value:archiveKey},{name:'IMPORT_APPLY_SHA256',value:archiveSha}];
       const source=s.previous.template.spec.initContainers?.find(c=>c.name==='source');
       pod.initContainers=[...(source?[clone(source)]:[]),worker(s,'restore',pgImage,type,[...database,...secrets(s)],[...mounts,...ca])];
       pod.containers=[worker(s,'connect',app.image,'connect',[
-        ...database,...app.env.filter(e=>['HOST','USER','PASSWORD','HMLAB_SESSION_DSN','HMLAB_CONNECT_PASSWORD'].includes(e.name)),
+        ...database,...app.env.filter(e=>['HOST','USER','PASSWORD','HMLAB_DATABASE','HMLAB_SESSION_DSN','HMLAB_CONNECT_PASSWORD'].includes(e.name)),
         ...(s.managedRestore&&type==='apply'?['LOGIN','PASSWORD'].map(key=>({
           name:'SAAS_'+key,valueFrom:{secretKeyRef:{name:s.environment+'-connect',key:'saas-'+key.toLowerCase()}}
         })):[]),odooEnv.find(e=>e.name==='IMPORT_ADDONS_PATH')],[...mounts,...codeMounts])];
     }
     const labels={'hmlab.io/import-job':'true'};
     if(type!=='validate'){
-      await ensureJobDatabasePolicy(k,ns,s.environment);
+      await ensureJobDatabasePolicy(k,ns,s.environment,target.cluster);
       labels['hmlab.io/import-apply']='true';
       labels[jobDatabaseLabel]=s.environment;
     }

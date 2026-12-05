@@ -26,9 +26,10 @@ export function databasePolicySpec(environment, settings = {}) {
 }
 
 // A Staging fork's initdb import job runs in the new cluster and reads Production once.
-export function databaseImportPolicySpec(environment, sourceProject) {
+// sourceCluster: the cluster Production's database is on (a shared SaaS server for a client placed there).
+export function databaseImportPolicySpec(environment, sourceProject, sourceCluster = sourceProject + '-db') {
   return {
-    podSelector: { matchLabels: { 'cnpg.io/cluster': sourceProject + '-db' } },
+    podSelector: { matchLabels: { 'cnpg.io/cluster': sourceCluster } },
     policyTypes: ['Ingress'],
     ingress: [{ from: [{ podSelector: { matchLabels: { 'cnpg.io/cluster': environment + '-db' } } }],
       ports: [{ port: 5432, protocol: 'TCP' }] }]

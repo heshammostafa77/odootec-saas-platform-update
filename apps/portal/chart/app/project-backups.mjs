@@ -2,6 +2,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {backupStore} from './backup-s3.mjs';
 import {ensureJobDatabasePolicy,jobDatabaseLabel} from './job-database-policy.mjs';
 import {productionBranches} from './production-branch.mjs';
+import {databaseTarget} from './shared-database.mjs';
 const fail=(message,status=409)=>{const e=Error(message);e.status=status;throw e;};
 export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stages=async()=>[],now=()=>Date.now()}) {
   const settings=config.provisioning?.backups;
@@ -15,6 +16,11 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
   // recordUid: the project record that took the backup (none before 2026-11-28); another uid is a deleted namesake's.
   const mine=(entry,pilot)=>!entry?.recordUid||entry.recordUid===pilot.record.metadata?.uid;
   // Production backups stay valid after a Production branch change: the branches that fed this Production before count.
+  // Where the environment's database lives: its own CNPG cluster, or (SaaS Production) a shared server.
+  const targetOf=pilot=>databaseTarget(pilot.project,pilot.parentStateName?null:pilot.record.data);
+  // Backups name the database they came from: 'odoo' in an own cluster, the client's login on a shared server.
+  // Both restore into the current database, so a client moved between the two keeps its backups.
+  const databaseOf=(entry,pilot)=>entry.database==='odoo'||entry.database===targetOf(pilot).name;
   const branchOf=(entry,pilot)=>pilot.parentStateName?entry.branch===pilot.record.data.branch:productionBranches(pilot.record.data).includes(entry.branch);
   async function pilotFor(project,branch) {
     const pilot=(await projects()).find(p=>p.project===project);
@@ -28,21 +34,22 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
     const project=pilot.project;
     const data=pilot.record.data;
     const deployment=await checked('/apis/apps/v1/namespaces/'+ns+'/deployments/'+pilot.workloadDeployment);
-    const cluster=await checked('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters/'+project+'-db');
-    await ensureJobDatabasePolicy(k,ns,project);
+    const target=targetOf(pilot);
+    const cluster=await checked('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters/'+target.cluster);
+    await ensureJobDatabasePolicy(k,ns,project,target.cluster);
     const secret=(name,key)=>({name,valueFrom:{secretKeyRef:{name:settings.existingSecret,key}}});
     return {metadata:{labels:labels(project)},spec:{backoffLimit:1,activeDeadlineSeconds:settings.timeoutSeconds||1800,ttlSecondsAfterFinished:604800,
       template:{metadata:{labels:{'hmlab.io/backup-job':'true','hmlab.io/backup-project':project,[jobDatabaseLabel]:project}},spec:{restartPolicy:'Never',automountServiceAccountToken:false,
         securityContext:{runAsUser:26,runAsGroup:26,fsGroup:26,runAsNonRoot:true,seccompProfile:{type:'RuntimeDefault'}},
         containers:[{name:'backup',image:settings.image||cluster.status?.image||cluster.spec.imageName||config.provisioning.postgresImage,
           command:['python3','/runner/backup.py'],securityContext:{readOnlyRootFilesystem:true,allowPrivilegeEscalation:false,capabilities:{drop:['ALL']}},
-          env:[...Object.entries({PGHOST:project+'-db-rw',PGUSER:'odoo',PGDATABASE:'odoo',BACKUP_PROJECT:project,
+          env:[...Object.entries({PGHOST:target.host,PGUSER:target.user,PGDATABASE:target.name,BACKUP_PROJECT:project,
             BACKUP_BRANCH:pilot.record.data.branch,ODOO_VERSION:pilot.record.data.odooVersion||'20.0',
             BACKUP_REVISION:deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'',BACKUP_TYPE:type,BACKUP_COMMENT:comment,...(createdBy&&{BACKUP_CREATED_BY:createdBy}),...(pilot.record.metadata?.uid&&{BACKUP_RECORD_UID:pilot.record.metadata.uid}),
             BACKUP_ENDPOINT:settings.endpoint,BACKUP_BUCKET:settings.bucket,BACKUP_REGION:settings.region||'us-east-1',BACKUP_PREFIX:settings.prefix,
             AWS_EC2_METADATA_DISABLED:'true',TMPDIR:'/work'}).map(([name,value])=>({name,value})),
             {name:'BACKUP_JOB_NAME',valueFrom:{fieldRef:{fieldPath:"metadata.labels['batch.kubernetes.io/job-name']"}}},
-            {name:'PGPASSWORD',valueFrom:{secretKeyRef:{name:project+'-db-app',key:'password'}}},
+            {name:'PGPASSWORD',valueFrom:{secretKeyRef:{name:target.secret,key:'password'}}},
             secret('ACCESS_KEY_ID',settings.accessKeyIdKey||'ACCESS_KEY_ID'),secret('ACCESS_SECRET_KEY',settings.secretAccessKeyKey||'ACCESS_SECRET_KEY')],
           resources:{requests:{cpu:'50m',memory:'128Mi','ephemeral-storage':'256Mi'},limits:{cpu:'1',memory:'512Mi','ephemeral-storage':settings.scratchSize||'4Gi'}},
           volumeMounts:[{name:'worker',mountPath:'/runner',readOnly:true},{name:'work',mountPath:'/work'},...(settings.caSecret?[{name:'ca',mountPath:'/cert',readOnly:true}]:[])]}],
@@ -71,7 +78,7 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
   }
   function restorable(entry, pilot, retirement) {
     if (!entry || !mine(entry,pilot) || !/^[a-z0-9-]{1,63}$/.test(entry.id) || entry.project!==pilot.project ||
-        !branchOf(entry,pilot) || entry.database!=='odoo' ||
+        !branchOf(entry,pilot) || !databaseOf(entry,pilot) ||
         entry.format!=='odoo-sql-zip' || entry.version!==pilot.record.data.odooVersion ||
         !/^[a-f0-9]{40}$/.test(entry.revision) || !/^[a-f0-9]{64}$/.test(entry.sha256) ||
         !Number.isSafeInteger(entry.size) || entry.size<=0 ||
@@ -154,7 +161,7 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
     const prefix=settings.prefix.replace(/\/$/,'')+'/'+pilot.project+'/'+id;
     const entry=await s3.json(prefix+'.json');
     if(entry.id!==id || entry.project!==pilot.project || entry.branch!==pilot.record.data.branch ||
-       entry.database!=='odoo' || entry.databaseUid!==databaseUid || entry.type!=='final' ||
+       !databaseOf(entry,pilot) || entry.databaseUid!==databaseUid || entry.type!=='final' ||
        entry.format!=='odoo-sql-zip' || entry.key!==prefix+'.zip' ||
        !Number.isSafeInteger(entry.size) || entry.size<=0 || !/^[a-f0-9]{64}$/.test(entry.sha256))
       throw Error('Final backup metadata did not match the subscription database.');
