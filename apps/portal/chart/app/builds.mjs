@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { subscriptionPaused, pausedAnnotation } from './subscriptions.mjs';
 import { ensureJobDatabasePolicy, jobDatabaseLabel } from './job-database-policy.mjs';
-import { databaseTarget, deploymentDatabase } from './shared-database.mjs';
+import { databaseTarget, deploymentDatabase, objectStoreSnapshots } from './shared-database.mjs';
 import { stagingImportState } from './saas-shared-database.mjs';
 import { hardenOdooPod } from './pod-hardening.mjs';
 import { odooRuntime } from './odoo-runtime.mjs';
@@ -440,10 +440,13 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     " old=found[:max(0,len(found)-int(a[1]))]\n for o in old: s3.delete_object(Bucket=b,Key=o['Key'])\n print('Pruned build snapshots:',len(old))\n" +
     "else: sys.exit('Unknown snapshot operation')";
   const store = (...args) => 'python3 -c "$SNAPSHOT_STORE" ' + args.join(' ');
-  const keep = (state, file, after = '') => objectSnapshots && !state.development ? '; ' + store('put', '/backups/' + file, file) + after : '';
-  const fetch_ = (state, file) => objectSnapshots && !state.development ? store('get', file, '/backups/' + file) + '; ' : '';
+  // Per build: state.objectSnapshots is fixed when the build starts (a SaaS client on a shared server always uses the
+  // bucket); builds started before it was recorded follow the platform setting.
+  const inBucket = state => !state.development && (objectSnapshots || state.objectSnapshots === true);
+  const keep = (state, file, after = '') => inBucket(state) ? '; ' + store('put', '/backups/' + file, file) + after : '';
+  const fetch_ = (state, file) => inBucket(state) ? store('get', file, '/backups/' + file) + '; ' : '';
   function withSnapshotStore(spec, state) {
-    if (!objectSnapshots || state.development) return spec;
+    if (!inBucket(state)) return spec;
     const backups = settings.backups;
     const secret = key => ({ valueFrom: { secretKeyRef: { name: backups.existingSecret, key } } });
     const env = [{ name: 'SNAPSHOT_STORE', value: snapshotStore }, { name: 'BACKUP_ENDPOINT', value: backups.endpoint },
@@ -592,7 +595,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       securityContext: { fsGroup: 26, seccompProfile: { type: 'RuntimeDefault' } },
       imagePullSecrets: state.previous.template.spec.imagePullSecrets || [],
       volumes: [{ name: 'backups', ...(state.development ? { emptyDir: { sizeLimit: '2Gi' } } :
-        objectSnapshots ? { emptyDir: { sizeLimit: state.backupVolumeSize || settings.buildBackupSize || '10Gi' } } :
+        inBucket(state) ? { emptyDir: { sizeLimit: state.backupVolumeSize || settings.buildBackupSize || '10Gi' } } :
         { persistentVolumeClaim: { claimName: state.environment + '-build-backups' } }) }] };
     if (type === 'check' || type === 'upgrade') {
       const platformVolumes = (state.previous.template.spec.volumes ?? []).filter(v => !['custom-addon', 'runner', 'bundle', 'source'].includes(v.name));
@@ -623,13 +626,13 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         keep(state, state.id + '-production.dump', '; ' + store('prune', '-production.dump', localSnapshots));
       if (type === 'restore') command = fetch_(state, state.id + '-production.dump') + restoreFrom(state, '/backups/' + state.id + '-production.dump');
       // The Production dump is only needed for this restore; the rollback dump stays for recovery.
-      if (type === 'refresh') command = "trap 'rm -f " + sourceDump(state) + (objectSnapshots ? '; ' + store('delete', state.id + '-source.dump') : '') + "' EXIT; " +
+      if (type === 'refresh') command = "trap 'rm -f " + sourceDump(state) + (inBucket(state) ? '; ' + store('delete', state.id + '-source.dump') : '') + "' EXIT; " +
         fetch_(state, state.id + '-source.dump') + restoreFrom(state, sourceDump(state), stagingImportSql);
       spec.containers = [pg(state, command, true)];
     }
     const podLabels = labels(state);
     spec = withSnapshotStore(spec, state);
-    if (objectSnapshots && !state.development) podLabels['hmlab.io/build-snapshot'] = 'true';
+    if (inBucket(state)) podLabels['hmlab.io/build-snapshot'] = 'true';
     if (!state.development) {
       // The copy Job reads Production only; every other Job uses its own environment's database.
       const database = type === 'copy' ? state.project : state.environment;
@@ -1146,7 +1149,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
           from: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': process.env.NAMESPACE } } }], ports: [{ port: proxyMode(deployment)==='envoy-only'?8069:8080 }]
         }] }
       }, 'networking.k8s.io/v1');
-      if (!state.development && !objectSnapshots) {
+      if (!state.development) state.objectSnapshots = objectStoreSnapshots(settings,
+        databaseTarget(state.environment, environment.record.data, state.project));
+      if (!inBucket(state)) {
         await create(core + '/persistentvolumeclaims', 'PersistentVolumeClaim', state.environment + '-build-backups', state, {
           spec: { accessModes: ['ReadWriteOnce'], storageClassName: storage.storageClass,
             resources: { requests: { storage: state.backupVolumeSize || storage.buildBackupSize || '10Gi' } } }
@@ -1159,7 +1164,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         const read = path => k(path).catch(() => null);
         // A demo on the shared demo database has no disk of its own: the configured check size stays.
         const own = state.freshData ? !state.sourceDatabase?.shared : !databaseTarget(state.environment, environment.record.data, state.project).shared;
-        const [claim, cluster] = await Promise.all([objectSnapshots ? null : read(core + '/persistentvolumeclaims/' + state.environment + '-build-backups'),
+        const [claim, cluster] = await Promise.all([inBucket(state) ? null : read(core + '/persistentvolumeclaims/' + state.environment + '-build-backups'),
           own ? read('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + (state.freshData ? state.project : state.environment) + '-db') : null]);
         state.backupVolumeSize = larger(claim?.status === 200 && claim.data?.spec?.resources?.requests?.storage,
           state.backupVolumeSize || storage.buildBackupSize || '10Gi') || state.backupVolumeSize;
