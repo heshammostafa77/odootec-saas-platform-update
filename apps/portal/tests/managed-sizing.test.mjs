@@ -9,9 +9,9 @@ import {managedProjectSlug} from '../chart/app/managed-saas.mjs';
 const MiB=1024*1024,id='0f4e1b2c-aaaa-bbbb-cccc-1234567890ab',name=managedProjectSlug(id),privateKey=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
 const workerArgs=['odoo','--workers=2','--max-cron-threads=1','--limit-memory-soft='+576*MiB,'--limit-memory-hard='+960*MiB,
  '--limit-time-cpu=60','--limit-time-real=120','--limit-request=65536'];
-function fixture({dbClass='hmlab-lvm',backupClass='hmlab-lvm',free='50Gi',args=workerArgs,digitalOcean=false}={}){
+function fixture({dbClass='hmlab-lvm',backupClass='hmlab-lvm',free='50Gi',args=workerArgs,digitalOcean=false,shared=false}={}){
  const record={metadata:{name:'project-'+name,resourceVersion:'3'},data:{name,host:name+'.example.com',saasOrderId:id,saasPhase:'ready',
-  provisioned:'true',saasSizing:JSON.stringify({databaseGiB:2,backupGiB:2,odooCpuMillis:1000,odooMemoryMiB:1024,postgresCpuMillis:2000,postgresMemoryMiB:1024})}};
+  provisioned:'true',...(shared&&{sharedDatabase:'saas-db-1'}),saasSizing:JSON.stringify({databaseGiB:2,backupGiB:2,odooCpuMillis:1000,odooMemoryMiB:1024,postgresCpuMillis:2000,postgresMemoryMiB:1024})}};
  const deployment={metadata:{name:name+'-odoo',generation:4,resourceVersion:'11',annotations:{}},spec:{template:{spec:{containers:[
   {name:'odoo',args,resources:{limits:{cpu:'1',memory:'1024Mi'},requests:{cpu:'250m',memory:'512Mi'}}}]}}}};
  const database={metadata:{generation:2,resourceVersion:'21'},spec:{storage:{size:'2Gi'},resources:{limits:{cpu:'2',memory:'1024Mi'}}}};
@@ -31,11 +31,13 @@ function fixture({dbClass='hmlab-lvm',backupClass='hmlab-lvm',free='50Gi',args=w
   if(path.endsWith('/storageclasses'))return {status:200,data:{items:[{metadata:{name:'hmlab-lvm'},allowVolumeExpansion:true},{metadata:{name:'do-block-storage'},allowVolumeExpansion:true},{metadata:{name:'pool'}}]}};
   if(path.endsWith('/csistoragecapacities')&&digitalOcean)return {status:403};
   if(path.endsWith('/csistoragecapacities'))return {status:200,data:{items:[{storageClassName:'hmlab-lvm',capacity:free,nodeTopology:{matchLabels:{'kubernetes.io/hostname':'w1'}}}]}};
-  if(path.includes('build-record')||path.includes('/jobs')||path.includes('/pods'))return {status:200,data:{items:[]}};
+  if(path.includes('build-record')||path.includes('/jobs')||path.includes('/pods')||path.includes('/configmaps?')||path.includes('/cronjobs?'))return {status:200,data:{items:[]}};
   return {status:404};
  };
  const config={enabled:true,owner:'owner',allowedUsers:['owner'],installationId:'1',origin:'https://portal.example.com',
-  provisioning:{namespace:'test',buildsEnabled:false,growableStorageClass:'hmlab-lvm'}};
+  provisioning:{namespace:'test',buildsEnabled:false,growableStorageClass:'hmlab-lvm',
+   // A client on a shared server keeps its rollback snapshots in the backup bucket.
+   ...(shared&&{backups:{enabled:true,endpoint:'https://s3.example.com',bucket:'backups',prefix:'p',existingSecret:'key'}})}};
  const handler=githubRoutes({config,credentials:{clientId:'id',clientSecret:'s',appId:'1',privateKey,webhookSecret:'s',sessionKey:'k',projectKey:'s'},kubernetes:k,html:''});
  return {handler,writes};
 }
@@ -91,4 +93,29 @@ test('DigitalOcean Block Storage volumes grow from the Store without per-worker 
  const real=f.writes.filter(w=>!w.path.includes('dryRun'));
  assert.deepEqual(real.find(w=>w.path.includes('/clusters/')).body.spec.storage,{size:'20Gi'});
  assert.deepEqual(real.find(w=>w.path.endsWith('-build-backups')).body.spec.resources.requests,{storage:'10Gi'});
+});
+
+test('a client on a shared server: rollback size is saved for builds, PostgreSQL settings belong to the server',async()=>{
+ assert.match(name,/^saas-/);
+ const f=fixture({shared:true});
+ const read=await f.handler.managedSizing(id);
+ assert.equal(read.status,200,JSON.stringify(read.body));
+ assert.equal(read.body.sharedDatabase,'saas-db-1');
+ assert.deepEqual(read.body.fixed,['databaseGiB','postgresCpuMillis','postgresMemoryMiB']);
+ assert.deepEqual(read.body.postgresCapacityGiB,[]);
+ assert.equal(read.body.values.databaseGiB,2);assert.equal(read.body.values.backupGiB,2);
+ // Only the bucket rollback size changes: nothing to patch in Kubernetes, but the record keeps it for builds.
+ let r=await save(f,{backupGiB:6});
+ assert.equal(r.status,200,JSON.stringify(r.body));
+ const real=f.writes.filter(w=>!w.path.includes('dryRun'));
+ assert.ok(!real.some(w=>w.path.includes('/clusters/')||w.path.includes('persistentvolumeclaims')));
+ assert.equal(JSON.parse(real.find(w=>w.path.endsWith('/project-'+name)).body.data.saasSizing).backupGiB,6);
+ // No cluster of its own is read or patched; PostgreSQL changes are refused with the server named.
+ for(const values of [{databaseGiB:5},{postgresMemoryMiB:2048},{postgresCpuMillis:4000}]){
+  const g=fixture({shared:true});r=await save(g,values);
+  assert.equal(r.status,422);assert.match(r.body.error,/shared server saas-db-1/);assert.equal(g.writes.length,0);
+ }
+ const odoo=fixture({shared:true});
+ assert.equal((await save(odoo,{odooMemoryMiB:2048})).status,200);
+ assert.ok(odoo.writes.some(w=>w.path.includes('/deployments/')));
 });
