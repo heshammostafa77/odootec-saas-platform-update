@@ -133,6 +133,17 @@ export function movedEgressPolicy(project, podLabels, target) {
   };
 }
 
+// An older platform start command (before the --no-xmlrpc case and the current warning text, e.g. zara and kfc,
+// provisioned before 2026-12-02): the same report.url sync for database odoo, then Odoo's own entrypoint. The move
+// replaces it with the current one, so only its shape is checked.
+export function olderReportUrlStart(command) {
+  if (!Array.isArray(command) || command.length !== 4 || command[0] !== '/bin/sh' || command[1] !== '-c' || command[3] !== 'hmlab-odoo') return false;
+  const lines = String(command[2]).split('\n');
+  return lines[0] === 'w=0; g=8072; serve=1' && lines.at(-1) === 'exec /entrypoint.sh "$@"' &&
+    lines.some(line => line.includes("key='report.url'") && line.includes(' -d odoo ')) &&
+    !lines.some(line => /\b(curl|wget|rm|dropdb|DROP|DELETE)\b/.test(line));
+}
+
 // Odoo's pod template on the shared cluster: what provisionProject renders for a new shared demo, applied to
 // the live template (builds changed its image and addons). Safe to apply twice.
 export function movedPodSpec(spec, target, connectionLimit) {
@@ -140,7 +151,7 @@ export function movedPodSpec(spec, target, connectionLimit) {
   const odoo = next.containers?.find(container => container.name === 'odoo');
   if (!odoo?.args) throw Error('The demo has no Odoo container to move.');
   const command = JSON.stringify(odoo.command);
-  if (command !== JSON.stringify(reportUrlStart) && command !== JSON.stringify(reportUrlStartFor(target.name)))
+  if (command !== JSON.stringify(reportUrlStart) && command !== JSON.stringify(reportUrlStartFor(target.name)) && !olderReportUrlStart(odoo.command))
     throw Error('The demo runs an Odoo command this move does not know.');
   odoo.command = reportUrlStartFor(target.name);
   const args = odoo.args.filter(arg => !arg.startsWith('--db_maxconn='));

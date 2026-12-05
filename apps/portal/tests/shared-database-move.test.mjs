@@ -306,3 +306,22 @@ test('a failed SaaS move also drops the client\'s access rule on the shared serv
   assert.ok(!k.store.has(policies + project + '-shared-db-access'));
   assert.equal(record.data.sharedDatabase, undefined);
 });
+
+test('an older platform start command (zara, kfc) is accepted and replaced by the current one', async () => {
+  const { olderReportUrlStart } = await import('../chart/app/shared-database-move.mjs');
+  const { reportUrlStart } = await import('../chart/app/project-workload.mjs');
+  const older = ['/bin/sh', '-c', reportUrlStart[2]
+    .replace('--stop-after-init|--no-http|--no-xmlrpc)', '--stop-after-init|--no-http)')
+    .replace('PDF reports can stall with HTTP workers', 'report.url sync failed'), 'hmlab-odoo'];
+  assert.notDeepEqual(older, reportUrlStart);
+  assert.equal(olderReportUrlStart(older), true);
+  assert.equal(olderReportUrlStart(reportUrlStart), true);
+  for (const bad of [['/bin/sh', '-c', older[2] + '\nrm -rf /', 'hmlab-odoo'], ['/bin/sh', '-c', older[2].replace(' -d odoo ', ' -d other '), 'hmlab-odoo'],
+    ['/bin/sh', '-c', older[2]], ['odoo'], undefined])
+    assert.equal(olderReportUrlStart(bad), false, JSON.stringify(bad));
+  const before = await rendered({});
+  const legacy = structuredClone(before.spec.template.spec);
+  legacy.containers.find(c => c.name === 'odoo').command = older;
+  const moved = movedPodSpec(legacy, target, 20);
+  assert.deepEqual(moved.containers.find(c => c.name === 'odoo').command, movedPodSpec(before.spec.template.spec, target, 20).containers.find(c => c.name === 'odoo').command);
+});
