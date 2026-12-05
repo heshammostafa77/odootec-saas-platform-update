@@ -2384,6 +2384,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       canShell: Boolean(canMonitor && config.provisioning?.shellEnabled && pilot.dynamic && state?.data.provisioned),
       canMonitor: Boolean(canMonitor && config.prometheusUrl && pilot.dynamic && state?.data.provisioned),
       canDelete: Boolean(pilot.dynamic && !pilot.parentStateName && !state?.data.saasOrderId && !state?.data.saasWorkspaceOrderId),
+      // Staging and Development branches may be deleted on every portal project, SaaS subscriptions included (the
+      // subscription itself, and Production, are removed only through the Store). The server checks each request.
+      canDeleteBranches: Boolean(pilot.dynamic && !pilot.parentStateName && !demoMode),
       sftpAccessSettings: Boolean(pilot.dynamic && !pilot.parentStateName &&
         config.provisioning?.backups?.sftp?.enabled && config.provisioning.backups.sftp.projectAccess),
       httpWorkers: canMonitor && pilot.dynamic && !pilot.parentStateName && deployment?.spec
