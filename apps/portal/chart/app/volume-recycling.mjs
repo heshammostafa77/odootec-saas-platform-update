@@ -7,7 +7,9 @@ import {isDeepStrictEqual} from 'node:util';
 export const growableDriver = 'local.csi.openebs.io';
 export const growableVolume = (volume, settings) => Boolean(settings?.growableStorageClass &&
   volume?.spec?.storageClassName === settings.growableStorageClass && volume.spec.csi?.driver === growableDriver);
-export const scrubCommand = 'find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; test -z "$(ls -A /data)"';
+// ext4 volumes (OpenEBS LVM, e.g. build-backups) carry a root-owned lost+found that the uid 26 scrub can
+// neither remove nor needs to: it is part of the empty filesystem, so it is skipped and ignored by the check.
+export const scrubCommand = 'find /data -mindepth 1 -maxdepth 1 ! -name lost+found -exec rm -rf -- {} +; test -z "$(ls -A /data | grep -vx lost+found)"';
 
 // Only recycle the exact local directory whose successful scrub was durably
 // recorded. Never clear a claimRef or overwrite an existing volume to reuse it.
