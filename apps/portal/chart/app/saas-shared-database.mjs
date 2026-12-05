@@ -23,7 +23,7 @@ const serverName = /^(saas-db|saas-staging-db)-([1-9][0-9]{0,2})$/;
 //   autoCreate: false leaves creating servers to an administrator (the list still shows it is needed).
 //   provisionNew: new Odoo 20+ SaaS clients get their Production database on a shared server (off by default; the
 //     test client goes first, docs/SAAS-SHARED-DATABASE.md). Restores, Odoo 18/19 and Dedicated keep their own.
-const keys = ['enabled', 'cap', 'stagingCap', 'reserve', 'maxServers', 'maxDiskRatio', 'autoCreate', 'connectionLimit', 'provisionNew'];
+const keys = ['enabled', 'cap', 'stagingCap', 'reserve', 'maxServers', 'maxDiskRatio', 'autoCreate', 'connectionLimit', 'provisionNew', 'moveClients'];
 export function saasSharedDatabaseSettings(input) {
   if (input === undefined || input === null || input.enabled === false) return null;
   if (typeof input !== 'object' || Array.isArray(input) || input.enabled !== true || Object.keys(input).some(key => !keys.includes(key)))
@@ -38,7 +38,13 @@ export function saasSharedDatabaseSettings(input) {
     throw Error('github.saasSharedDatabase.maxDiskRatio must be between 0.3 and 0.9.');
   for (const key of ['autoCreate', 'provisionNew'])
     if (![undefined, true, false].includes(input[key])) throw Error('github.saasSharedDatabase.' + key + ' must be true or false.');
-  return { cap: value('cap', 25, 20, 30), stagingCap: value('stagingCap', 40, 10, 60), reserve: value('reserve', 3, 1, 10),
+  // Existing clients to move onto a shared server (PR 5), one at a time in this order: Production environment names
+  // (saas-<id>). Hesham approves each move; listing a client is that approval.
+  const moveClients = input.moveClients ?? [];
+  if (!Array.isArray(moveClients) || moveClients.length > 25 || new Set(moveClients).size !== moveClients.length ||
+      moveClients.some(name => typeof name !== 'string' || !/^saas-[a-z0-9](?:[a-z0-9-]{0,51}[a-z0-9])?$/.test(name)))
+    throw Error('github.saasSharedDatabase.moveClients must list up to 25 distinct SaaS environment names (saas-<id>).');
+  return { moveClients, cap: value('cap', 25, 20, 30), stagingCap: value('stagingCap', 40, 10, 60), reserve: value('reserve', 3, 1, 10),
     maxServers: value('maxServers', 10, 1, 50), connectionLimit: value('connectionLimit', 24, 5, 100), maxDiskRatio,
     autoCreate: input.autoCreate !== false, provisionNew: input.provisionNew === true };
 }

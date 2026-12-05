@@ -2676,6 +2676,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const databaseMover = demoMode && sharedDemoDatabase && sharedDatabaseMover({ kubernetes, settings: sharedDemoDatabase,
       save: (record, data) => saveManaged(record, data), postgresImage: config.provisioning?.postgresImage,
       busy: async project => Boolean(await builds.hasActive(project) || await imports?.hasActive(project)) });
+    // Existing SaaS clients listed in github.saasSharedDatabase.moveClients move onto a shared SaaS server, one at a
+    // time in that order (docs/SAAS-SHARED-DATABASE.md, PR 5). A move under way finishes even if its client is unlisted.
+    const saasMover = saasShared && saasPlacement && sharedDatabaseMover({ kubernetes,
+      settings: { connectionLimit: saasShared.connectionLimit }, placement: saasPlacement,
+      save: (record, data) => saveManaged(record, data), postgresImage: config.provisioning?.postgresImage,
+      busy: async project => Boolean(await builds.hasActive(project) || await imports?.hasActive(project)) });
     // Raises the shared demo database's memory when it is nearly full (sharedDatabase.maxMemoryMi).
     const databaseMemory = demoMode && sharedDemoDatabase?.maxMemoryMi && config.prometheusUrl && sharedDatabaseMemory({ kubernetes,
       settings: sharedDemoDatabase, namespace: config.provisioning.namespace, prometheusUrl: config.prometheusUrl });
@@ -2711,6 +2717,17 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             if (record && (moveInProgress(record.data) || (sharedDemoDatabase.moveExisting && moveCandidate(record.data) && !expired(record.data))))
               await databaseMover.step(record, dynamicPilot(record));
           }, {label:'moving the demo database', quiet:true});
+        }
+        if (saasMover) {
+          const records = (await dynamicProjects()).map(p => p.record).filter(record => record.data.saasOrderId);
+          const listed = record => saasShared.moveClients.includes(record.data.name) && moveCandidate(record.data) && !expired(record.data);
+          const next = records.find(record => moveInProgress(record.data)) ||
+            saasShared.moveClients.map(name => records.find(record => record.data.name === name)).find(record => record && listed(record));
+          if (next) await locks.tryRun([projectScope(next.data.name), CAPACITY], async () => {
+            const record = await managedRecord(next.data.saasOrderId);
+            if (record && (moveInProgress(record.data) || listed(record)))
+              await saasMover.step(record, dynamicPilot(record));
+          }, {label:'moving the client database', quiet:true});
         }
       } catch (error) { console.error('Managed SaaS: provisioning will retry:', String(error?.message || error).slice(0, 300)); }
       finally { setTimeout(tick,5000).unref(); }

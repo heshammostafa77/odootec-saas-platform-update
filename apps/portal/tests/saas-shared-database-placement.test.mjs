@@ -43,7 +43,10 @@ function fake({ clusters = [], databases = [], extra = {} } = {}) {
 test('settings: off by default, cap within the approved 20 to 30', () => {
   assert.equal(saasSharedDatabaseSettings(undefined), null);
   assert.equal(saasSharedDatabaseSettings({ enabled: false }), null);
-  assert.deepEqual(settings, { cap: 25, stagingCap: 40, reserve: 3, maxServers: 10, connectionLimit: 24, maxDiskRatio: 0.7, autoCreate: true, provisionNew: false });
+  assert.deepEqual(settings, { cap: 25, stagingCap: 40, reserve: 3, maxServers: 10, connectionLimit: 24, maxDiskRatio: 0.7, autoCreate: true, provisionNew: false, moveClients: [] });
+  assert.deepEqual(saasSharedDatabaseSettings({ enabled: true, moveClients: ['saas-abc', 'saas-def'] }).moveClients, ['saas-abc', 'saas-def']);
+  for (const moveClients of ['saas-abc', ['kfc'], ['saas-abc', 'saas-abc'], ['saas-Abc'], [1]])
+    assert.throws(() => saasSharedDatabaseSettings({ enabled: true, moveClients }), /moveClients must list/);
   assert.equal(saasSharedDatabaseSettings({ enabled: true, provisionNew: true }).provisionNew, true);
   assert.throws(() => saasSharedDatabaseSettings({ enabled: true, provisionNew: 'yes' }), /provisionNew must be true or false/);
   assert.throws(() => saasSharedDatabaseSettings({ enabled: true, cap: 31 }), /cap must be between 20 and 30/);
