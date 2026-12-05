@@ -508,7 +508,7 @@ spec:
           annotations:
             summary: The backup copy to the second host has not run for over 26 hours.
             description: >-
-              The PBS pull sync on {{ $labels.proxmox_host }} (07:00 daily) last finished {{ $value | humanizeDuration
+              The PBS pull sync on {{ $labels.proxmox_host }} (06:00 daily) last finished {{ $value | humanizeDuration
               }} ago, so the second copy of the backups is getting older. Check the sync job in the PBS web UI.
             runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backup-alerts
         - alert: HMLABRustfsMirrorStale
@@ -520,7 +520,7 @@ spec:
           annotations:
             summary: The RustFS mirror has not completed for over 26 hours.
             description: >-
-              The nightly copy of the RustFS buckets on {{ $labels.proxmox_host }} (06:30) last succeeded {{ $value |
+              The nightly copy of the RustFS buckets on {{ $labels.proxmox_host }} (05:00) last succeeded {{ $value |
               humanizeDuration }} ago. Check `journalctl -u hmlab-rustfs-copy` on the host.
             runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backup-alerts
         - alert: HMLABRustfsMirrorFailed
