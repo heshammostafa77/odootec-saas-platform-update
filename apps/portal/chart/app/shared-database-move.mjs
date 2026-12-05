@@ -55,7 +55,7 @@ reset_target() { psql -X -v ON_ERROR_STOP=1 -c "$CLEAR_SQL"; }
 use_source
 pg_dump --format=custom --no-owner --no-acl --file=/work/odoo.dump
 before=\`psql -XAt -v ON_ERROR_STOP=1 -c "$COUNT_SQL"\`
-pg_restore --list /work/odoo.dump | sed -e '/ SCHEMA - public /d' -e '/ COMMENT - EXTENSION /d' > /work/restore.list
+pg_restore --list /work/odoo.dump | sed -e '/ SCHEMA - public /d' -e '/ COMMENT - EXTENSION /d' -e '/ EXTENSION - pg_stat_statements/d' > /work/restore.list
 use_target
 reset_target
 restore() { pg_restore --exit-on-error --no-owner --no-acl --use-list=/work/restore.list --dbname="$TARGET_DATABASE" "$@" /work/odoo.dump; }

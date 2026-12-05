@@ -148,3 +148,15 @@ test('builds read the import Job: none, running, passed or failed', async () => 
   assert.equal(await stagingImportState(k(states.ok), 'ns', stg), 'passed');
   assert.equal(await stagingImportState(k(states.bad), 'ns', stg), 'failed');
 });
+
+test('restores skip pg_stat_statements, which only a superuser may create and the Staging server does not load', async () => {
+  const { moveScript } = await import('../chart/app/shared-database-move.mjs');
+  const builds = (await import('node:fs')).readFileSync(new URL('../chart/app/builds.mjs', import.meta.url), 'utf8');
+  for (const script of [stagingImportScript, moveScript, builds])
+    assert.match(script, /-e '\/ COMMENT - EXTENSION \/d' -e '\/ EXTENSION - pg_stat_statements\/d'/);
+  // pg_restore --list writes the extension as "<id>; 3079 <oid> EXTENSION - pg_stat_statements"; other extensions stay.
+  const { execFileSync } = await import('node:child_process');
+  const list = '213; 3079 16385 EXTENSION - pg_stat_statements \n214; 0 0 COMMENT - EXTENSION pg_stat_statements \n215; 3079 16400 EXTENSION - unaccent \n';
+  const kept = execFileSync('sh', ['-c', "sed -e '/ SCHEMA - public /d' -e '/ COMMENT - EXTENSION /d' -e '/ EXTENSION - pg_stat_statements/d'"], { input: list }).toString();
+  assert.equal(kept, '215; 3079 16400 EXTENSION - unaccent \n');
+});
