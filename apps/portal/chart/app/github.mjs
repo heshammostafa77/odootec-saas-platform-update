@@ -2384,6 +2384,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       canShell: Boolean(canMonitor && config.provisioning?.shellEnabled && pilot.dynamic && state?.data.provisioned),
       canMonitor: Boolean(canMonitor && config.prometheusUrl && pilot.dynamic && state?.data.provisioned),
       canDelete: Boolean(pilot.dynamic && !pilot.parentStateName && !state?.data.saasOrderId && !state?.data.saasWorkspaceOrderId),
+      // Staging and Development branches of SaaS clients can be deleted too (a failed Staging copy is fixed by
+      // deleting and recreating it); the project itself is deleted only through the Store.
+      canDeleteBranches: Boolean(pilot.dynamic && !pilot.parentStateName),
       sftpAccessSettings: Boolean(pilot.dynamic && !pilot.parentStateName &&
         config.provisioning?.backups?.sftp?.enabled && config.provisioning.backups.sftp.projectAccess),
       httpWorkers: canMonitor && pilot.dynamic && !pilot.parentStateName && deployment?.spec
@@ -3147,7 +3150,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             !await githubAccounts.get(Number(state.data.githubUserId))){item.githubDisconnected=true;
             // Only the creator can reconnect: the button is theirs, the owner sees who must.
             if(customerRepos&&state.data.githubUserId===String(session.id)&&!ownerSession(session))item.githubReconnect=true;}
-          if(r==='developer'){const stages=item.staging.map(stage=>({...stage,role:r,canDelete:false,canForkStaging:false}));visible.push(developerCatalog(item,stages));}
+          if(r==='developer'){const stages=item.staging.map(stage=>({...stage,role:r,canDelete:false,canDeleteBranches:false,canForkStaging:false}));visible.push(developerCatalog(item,stages));}
           else visible.push(item);
           const shown=visible.at(-1);
           shown.activity=projectActivity(shown.name,[shown.branch,...(shown.staging||[]).map(stage=>stage.branch)].filter(Boolean));

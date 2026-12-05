@@ -27,6 +27,6 @@ export function developerCatalog(parent,staging){
   // Build this allowlist explicitly: future Production fields must not leak by default.
   return {name:parent.name,displayName:parent.displayName,repository:parent.repository,role:'developer',
     odooVersion:parent.odooVersion,odooEdition:parent.odooEdition,branch:staging[0]?.branch||'',staging,
-    ready:staging.some(s=>s.ready),connect:false,canDelete:false,canForkStaging:false,
+    ready:staging.some(s=>s.ready),connect:false,canDelete:false,canDeleteBranches:false,canForkStaging:false,
     canShell:false,canMonitor:false,host:'',revision:'',message:'',httpWorkers:null};
 }

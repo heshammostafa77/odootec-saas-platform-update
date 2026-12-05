@@ -40,7 +40,7 @@ test('grant identity is immutable, roles are explicit, corrupt grants fail close
  const result=developerCatalog({name:'p',displayName:'p',repository:'repo',host:'secret',backup:'secret',revision:'secret'},[]);assert.equal(result.host,'');assert.equal(result.backup,undefined);assert.equal(result.revision,'');
 });
 test('Developer catalogue includes assigned Staging only, never Production fields or unassigned projects',async()=>{
- const f=fixture(),r=await f.call('/api/projects');assert.equal(r.status,200);assert.equal(r.body.administrator,false);assert.equal(r.body.createEnabled,false);assert.equal(r.body.projects.length,1);assert.equal(r.body.projects[0].branch,'STG-one');assert.equal(r.body.projects[0].canDelete,false);assert.equal(r.body.projects[0].staging[0].canShell,true);const root={...r.body.projects[0],staging:[]};assert.doesNotMatch(JSON.stringify(root),/production.example|PRODUCTION-SECRET|PRD/);
+ const f=fixture(),r=await f.call('/api/projects');assert.equal(r.status,200);assert.equal(r.body.administrator,false);assert.equal(r.body.createEnabled,false);assert.equal(r.body.projects.length,1);assert.equal(r.body.projects[0].branch,'STG-one');assert.equal(r.body.projects[0].canDelete,false);assert.equal(r.body.projects[0].canDeleteBranches,false);assert.equal(r.body.projects[0].staging[0].canShell,true);const root={...r.body.projects[0],staging:[]};assert.doesNotMatch(JSON.stringify(root),/production.example|PRODUCTION-SECRET|PRD/);
 });
 test('Developer direct URLs reject every Production read and administrative mutation before any write',async()=>{
  const f=fixture();await new Promise(r=>setImmediate(r));f.writes.length=0;
@@ -154,6 +154,8 @@ test('project owners cannot delete a managed subscription or its linked workspac
   f.parent.data[key]='2f1db241-4a04-4689-93a1-d17b94ac2360';
   const list=await f.call('/api/projects',owner);
   assert.equal(list.body.projects.find(project=>project.name==='sample')?.canDelete ?? false,false);
+  // Their Staging and Development branches stay deletable (Production is refused by the cleanup itself).
+  assert.equal(list.body.projects.find(project=>project.name==='sample')?.canDeleteBranches,true);
   const response=await f.call('/api/projects?project=sample',owner,'DELETE',undefined,{'x-hmlab-confirm-project':'sample'});
   assert.equal(response.status,409);
   assert.match(response.body.error,/protected from project deletion/);

@@ -1191,7 +1191,7 @@ function showWorkspace(project) {
     { ...(project.repository && { Clone: () => command.select() }),
       ...(project.canForkStaging && createEnabled && { Fork: fork }),
       ...(project.canForkStaging && createEnabled && (staging || development) && { Merge: () => void openMerge(project,branchName) }),
-      ...(project.canDelete && createEnabled && branchName!==project.branch && {Delete:()=>void openBranchDeletion(project,branchName)}) }, 'branch-tools'));
+      ...(project.canDeleteBranches && createEnabled && branchName!==project.branch && {Delete:()=>void openBranchDeletion(project,branchName)}) }, 'branch-tools'));
   if (project.repository) clone.append(command);
   heading.append(clone);
   const cleanup=(project.branchDeletions||[]).find(r=>r.branch===branchName&&!['completed','cancelled'].includes(r.phase));
