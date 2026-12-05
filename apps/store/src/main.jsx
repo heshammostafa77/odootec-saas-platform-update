@@ -941,7 +941,11 @@ function ResourceSizing({id}) {
       {' '}Backups follow the platform policy: daily backups kept 7 daily, 4 weekly and 3 monthly; manual, update and rollback backups kept 7 days; final retirement backups kept separately.</p>
     <ErrorNotice message={failure || error}/>
     {notice && <p className="notice" data-tone="ok" role="status">{notice}</p>}
-    {id && data && <p className="hint">Bound capacity · PostgreSQL {data.postgresCapacityGiB?.length ? data.postgresCapacityGiB.map(size=>size+' GiB').join(', ') : '—'} · Rollback backups {data.backupCapacityGiB==null?'—':data.backupCapacityGiB+' GiB'}</p>}
+    {id && data && (data.sharedDatabase
+      // A SaaS client on a shared PostgreSQL server (docs/SAAS-SHARED-DATABASE.md): no database volume of its own, and its
+      // rollback snapshots are kept in the backup bucket (no rollback volume either).
+      ? <p className="hint">PostgreSQL runs on the shared server {data.sharedDatabase}: its disk and compute belong to that server and are shown here as planned. {data.backupCapacityGiB==null ? 'Rollback snapshots are kept in the backup bucket; the rollback size sets the scratch space of each build.' : 'Rollback backups '+data.backupCapacityGiB+' GiB.'}</p>
+      : <p className="hint">Bound capacity · PostgreSQL {data.postgresCapacityGiB?.length ? data.postgresCapacityGiB.map(size=>size+' GiB').join(', ') : '—'} · Rollback backups {data.backupCapacityGiB==null?'—':data.backupCapacityGiB+' GiB'}</p>)}
     {!data && !error && <Loading rows={3}/>}
     {data && <form className="form" onSubmit={save}>
       {sizingGroups.map(([group,keys])=><fieldset key={group} className="sizing-group" style={{border:0,margin:0,padding:0}}>
@@ -952,11 +956,13 @@ function ResourceSizing({id}) {
           // Bound volumes can only grow: their current size is the minimum.
           const volume = id && ['databaseGiB','backupGiB'].includes(key);
           const floor = volume ? Math.max(min, data.values[key] ?? min) : min;
-          return <label key={key}>{name}<span className="input-unit"><input type="number" min={floor} max={max} step="1"
-            required
-            value={edited[key] ?? data.values[key] ?? ''}
+          // Values the portal marks fixed (a shared server's PostgreSQL disk and compute) cannot change here.
+          const fixed = Boolean(data.fixed?.includes(key));
+          return <label key={key}>{name}<span className="input-unit"><input type="number" min={fixed ? undefined : floor} max={fixed ? undefined : max} step="1"
+            required={!fixed} readOnly={fixed} disabled={fixed}
+            value={fixed ? data.values[key] ?? '' : edited[key] ?? data.values[key] ?? ''}
             onChange={event=>setEdited({...edited,[key]:event.target.value})}/><em>{unit}</em></span>
-            <span className="hint">{volume ? 'Can grow to '+max.toLocaleString()+' '+unit+'; never shrinks' : min.toLocaleString()+'–'+max.toLocaleString()+' '+unit}</span></label>;
+            <span className="hint">{fixed ? 'Set by the shared server '+data.sharedDatabase : volume ? 'Can grow to '+max.toLocaleString()+' '+unit+'; never shrinks' : min.toLocaleString()+'–'+max.toLocaleString()+' '+unit}</span></label>;
         })}</div>
       </fieldset>)}
       <div className="actions"><button className="button primary" disabled={busy || !Object.keys(edited).length}>{busy?'Saving…':'Save '+(id?'settings':'defaults')}</button>
