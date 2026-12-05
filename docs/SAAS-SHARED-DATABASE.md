@@ -210,6 +210,22 @@ bucket (PR 4): saving it updates `saasSizing`, which sizes each build's scratch 
   `cnpg.io/hibernation`), point the Deployment back at `<env>-db-rw` / `odoo`, drop `sharedDatabase` from the
   record. Data written after the move is only on the shared server.
 
+## Store Admin page, client metrics and memory growth (PR 6a)
+
+- Store → Administration → Operate → **Databases** (`/admin/databases`, `AdminDatabases` in `apps/store/src/main.jsx`)
+  shows every shared server: kind, state (open, full, draining, not ready), ready instances, clients against the cap,
+  fullest volume and memory request, with free places and whether a new server is starting per kind. "Show clients"
+  lists the client databases on a server with company (linked to the subscription), Staging copies, included users,
+  open connections and database size. The Store reads `GET /api/internal/managed-saas/shared-databases` and matches a
+  client's environment to its subscription by the portal's slug (`saas-` + the first 25 hex digits of the id).
+- Sizes and connections come from Prometheus (`cnpg_pg_database_size_bytes`, `cnpg_backends_total` by `datname` on the
+  server pods); without Prometheus the page lists the clients without them.
+- Memory growth: `github.saasSharedDatabase.maxMemoryMi` (HMLAB 6144). Every 5 minutes the capacity check runs the same
+  growth as the demo database (`sharedDatabaseMemory`) for each server: at 80% of the memory request for 15 minutes the
+  request and limit rise by 512 MiB per instance (CloudNativePG restarts the standby, switches over, then restarts the
+  old primary: a few seconds of reconnects), up to the ceiling, then an hour's cooldown. Nothing lowers it. Without the
+  setting nothing grows and `HMLABSaasSharedDatabaseMemoryHigh` is the only signal.
+
 ## Next PRs
 
 5. Done for own to shared (above). Still to do: shared to own (automatic move on upgrade), between servers, Store Admin action.
