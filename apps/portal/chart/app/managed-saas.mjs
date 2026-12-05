@@ -46,7 +46,7 @@ function releaseReference(template, release) {
 
 // A customer's company name is display text: 1–100 characters with no control characters or line breaks (audit run 7).
 const validCompany = value => typeof value === 'string' && Boolean(value.trim()) && value.length <= 100 && !/[\u0000-\u001f\u007f]/.test(value);
-export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, password, addressAvailable, lifecycle, users, retirement, restore, operations, updates, rollout, resources, sizing, sizingDefaults, steps, retry, demo = null }) {
+export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, password, addressAvailable, lifecycle, users, retirement, restore, operations, updates, rollout, resources, sizing, sizingDefaults, steps, retry, sharedDatabases = null, demo = null }) {
   const base = '/api/internal/managed-saas';
   async function repositoryRelease(name) {
     // Demo engine: templates are an editable list (demoTemplateCatalog); otherwise the three SaaS packages.
@@ -67,6 +67,13 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
     try {
       if (demo && (url.pathname === base + '/packages' || url.pathname.startsWith(base + '/packages/'))) {
         await demoTemplateRoute(demo, req, url, send, reserve);
+        return true;
+      }
+      // Shared PostgreSQL servers for SaaS clients and their places (saas-shared-database.mjs), for Store Admin.
+      if (url.pathname === base + '/shared-databases') {
+        if (req.method !== 'GET') send(405, { error: 'Method not allowed.' });
+        else if (!sharedDatabases) send(404, { error: 'Shared SaaS databases are not enabled.' });
+        else send(200, await sharedDatabases());
         return true;
       }
       const match = instancePath.exec(url.pathname);

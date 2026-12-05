@@ -5,6 +5,7 @@ import { projectPricingRoutes } from './project-pricing.mjs';
 import { logTail, saasSubscriptionRoutes } from './saas-subscriptions.mjs';
 import { projectLimits, stagingEnvironments, subscriptionDefaults, subscriptions, termBounds } from './subscriptions.mjs';
 import { managedSaasRoutes } from './managed-saas.mjs';
+import { saasSharedDatabaseSettings, saasSharedDatabases } from './saas-shared-database.mjs';
 import { withCurrentImage } from './odoo-releases.mjs';
 import { registerHooks } from 'node:module';
 import { infrastructureMonitor, runningProjectResources } from './infrastructure.mjs';
@@ -185,6 +186,12 @@ const saasSubscriptions = saasSubscriptionRoutes({
 });
 
 // A pinned source ({ source }) with its release's current image (odoo-releases.mjs withCurrentImage).
+// Shared PostgreSQL servers for managed SaaS clients (github.saasSharedDatabase, docs/SAAS-SHARED-DATABASE.md): the
+// capacity controller creates the next server when the open ones are nearly full; the Store reads the list.
+const saasDatabaseSettings = managedSaasEnabled && !demoEngine ? saasSharedDatabaseSettings(githubConfig.saasSharedDatabase) : null;
+const saasDatabases = saasDatabaseSettings && saasSharedDatabases({ kubernetes, namespace: githubConfig.provisioning?.namespace || 'hmlab-projects',
+  settings: saasDatabaseSettings, prometheusUrl: githubConfig.prometheusUrl });
+if (saasDatabases) saasDatabases.start();
 const followImage = mapping => mapping?.source ? { ...mapping, source: withCurrentImage(githubConfig.provisioning, mapping.source) } : mapping;
 const managedSaas = managedSaasRoutes({
   addressAvailable: projects.saasAddressAvailable,
@@ -204,7 +211,8 @@ const managedSaas = managedSaasRoutes({
   reserve: projects.reserveManaged, status: projects.statusManaged, access: projects.accessManaged, password: projects.resetManagedPassword,
   lifecycle: projects.managedLifecycle, users: projects.managedUsers, retirement: projects.managedRetirement, restore: projects.managedRestore, operations: projects.managedOperations,
   updates: projects.managedUpdates, rollout: projects.managedRollout, resources: projects.managedResources,
-  sizing: projects.managedSizing, sizingDefaults: projects.managedSizingDefaults, steps: projects.managedSteps, retry: projects.retryManaged
+  sizing: projects.managedSizing, sizingDefaults: projects.managedSizingDefaults, steps: projects.managedSteps, retry: projects.retryManaged,
+  sharedDatabases: saasDatabases ? () => saasDatabases.report() : null
 });
 // Machine-to-machine APIs called with a bearer token (the Store). With INTERNAL_PORT set they
 // are served only on that port, whose Service is never attached to a Gateway route.

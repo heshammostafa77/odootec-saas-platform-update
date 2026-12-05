@@ -1,0 +1,211 @@
+// Shared PostgreSQL servers for managed SaaS clients (docs/SAAS-SHARED-DATABASE.md, plan approved 2026-12-05).
+// The servers are CloudNativePG Clusters in the projects namespace labelled hmlab.io/shared-database=saas, with
+// hmlab.io/shared-database-kind production or staging (providers/hmlab/manifests/saas/shared-databases.yaml).
+// The live cluster is the catalog: a server's clients are the CloudNativePG Database objects that name it, so the
+// counts can never drift from what PostgreSQL holds. This module lists the servers, chooses one for a new client,
+// and creates the next server (saas-db-2, ...) from the newest one when the open servers are nearly full.
+// Provisioning a client on the chosen server comes in a later PR; nothing here touches an existing server.
+
+const api = '/apis/postgresql.cnpg.io/v1/namespaces/';
+const sharedLabel = 'hmlab.io/shared-database';
+const kindLabel = 'hmlab.io/shared-database-kind';
+const capAnnotation = 'hmlab.io/client-cap';
+const stateAnnotation = 'hmlab.io/client-state';
+export const kinds = { production: 'saas-db', staging: 'saas-staging-db' };
+const serverName = /^(saas-db|saas-staging-db)-([1-9][0-9]{0,2})$/;
+
+// github.saasSharedDatabase → null (off) or the settings below.
+//   cap / stagingCap: clients per server (Hesham 2026-12-05: 25, allowed 20 to 30; Staging 40).
+//   reserve: when the open servers of a kind have this many places or fewer left, the next server is created.
+//   maxServers: per kind, a guard against a loop creating servers.
+//   maxDiskRatio: a server above this share of its data volume takes no new clients (needs prometheusUrl).
+//   autoCreate: false leaves creating servers to an administrator (the list still shows it is needed).
+const keys = ['enabled', 'cap', 'stagingCap', 'reserve', 'maxServers', 'maxDiskRatio', 'autoCreate', 'connectionLimit'];
+export function saasSharedDatabaseSettings(input) {
+  if (input === undefined || input === null || input.enabled === false) return null;
+  if (typeof input !== 'object' || Array.isArray(input) || input.enabled !== true || Object.keys(input).some(key => !keys.includes(key)))
+    throw Error('github.saasSharedDatabase must be {' + keys.join(', ') + '}.');
+  const value = (key, fallback, min, max) => {
+    const v = input[key] ?? fallback;
+    if (!Number.isInteger(v) || v < min || v > max) throw Error('github.saasSharedDatabase.' + key + ' must be between ' + min + ' and ' + max + '.');
+    return v;
+  };
+  const maxDiskRatio = input.maxDiskRatio ?? 0.7;
+  if (typeof maxDiskRatio !== 'number' || maxDiskRatio < 0.3 || maxDiskRatio > 0.9)
+    throw Error('github.saasSharedDatabase.maxDiskRatio must be between 0.3 and 0.9.');
+  if (![undefined, true, false].includes(input.autoCreate)) throw Error('github.saasSharedDatabase.autoCreate must be true or false.');
+  return { cap: value('cap', 25, 20, 30), stagingCap: value('stagingCap', 40, 10, 60), reserve: value('reserve', 3, 1, 10),
+    maxServers: value('maxServers', 10, 1, 50), connectionLimit: value('connectionLimit', 24, 5, 100), maxDiskRatio,
+    autoCreate: input.autoCreate !== false };
+}
+
+const healthy = cluster => cluster.status?.phase === 'Cluster in healthy state' &&
+  cluster.status?.readyInstances === cluster.spec?.instances;
+
+// The cap of a server: its annotation when valid for its kind, else the setting.
+function serverCap(cluster, kind, settings) {
+  const fallback = kind === 'staging' ? settings.stagingCap : settings.cap;
+  const annotated = Number(cluster.metadata?.annotations?.[capAnnotation]);
+  const [min, max] = kind === 'staging' ? [10, 60] : [20, 30];
+  return Number.isInteger(annotated) && annotated >= min && annotated <= max ? annotated : fallback;
+}
+
+// Every shared SaaS server with its clients and state. diskRatio(name) → used share of its fullest data volume, or
+// null when unknown (no Prometheus); an unknown ratio never blocks placement.
+export async function listSharedServers(kubernetes, namespace, settings, { diskRatio = async () => null } = {}) {
+  const selector = '?labelSelector=' + encodeURIComponent(sharedLabel + '=saas');
+  const [clusters, databases] = await Promise.all([kubernetes(api + namespace + '/clusters' + selector),
+    kubernetes(api + namespace + '/databases?labelSelector=' + encodeURIComponent(sharedLabel))]);
+  if (clusters.status !== 200 || databases.status !== 200) throw Error('Could not list the shared SaaS database servers.');
+  const clients = new Map();
+  for (const database of databases.data.items || []) {
+    const server = database.spec?.cluster?.name;
+    if (database.spec?.ensure !== 'absent') clients.set(server, (clients.get(server) || 0) + 1);
+  }
+  const servers = [];
+  for (const cluster of clusters.data.items || []) {
+    const name = cluster.metadata.name;
+    const kind = cluster.metadata.labels?.[kindLabel];
+    const match = serverName.exec(name);
+    if (!['production', 'staging'].includes(kind) || !match || match[1] !== kinds[kind]) continue;
+    const cap = serverCap(cluster, kind, settings);
+    const count = clients.get(name) || 0;
+    const disk = await diskRatio(name).catch(() => null);
+    const isHealthy = healthy(cluster);
+    const state = cluster.metadata.annotations?.[stateAnnotation] === 'draining' ? 'draining'
+      : count >= cap || (disk !== null && disk >= settings.maxDiskRatio) ? 'full' : 'open';
+    servers.push({ name, kind, number: Number(match[2]), cap, clients: count, free: Math.max(0, cap - count),
+      state, healthy: isHealthy, instances: cluster.spec?.instances ?? null,
+      readyInstances: cluster.status?.readyInstances ?? 0, diskRatio: disk, created: cluster.metadata.creationTimestamp || null });
+  }
+  return servers.sort((a, b) => a.kind.localeCompare(b.kind) || a.number - b.number);
+}
+
+// The server a new client of this kind goes to: open, healthy, under its cap; the fewest clients first, then the
+// oldest. null when none has room.
+export function chooseServer(servers, kind) {
+  return servers.filter(server => server.kind === kind && server.state === 'open' && server.healthy && server.free > 0)
+    .sort((a, b) => a.clients - b.clients || a.number - b.number)[0] || null;
+}
+
+// What capacity needs: the places left on open servers, and whether the next server should be created now.
+// A server still starting counts as coming capacity, so only one is created at a time.
+export function capacityPlan(servers, kind, settings) {
+  const own = servers.filter(server => server.kind === kind);
+  const starting = own.filter(server => !server.healthy && server.state !== 'draining');
+  const free = own.filter(server => server.state === 'open' && server.healthy).reduce((sum, server) => sum + server.free, 0);
+  const next = kinds[kind] + '-' + (Math.max(0, ...own.map(server => server.number)) + 1);
+  const template = own.filter(server => server.healthy).sort((a, b) => b.number - a.number)[0]?.name || null;
+  const create = free <= settings.reserve && !starting.length && own.length < settings.maxServers && Boolean(template);
+  return { kind, free, servers: own.length, starting: starting.map(server => server.name), next, template, create,
+    blocked: free <= settings.reserve && !create ? (starting.length ? 'starting' : own.length >= settings.maxServers ? 'maxServers' : 'noTemplate') : null };
+}
+
+// The next server as a copy of a healthy one of the same kind: same settings, no client logins, no status.
+// CloudNativePG gives it its own volumes, and the shared ObjectStore keeps its backups under its own name.
+export function serverFromTemplate(template, name) {
+  const { metadata, spec } = structuredClone(template);
+  const annotations = Object.fromEntries(Object.entries(metadata.annotations || {})
+    .filter(([key]) => key === capAnnotation || key.startsWith('hmlab.io/')).filter(([key]) => key !== stateAnnotation));
+  return { apiVersion: 'postgresql.cnpg.io/v1', kind: 'Cluster',
+    metadata: { name, namespace: metadata.namespace, labels: { ...metadata.labels }, annotations },
+    spec: { ...spec, managed: { ...(spec.managed || {}), roles: [] } } };
+}
+
+// The ingress policy of the next server: the template's, with every mention of the template's name replaced
+// (its own instances, and the pods the portal labels for it).
+export function policyFromTemplate(policy, from, to) {
+  const rename = value => value === from ? to : value;
+  const walk = node => Array.isArray(node) ? node.map(walk)
+    : node && typeof node === 'object' ? Object.fromEntries(Object.entries(node).map(([key, value]) => [key, walk(value)]))
+      : rename(node);
+  return { apiVersion: 'networking.k8s.io/v1', kind: 'NetworkPolicy',
+    metadata: { name: to, namespace: policy.metadata.namespace, labels: { ...(policy.metadata.labels || {}), [sharedLabel]: 'saas' } },
+    spec: walk(policy.spec) };
+}
+
+// The nightly base backup of a Production server, at the same time as the template's.
+export function scheduledBackupFromTemplate(backup, name) {
+  return { apiVersion: 'postgresql.cnpg.io/v1', kind: 'ScheduledBackup',
+    metadata: { name: name + '-daily', namespace: backup.metadata.namespace, labels: { [sharedLabel]: 'saas' } },
+    spec: { ...structuredClone(backup.spec), cluster: { name }, immediate: true } };
+}
+
+// Creates the next server of a kind from its template (policy first, so the instances are reachable when they
+// start; the Cluster; then for Production the nightly backup). Safe to repeat: an object that already exists is kept.
+export async function createServer(kubernetes, namespace, plan) {
+  if (!plan.create) return null;
+  const netpol = '/apis/networking.k8s.io/v1/namespaces/' + namespace + '/networkpolicies';
+  const [template, policy] = await Promise.all([kubernetes(api + namespace + '/clusters/' + plan.template),
+    kubernetes(netpol + '/' + plan.template)]);
+  if (template.status !== 200 || policy.status !== 200) throw Error('Could not read the template server ' + plan.template + '.');
+  const created = async (path, body) => {
+    const result = await kubernetes(path, body);
+    if (![201, 409].includes(result.status)) throw Error('Could not create ' + body.kind + ' ' + body.metadata.name + ' (' + result.status + ').');
+  };
+  await created(netpol, policyFromTemplate(policy.data, plan.template, plan.next));
+  await created(api + namespace + '/clusters', serverFromTemplate(template.data, plan.next));
+  if (plan.kind === 'production') {
+    const backup = await kubernetes(api + namespace + '/scheduledbackups/' + plan.template + '-daily');
+    if (backup.status !== 200) throw Error('Could not read the nightly backup of ' + plan.template + '.');
+    await created(api + namespace + '/scheduledbackups', scheduledBackupFromTemplate(backup.data, plan.next));
+  }
+  return plan.next;
+}
+
+// Prometheus: the used share of a server's fullest data or WAL volume.
+export function prometheusDiskRatio({ prometheusUrl, namespace, fetcher = fetch }) {
+  return async name => {
+    const pvc = name + '-[0-9]+(-wal)?';
+    const query = 'max(kubelet_volume_stats_used_bytes{namespace="' + namespace + '",persistentvolumeclaim=~"' + pvc + '"} / ' +
+      'kubelet_volume_stats_capacity_bytes{namespace="' + namespace + '",persistentvolumeclaim=~"' + pvc + '"})';
+    const url = new URL('/api/v1/query', prometheusUrl);
+    url.searchParams.set('query', query);
+    const response = await fetcher(url, { signal: AbortSignal.timeout(6500) });
+    if (!response.ok) return null;
+    const value = (await response.json())?.data?.result?.[0]?.value?.[1];
+    return value === undefined ? null : Number(value);
+  };
+}
+
+// The capacity controller: every 5 minutes, list the servers and create the next one of a kind when needed.
+// report() serves the same list to the Store (GET /api/internal/managed-saas/shared-databases).
+export function saasSharedDatabases({ kubernetes, namespace, settings, prometheusUrl, fetcher, log = console }) {
+  const diskRatio = prometheusUrl ? prometheusDiskRatio({ prometheusUrl, namespace, fetcher }) : undefined;
+  const list = () => listSharedServers(kubernetes, namespace, settings, { diskRatio });
+  async function report() {
+    const servers = await list();
+    return { settings: { cap: settings.cap, stagingCap: settings.stagingCap, reserve: settings.reserve, autoCreate: settings.autoCreate },
+      servers, plans: Object.keys(kinds).map(kind => capacityPlan(servers, kind, settings)) };
+  }
+  async function check() {
+    const servers = await list();
+    const created = [];
+    for (const kind of Object.keys(kinds)) {
+      const plan = capacityPlan(servers, kind, settings);
+      if (plan.blocked && plan.blocked !== 'starting')
+        log.error('Shared SaaS database: ' + plan.free + ' ' + kind + ' places left and no new server (' + plan.blocked + ').');
+      if (!plan.create || !settings.autoCreate) continue;
+      log.log('Shared SaaS database: ' + plan.free + ' ' + kind + ' places left; creating ' + plan.next + ' from ' + plan.template + '.');
+      created.push(await createServer(kubernetes, namespace, plan));
+    }
+    return created;
+  }
+  function start(intervalMs = 5 * 60000) {
+    const tick = async () => {
+      try { await check(); } catch (error) { log.error('Shared SaaS database: capacity check will retry:', String(error?.message || error).slice(0, 300)); }
+      finally { setTimeout(tick, intervalMs).unref(); }
+    };
+    void tick();
+  }
+  // placement(kind) → the chosen server's name, or an error saying a new server is on its way.
+  async function placement(kind) {
+    const servers = await list();
+    const server = chooseServer(servers, kind);
+    if (server) return server.name;
+    const plan = capacityPlan(servers, kind, settings);
+    if (plan.create && settings.autoCreate) await createServer(kubernetes, namespace, plan);
+    throw Error('No shared ' + kind + ' database server has room' + (plan.starting.length || plan.create ? '; a new one is starting. Retry in a few minutes.' : '.'));
+  }
+  return { list, report, check, start, placement };
+}
