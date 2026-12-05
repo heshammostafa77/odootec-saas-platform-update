@@ -214,7 +214,7 @@ export function memoryGrowth({ usageMi, requestMi, limitMi, maxMi }) {
   return { requestMi: request, limitMi: Math.max(limitMi ?? 0, request + Math.max(0, (limitMi ?? request) - requestMi)) };
 }
 
-export function sharedDatabaseMemory({ kubernetes, settings, namespace, prometheusUrl, fetcher = fetch, now = Date.now }) {
+export function sharedDatabaseMemory({ kubernetes, settings, namespace, prometheusUrl, fetcher = fetch, now = Date.now, label = 'Shared demo database' }) {
   let checkedAt = 0, grownAt = 0, warned = false;
   const query = 'min_over_time(max(container_memory_working_set_bytes{namespace="' + namespace + '",container="postgres",pod=~"' +
     settings.cluster + '-[0-9]+"})[15m:1m])';
@@ -243,7 +243,7 @@ export function sharedDatabaseMemory({ kubernetes, settings, namespace, promethe
     const next = memoryGrowth({ usageMi: used, requestMi, limitMi, maxMi: settings.maxMemoryMi });
     if (!next) { warned = false; return null; }
     if (next.ceiling) {
-      if (!warned) console.error('Shared demo database: memory use', Math.round(used) + 'Mi', 'is at least 80% of', requestMi + 'Mi',
+      if (!warned) console.error(label + ': memory use', Math.round(used) + 'Mi', 'is at least 80% of', requestMi + 'Mi',
         'and already at the ceiling (maxMemoryMi); raise maxMemoryMi or add capacity.');
       warned = true;
       return next;
@@ -252,7 +252,7 @@ export function sharedDatabaseMemory({ kubernetes, settings, namespace, promethe
       limits: { memory: next.limitMi + 'Mi' } } } }, 'PATCH');
     if (patched.status !== 200) throw Error('Could not resize ' + settings.cluster + ' (' + patched.status + ').');
     grownAt = now();
-    console.log('Shared demo database: memory use', Math.round(used) + 'Mi', 'reached 80% of', requestMi + 'Mi;',
+    console.log(label + ': memory use', Math.round(used) + 'Mi', 'reached 80% of', requestMi + 'Mi;',
       'raised to', next.requestMi + 'Mi', '(limit', next.limitMi + 'Mi) per instance.');
     return next;
   }

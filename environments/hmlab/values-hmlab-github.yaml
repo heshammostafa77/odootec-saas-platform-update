@@ -19,8 +19,9 @@ github:
   prometheusUrl: http://hmlab-monitor-kube-prometh-prometheus.hmlab-monitoring.svc:9090
   # Shared PostgreSQL servers for SaaS clients (docs/SAAS-SHARED-DATABASE.md; Hesham 2026-12-05: 25 clients per
   # server). Lists saas-db-N / saas-staging-db-N and creates the next one when 3 or fewer places are left. Clients use
-  # them only once provisioning on a shared server is deployed (later PR).
-  saasSharedDatabase: {enabled: true, cap: 25, stagingCap: 40, reserve: 3, maxServers: 10, provisionNew: true}
+  # them only once provisioning on a shared server is deployed (later PR). maxMemoryMi: a server at 80% of its memory
+  # request for 15 minutes gets 512 MiB more per instance, up to 6 GiB per instance.
+  saasSharedDatabase: {enabled: true, cap: 25, stagingCap: 40, reserve: 3, maxServers: 10, provisionNew: true, maxMemoryMi: 6144}
   provisioning:
     proxy:
       mode: envoy-only

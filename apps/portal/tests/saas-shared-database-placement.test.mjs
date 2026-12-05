@@ -43,7 +43,9 @@ function fake({ clusters = [], databases = [], extra = {} } = {}) {
 test('settings: off by default, cap within the approved 20 to 30', () => {
   assert.equal(saasSharedDatabaseSettings(undefined), null);
   assert.equal(saasSharedDatabaseSettings({ enabled: false }), null);
-  assert.deepEqual(settings, { cap: 25, stagingCap: 40, reserve: 3, maxServers: 10, connectionLimit: 24, maxDiskRatio: 0.7, autoCreate: true, provisionNew: false, moveClients: [] });
+  assert.deepEqual(settings, { cap: 25, stagingCap: 40, reserve: 3, maxServers: 10, connectionLimit: 24, maxDiskRatio: 0.7, autoCreate: true, provisionNew: false, moveClients: [], maxMemoryMi: null });
+  assert.equal(saasSharedDatabaseSettings({ enabled: true, maxMemoryMi: 6144 }).maxMemoryMi, 6144);
+  assert.throws(() => saasSharedDatabaseSettings({ enabled: true, maxMemoryMi: 512 }), /maxMemoryMi must be between 1024 and 16384/);
   assert.deepEqual(saasSharedDatabaseSettings({ enabled: true, moveClients: ['saas-abc', 'saas-def'] }).moveClients, ['saas-abc', 'saas-def']);
   for (const moveClients of ['saas-abc', ['kfc'], ['saas-abc', 'saas-abc'], ['saas-Abc'], [1]])
     assert.throws(() => saasSharedDatabaseSettings({ enabled: true, moveClients }), /moveClients must list/);
@@ -53,7 +55,7 @@ test('settings: off by default, cap within the approved 20 to 30', () => {
   assert.throws(() => saasSharedDatabaseSettings({ enabled: true, cap: 19 }), /cap/);
   assert.throws(() => saasSharedDatabaseSettings({ enabled: true, other: 1 }), /must be/);
   const hmlab = readFileSync(new URL('../../../environments/hmlab/values-hmlab-github.yaml', import.meta.url), 'utf8');
-  assert.match(hmlab, /saasSharedDatabase: \{enabled: true, cap: 25, stagingCap: 40, reserve: 3, maxServers: 10, provisionNew: true\}/);
+  assert.match(hmlab, /saasSharedDatabase: \{enabled: true, cap: 25, stagingCap: 40, reserve: 3, maxServers: 10, provisionNew: true, maxMemoryMi: 6144\}/);
 });
 
 test('the live servers are the catalog: clients are the Databases that name a server', async () => {
@@ -167,4 +169,50 @@ test('the Store reads the server list on the internal API with the managed token
   let result;
   await off({ method: 'GET', headers: { authorization: 'Bearer ' + token } }, new URL('http://x/api/internal/managed-saas/shared-databases'), (status, body) => { result = { status, body }; });
   assert.equal(result.status, 404);
+});
+
+test('the report lists each server\'s client databases with their size and connections from Prometheus', async () => {
+  const labelled = (server, environment) => ({ metadata: { name: environment + '-db', labels: { 'hmlab.io/shared-database': server, 'hmlab.io/project': environment } },
+    spec: { cluster: { name: server }, ensure: 'present', name: environment.replaceAll('-', '_') } });
+  const { k } = fake({ clusters: [cluster('saas-db-1', 'production'), cluster('saas-staging-db-1', 'staging')],
+    databases: [labelled('saas-db-1', 'saas-b'), labelled('saas-db-1', 'saas-a'), labelled('saas-staging-db-1', 'saas-a-stg-0123456789ab')] });
+  const queries = [];
+  const fetcher = async url => {
+    const query = url.searchParams.get('query');
+    queries.push(query);
+    const rows = query.includes('database_size') ? [['saas_a', '62914560'], ['saas_b', '1048576']] : query.includes('backends') ? [['saas_a', '3']] : [];
+    return { ok: true, json: async () => ({ data: { result: rows.map(([datname, value]) => ({ metric: { datname }, value: [0, value] })) } }) };
+  };
+  const report = await saasSharedDatabases({ kubernetes: k, namespace: ns, settings, prometheusUrl: 'http://prom', fetcher, log: { log() {}, error() {} } }).report();
+  assert.equal(report.metrics, true);
+  assert.deepEqual(report.servers.find(s => s.name === 'saas-db-1').databases, [
+    { environment: 'saas-a', database: 'saas_a', sizeBytes: 62914560, connections: 3 },
+    { environment: 'saas-b', database: 'saas_b', sizeBytes: 1048576, connections: null }]);
+  assert.deepEqual(report.servers.find(s => s.name === 'saas-staging-db-1').databases.map(d => [d.environment, d.sizeBytes]),
+    [['saas-a-stg-0123456789ab', null]]);
+  assert.ok(queries.some(q => q.includes('max by (datname) (cnpg_pg_database_size_bytes{namespace="hmlab-projects",pod=~"saas-(staging-)?db-[0-9]+-[0-9]+"')));
+  // Without Prometheus the list still comes, without sizes.
+  const plain = await saasSharedDatabases({ kubernetes: k, namespace: ns, settings, log: { log() {}, error() {} } }).report();
+  assert.equal(plain.metrics, false);
+  assert.equal(plain.servers[0].databases[0].sizeBytes, null);
+});
+
+test('memory growth runs per server only with maxMemoryMi and Prometheus', async () => {
+  const { k } = fake({ clusters: [cluster('saas-db-1', 'production'), cluster('saas-staging-db-1', 'staging')] });
+  const made = [], checked = [];
+  const memory = options => { made.push([options.settings.cluster, options.settings.maxMemoryMi, options.label]); return { check: async () => { checked.push(options.settings.cluster); } }; };
+  const quiet = { log() {}, error() {} };
+  await saasSharedDatabases({ kubernetes: k, namespace: ns, settings, prometheusUrl: 'http://prom', memory, log: quiet }).check();
+  assert.deepEqual(made, []);
+  const growing = saasSharedDatabases({ kubernetes: k, namespace: ns, settings: { ...settings, maxMemoryMi: 6144 }, prometheusUrl: 'http://prom', memory, log: quiet });
+  await growing.check();
+  await growing.check();
+  assert.deepEqual(made, [['saas-db-1', 6144, 'Shared SaaS database saas-db-1'], ['saas-staging-db-1', 6144, 'Shared SaaS database saas-staging-db-1']]);
+  assert.deepEqual(checked, ['saas-db-1', 'saas-staging-db-1', 'saas-db-1', 'saas-staging-db-1']);
+  // A failing check is logged and does not stop the capacity check.
+  const errors = [];
+  const broken = saasSharedDatabases({ kubernetes: k, namespace: ns, settings: { ...settings, maxMemoryMi: 6144 }, prometheusUrl: 'http://prom',
+    memory: () => ({ check: async () => { throw Error('prometheus down'); } }), log: { log() {}, error: (...args) => errors.push(args.join(' ')) } });
+  assert.deepEqual(await broken.check(), []);
+  assert.equal(errors.length, 2);
 });

@@ -83,6 +83,7 @@ export function hmlab(env) {
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)
     })),
     resources: () => managed(managedPath+'/resources'),
+    sharedDatabases: () => managed(managedPath+'/shared-databases'),
     rollout: (input,solution='construction') => managed(managedPath+'/rollout?'+new URLSearchParams({solution}),input ? {
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)
     } : undefined),
