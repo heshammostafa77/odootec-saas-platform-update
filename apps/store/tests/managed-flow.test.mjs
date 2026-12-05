@@ -25,11 +25,15 @@ test('Store provisions a managed subscription and restores active and retired ba
   await db.query(await readFile(new URL('../db/schema.psql',import.meta.url),'utf8'));
   const projects = new Map(), restores = new Map(), requests = [], delivered = [], passwordResets = [];
   let resourceRows = [];
+  const databaseCalls = [];
   const token = 'local-managed-test';
   let statusAttempts = 0;
   const statusScript = [], retried = [];
   const route = managedSaasRoutes({
     resources:async()=>({instances:resourceRows,checkedAt:'2026-11-14T10:00:00Z',partial:false}),
+    database:async (orderId,input)=>{ databaseCalls.push([orderId,input]);
+      return input ? {status:202,body:{server:'saas-db-1',shared:true,move:{phase:'scheduled',reason:input.reason,windowAt:'2026-11-14T21:00:00.000Z'}}}
+        : {status:200,body:{server:'saas-db-1',shared:true,move:null,seatLimit:15}}; },
     token,releases:{[uid]:release},mappedTemplate:async name=>name==='construction'?'project:'+uid:null,
     addressAvailable: async name => name !== 'taken-name',
     reserve:async (order,approved) => {
@@ -223,6 +227,22 @@ test('Store provisions a managed subscription and restores active and retired ba
   const summary=await get('/admin/resources',admin.cookie);
   assert.equal(summary.status,200);
   assert.deepEqual(summary.body.instances.map(row=>[row.id,row.company,row.memoryBytes]),[[id,tenantCompany,1048576]]);
+  // Database placement and Move to own database; included users above 15 schedule the move as well.
+  const databasePath='/admin/subscriptions/'+id+'/database';
+  assert.equal((await get(databasePath,owner.cookie)).status,403);
+  assert.deepEqual((await get(databasePath,admin.cookie)).body,{server:'saas-db-1',shared:true,move:null,seatLimit:15});
+  assert.equal((await post(databasePath,{action:'other'},admin.cookie)).status,422);
+  assert.equal((await post(databasePath,{action:'move-own'},admin.cookie)).status,202);
+  const seatsPath='/admin/subscriptions/'+id+'/seats';
+  assert.equal((await post(seatsPath,{seats:20},owner.cookie)).status,403);
+  assert.equal((await post(seatsPath,{seats:0},admin.cookie)).status,422);
+  assert.equal((await post(seatsPath,{seats:5},admin.cookie)).body.database,null,'15 or fewer users stay where they are');
+  const raised=await post(seatsPath,{seats:20},admin.cookie);
+  assert.equal(raised.status,200);
+  assert.equal(raised.body.seats,20);
+  assert.equal(raised.body.database.move.reason,'seats');
+  assert.deepEqual(databaseCalls.map(([orderId,input])=>[orderId,input?.reason ?? null,input?.seats ?? null]),
+    [[id,null,null],[id,'admin',null],[id,'seats',20]]);
   assert.equal((await get(customers,owner.cookie)).status,403);
   const listed = await get(customers+'?q=managed%40example.test',admin.cookie);
   assert.equal(listed.status,200);

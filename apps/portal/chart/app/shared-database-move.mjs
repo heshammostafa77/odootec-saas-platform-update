@@ -43,7 +43,9 @@ export function moveState(data) {
 // A ready demo on its own cluster, with nothing else running on it.
 export function moveCandidate(data) {
   return Boolean(data?.saasOrderId && data.saasPhase === 'ready' && data.provisioned && !data.sharedDatabase && sharedDatabaseSupports(data.odooVersion) &&
-    !data.deleting && !data.saasRetirement && !data.saasRestore && !moveState(data));
+    !data.deleting && !data.saasRetirement && !data.saasRestore && !moveState(data) &&
+    // A client moved off a shared server (own-database-move.mjs) never moves back on its own.
+    !data.ownDatabaseMove);
 }
 export const moveInProgress = data => ['stopping', 'preparing', 'copying', 'switching', 'starting', 'verifying', 'failing']
   .includes(moveState(data)?.phase);
@@ -54,7 +56,7 @@ const countSql = "SELECT concat_ws(' ', (SELECT count(*) FROM res_users), (SELEC
 // Kubernetes expands $(NAME) in a container command, so command substitution uses backticks.
 export const moveScript = `
 export PGSSLMODE=require PGCONNECT_TIMEOUT=15
-use_source() { export PGHOST="$SOURCE_HOST" PGUSER=odoo PGDATABASE=odoo PGPASSWORD="$SOURCE_PASSWORD"; }
+use_source() { export PGHOST="$SOURCE_HOST" PGUSER="$SOURCE_USER" PGDATABASE="$SOURCE_DATABASE" PGPASSWORD="$SOURCE_PASSWORD"; }
 use_target() { export PGHOST="$TARGET_HOST" PGUSER="$TARGET_USER" PGDATABASE="$TARGET_DATABASE" PGPASSWORD="$TARGET_PASSWORD"; }
 reset_target() { psql -X -v ON_ERROR_STOP=1 -c "$CLEAR_SQL"; }
 use_source
@@ -71,16 +73,18 @@ WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cnpg_metrics_exporter') AN
 \\gexec
 HMLAB_MOVE_ACL
 after=\`psql -XAt -v ON_ERROR_STOP=1 -c "$COUNT_SQL"\`
-echo "Own cluster (users partners attachments modules): $before"
-echo "Shared copy (users partners attachments modules): $after"
+echo "Source (users partners attachments modules): $before"
+echo "Copy (users partners attachments modules): $after"
 test -n "$before" && test "$before" = "$after"
 `;
 
-export function moveJob(project, target, image) {
+// source: where the data is now (default the environment's own cluster); target: where it goes. The move off a
+// shared server (own-database-move.mjs) passes the shared login as source and the own cluster as target.
+export function moveJob(project, target, image, { source = ownSource(project), name = moveName(project) } = {}) {
   const secretEnv = (name, secret) => ({ name, valueFrom: { secretKeyRef: { name: secret, key: 'password' } } });
   return {
     apiVersion: 'batch/v1', kind: 'Job',
-    metadata: { name: moveName(project), labels: { [projectLabel]: project, [moveLabel]: project } },
+    metadata: { name, labels: { [projectLabel]: project, [moveLabel]: project } },
     spec: {
       backoffLimit: 0, activeDeadlineSeconds: 1500,
       template: {
@@ -91,7 +95,8 @@ export function moveJob(project, target, image) {
           containers: [{
             name: 'move', image, command: ['sh', '-ec', moveScript],
             env: [
-              { name: 'SOURCE_HOST', value: project + '-db-rw' }, secretEnv('SOURCE_PASSWORD', project + '-db-app'),
+              { name: 'SOURCE_HOST', value: source.host }, { name: 'SOURCE_USER', value: source.user },
+              { name: 'SOURCE_DATABASE', value: source.name }, secretEnv('SOURCE_PASSWORD', source.secret),
               { name: 'TARGET_HOST', value: target.host }, { name: 'TARGET_USER', value: target.user },
               { name: 'TARGET_DATABASE', value: target.name }, secretEnv('TARGET_PASSWORD', target.secret),
               { name: 'CLEAR_SQL', value: clearSchema }, { name: 'COUNT_SQL', value: countSql }
@@ -107,11 +112,13 @@ export function moveJob(project, target, image) {
   };
 }
 
+const ownSource = project => ({ host: project + '-db-rw', user: 'odoo', name: 'odoo', secret: project + '-db-app' });
+
 // The move Job reaches DNS and port 5432 of both clusters, nothing else.
-export function movePolicy(project, target) {
+export function movePolicy(project, target, name = moveName(project)) {
   return {
     apiVersion: 'networking.k8s.io/v1', kind: 'NetworkPolicy',
-    metadata: { name: moveName(project), labels: { [projectLabel]: project } },
+    metadata: { name, labels: { [projectLabel]: project } },
     spec: {
       podSelector: { matchLabels: { [moveLabel]: project } }, policyTypes: ['Egress'],
       egress: [

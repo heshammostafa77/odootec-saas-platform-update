@@ -210,6 +210,32 @@ bucket (PR 4): saving it updates `saasSizing`, which sizes each build's scratch 
   `cnpg.io/hibernation`), point the Deployment back at `<env>-db-rw` / `odoo`, drop `sharedDatabase` from the
   record. Data written after the move is only on the shared server.
 
+## Moving a client to its own database (PR 6b, `apps/portal/chart/app/own-database-move.mjs`)
+
+Hesham 2026-12-05: Store Admin button, and automatically when included users go above 15; both run in the nightly
+window, 00:00-02:00 Saudi time (21:00-23:00 UTC, a move starts only before 22:30 UTC).
+
+- Orders above 15 included users start on their own cluster (`reserveManaged`: `order.seats <= sharedSeatLimit`).
+- Store → subscription → Resources → **Database** shows where PostgreSQL runs and has **Move to own database**. Store →
+  subscription → Licence → **Included users** changes the seats (`POST /api/admin/subscriptions/:id/seats`); above 15 the
+  Store schedules the move (reason `seats`). Both call `POST /api/internal/managed-saas/<id>/database`
+  `{reason: 'admin' | 'seats', seats?}`; GET returns `{server, shared, move, seatLimit, nextWindow}`.
+- State `ownDatabaseMove` on the project record: `scheduled` (waits for the window, then creates `<env>-db` exactly as
+  provisioning does for its plan, its policy `<env>-db` and the `-build-backups` volume while Odoo runs), `creating`
+  (cluster healthy, then Odoo stops under the rollout lock `own-database-move`), `stopping`, `copying` (Job
+  `<env>-db-move-own`: dump from `saas_<id>` on the shared server, restore into `odoo` in one transaction, row counts
+  must match), `switching` (Odoo back on `<env>-db-rw` / `odoo`, egress policy `<env>-own-db-egress`, record
+  `sharedDatabase: ''`), `starting`, `verifying`, `done`. Downtime: the copy only (about a minute for 60 MB).
+- The client's database, login, Secret and access rule on the shared server stay 24 hours as the way back, then go
+  (`cleanedAt`). Before switching, a failure or 30 minutes puts Odoo back on the shared server and deletes the new
+  cluster (`failed`; the button schedules a new attempt). One move at a time across all clients.
+- A moved client is never moved back by the listed-clients mover (`moveCandidate` refuses a record with
+  `ownDatabaseMove`). Its Staging copies stay on the Staging server; new Staging forks read Production from its own
+  cluster. Rollback snapshots go back to the `-build-backups` volume.
+- Manual way back within 24 hours (Hesham's OK): scale Odoo to 0, point the Deployment at `saas-db-N-rw` with the
+  `saas_<id>` login again (`<env>-shared-db` Secret), set `sharedDatabase` back, delete `<env>-db`. Data written after
+  the move is only on the own cluster.
+
 ## Next PRs
 
 5. Done for own to shared (above). Still to do: shared to own (automatic move on upgrade), between servers, Store Admin action.

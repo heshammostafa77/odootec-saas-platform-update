@@ -10,7 +10,7 @@ import { bootstrapModule, demoTemplateId, githubRepository } from './saas-packag
 const exec = promisify(execFile);
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const orderId = new RegExp('^' + uuid + '$');
-const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/password|/lifecycle|/retirement|/restore|/backups|/logs|/usage|/updates|/sizing|/users|/remove|/steps|/retry)?$');
+const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/password|/lifecycle|/retirement|/restore|/backups|/logs|/usage|/updates|/sizing|/users|/remove|/steps|/retry|/database)?$');
 const digest = value => createHash('sha256').update(value).digest();
 export const managedProjectSlug = id => 'saas-' + id.replaceAll('-', '').slice(0, 25);
 
@@ -46,7 +46,7 @@ function releaseReference(template, release) {
 
 // A customer's company name is display text: 1–100 characters with no control characters or line breaks (audit run 7).
 const validCompany = value => typeof value === 'string' && Boolean(value.trim()) && value.length <= 100 && !/[\u0000-\u001f\u007f]/.test(value);
-export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, password, addressAvailable, lifecycle, users, retirement, restore, operations, updates, rollout, resources, sizing, sizingDefaults, steps, retry, sharedDatabases = null, demo = null }) {
+export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, password, addressAvailable, lifecycle, users, retirement, restore, operations, updates, rollout, resources, sizing, sizingDefaults, steps, retry, database, sharedDatabases = null, demo = null }) {
   const base = '/api/internal/managed-saas';
   async function repositoryRelease(name) {
     // Demo engine: templates are an editable list (demoTemplateCatalog); otherwise the three SaaS packages.
@@ -211,6 +211,20 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
             const input = await smallJson(req);
             if (!['same','release'].includes(input?.mode)) send(422,{error:'Choose Retry or Retry with the current release.'});
             else { const result = await retry(match[2],{mode:input.mode}); send(result.status,result.body); }
+          }
+          return true;
+        }
+        // Where the client's Production database is (a shared server or its own cluster) and, with POST
+        // {reason: 'admin' | 'seats', seats?}, schedule its move to an own database (own-database-move.mjs).
+        if (match?.[3] === '/database') {
+          if (!database) send(404,{error:'Database placement is unavailable.'});
+          else if (!['GET','POST'].includes(req.method)) send(405,{error:'Method not allowed.'});
+          else {
+            const input = req.method==='POST' ? await smallJson(req) : null;
+            if (req.method==='POST' && (!['admin','seats'].includes(input?.reason) ||
+                (input.seats!==undefined && !(Number.isInteger(input.seats) && input.seats>=1 && input.seats<=1000))))
+              send(422,{error:'Choose a valid reason.'});
+            else { const result = await database(match[2],input && {reason:input.reason,seats:input.seats}); send(result.status,result.body); }
           }
           return true;
         }

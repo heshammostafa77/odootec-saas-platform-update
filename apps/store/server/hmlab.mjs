@@ -71,6 +71,9 @@ export function hmlab(env) {
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)
     }),
     users: id => instance(id,'/users'),
+    database: (id,input) => instance(id,'/database',input && {
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)
+    }),
     steps: id => instance(id,'/steps'),
     retry: (id,mode) => instance(id,'/retry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})}),
     backups: id => instance(id,'/backups'),

@@ -1070,6 +1070,62 @@ function AdminPricing({account}) {
 }
 
 // Licence state for administrators: users against seats, expiry, open warnings and their deadline.
+// Where PostgreSQL runs for a subscription: a shared server (SaaS clients up to 15 users) or its own. Move to own
+// database runs in the next nightly window (00:00-02:00 Saudi time); its copy on the shared server is kept 24 hours.
+const ownMovePhases={scheduled:'Scheduled',creating:'Creating its database',stopping:'Stopping Odoo',copying:'Copying data',switching:'Switching',
+  starting:'Starting Odoo',verifying:'Checking Odoo',failing:'Undoing',failed:'Failed',unavailable:'Moved, Odoo not available',done:'Moved'};
+function DatabasePlacement({id}) {
+  const path='/admin/subscriptions/'+id+'/database';
+  const {data,error,reload}=useData(path,15000);
+  const [dialog,confirm]=useConfirm();
+  const [state,setState]=useState({busy:false,error:'',notice:''});
+  if (error && /no active managed/i.test(error)) return null;
+  const move=data?.move;
+  const active=move && !['done','failed','unavailable'].includes(move.phase);
+  async function moveOwn() {
+    if (!await confirm({title:'Move to its own database?',icon:'database',tone:'warn',confirm:'Schedule the move',
+      message:'Tonight between 00:00 and 02:00 Saudi time ('+date(data.nextWindow)+' here) Odoo stops for a few minutes while the data is copied to a new PostgreSQL cluster of its own. Its copy on '+data.server+' is kept for 24 hours, then removed.'})) return;
+    setState({busy:true,error:'',notice:''});
+    try { await api(path,{method:'POST',body:JSON.stringify({action:'move-own'})}); setState({busy:false,error:'',notice:'Move scheduled.'}); reload(); }
+    catch (failure) { setState({busy:false,error:failure.message,notice:''}); }
+  }
+  return <section className="panel" aria-label="Database">
+    {dialog}
+    <h3>Database</h3>
+    <ErrorNotice message={state.error || error}/>
+    {state.notice && <p className="notice" data-tone="ok" role="status">{state.notice}</p>}
+    {data && <Facts items={[
+      ['PostgreSQL',data.shared ? 'Shared server '+data.server : 'Own cluster'],
+      ...(move ? [['Move to own database',(ownMovePhases[move.phase] || move.phase)+(move.phase==='scheduled'?' for '+date(move.windowAt):'')+
+        (move.reason==='seats'?' · '+move.seats+' users included':'')+(move.phase==='done' && move.movedAt?' '+date(move.movedAt):'')]] : []),
+      ...(move?.error ? [['Reason',move.error]] : [])
+    ]}/>}
+    {data?.shared && !active && <p className="hint">Clients above {data.seatLimit} included users get their own database automatically.{' '}
+      <button className="button secondary" disabled={state.busy} onClick={moveOwn}>Move to own database</button></p>}
+  </section>;
+}
+
+function IncludedUsers({order,reload}) {
+  const [seats,setSeats]=useState(String(order.seats));
+  const [state,setState]=useState({busy:false,error:'',notice:''});
+  async function save(event) {
+    event.preventDefault();
+    setState({busy:true,error:'',notice:''});
+    try {
+      const result=await api('/admin/subscriptions/'+order.id+'/seats',{method:'POST',body:JSON.stringify({seats:Number(seats)})});
+      setState({busy:false,error:result.moveError || '',notice:'Included users set to '+result.seats+'.'+
+        (result.database?.move?.phase==='scheduled'?' The database moves to its own cluster '+date(result.database.move.windowAt)+'.':'')});
+      reload?.();
+    } catch (failure) { setState({busy:false,error:failure.message,notice:''}); }
+  }
+  return <form className="licence-extend" onSubmit={save}>
+    <label>Included users <input type="number" min="1" max="1000" value={seats} onChange={event=>setSeats(event.target.value)} style={{width:'6em'}}/></label>
+    <button className="button secondary" disabled={state.busy || Number(seats)===order.seats}>Save</button>
+    <ErrorNotice message={state.error}/>
+    {state.notice && <p className="notice" data-tone="ok" role="status">{state.notice}</p>}
+  </form>;
+}
+
 function LicencePanel({order,reload}) {
   const licence=order.licence;
   const [days,setDays]=useState(7);
@@ -1103,6 +1159,7 @@ function LicencePanel({order,reload}) {
         {[3,7,14,30].map(value=><option key={value} value={value}>{plural(value,'day')}</option>)}</select></label>
       <button className="button secondary" disabled={state.busy}>Extend</button>
     </form>}
+    <IncludedUsers order={order} reload={reload}/>
     <ErrorNotice message={state.error}/>
     {state.notice && <p className="notice" data-tone="ok" role="status">{state.notice}</p>}
   </section>;
@@ -1189,7 +1246,7 @@ function AdminSubscription({order,company,reload:reloadOrder}) {
     {current==='usage' && <div {...panel('usage')}><SubscriptionUsage id={order.id}/></div>}
     {current==='backups' && <div {...panel('backups')}><SubscriptionBackups id={order.id} status={order.status}/></div>}
     {current==='logs' && <div {...panel('logs')}><SubscriptionLogView id={order.id}/></div>}
-    {current==='resources' && sizing && <div {...panel('resources')}><ResourceSizing key={order.id} id={order.id}/></div>}
+    {current==='resources' && sizing && <div {...panel('resources')}><DatabasePlacement key={'db-'+order.id} id={order.id}/><ResourceSizing key={order.id} id={order.id}/></div>}
     <div {...panel('danger')}><Retirement order={order} onChange={setRetirement}/></div>
   </section>;
 }
