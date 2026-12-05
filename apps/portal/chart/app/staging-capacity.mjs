@@ -1,3 +1,4 @@
+import { databaseTarget, saasStagingServer } from './shared-database.mjs';
 // Admission is deliberately conservative: a local staging environment and its
 // build scratch must fit on one healthy storage node, leaving production headroom.
 export const stagingResources = {
@@ -237,9 +238,14 @@ export function stagingAdmission(k,config,metricFetch=fetch) {
       list('/api/v1/nodes'),list('/api/v1/pods'),csi?none:list('/api/v1/persistentvolumes'),
       csi?none:list('/api/v1/namespaces/'+ns+'/persistentvolumeclaims'),list('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters'),
       list('/apis/apps/v1/namespaces/'+ns+'/deployments')]);
-    const source=clusters.find(c=>c.metadata.name===project+'-db');
+    // Production's database: its own cluster, or its login on a shared SaaS server (shared-database.mjs); a Staging
+    // copy on a shared Staging server has no cluster of its own, so its server's readiness counts.
+    const owner=projects.find(p=>p.project===project)?.record.data||{};
+    const sourceTarget=databaseTarget(project,owner);
+    const source=clusters.find(c=>c.metadata.name===sourceTarget.cluster);
     if(!production && (!source||!ready(source)))throw Error('Production database is not ready. Wait for it to recover before copying data to Staging.');
-    if(allStages.some(s=>!clusters.some(c=>c.metadata.name===s.name+'-db'&&ready(c))))
+    const stageCluster=s=>saasStagingServer(s.sharedDatabase)?s.sharedDatabase:s.name+'-db';
+    if(allStages.some(s=>!clusters.some(c=>c.metadata.name===stageCluster(s)&&ready(c))))
       throw Error('Another Staging database is still provisioning or needs recovery. Finish or remove it before creating another.');
     if(allStages.some(s=>!deployments.some(d=>d.metadata.name===s.name+'-odoo'&&(intentionallyStopped(d)||
        d.status?.availableReplicas&&d.status.observedGeneration>=d.metadata.generation))))
@@ -261,13 +267,12 @@ export function stagingAdmission(k,config,metricFetch=fetch) {
     const [disk,memory,sourceSize]=await Promise.all([
       metric(host('node_filesystem_avail_bytes{mountpoint='+JSON.stringify(policy.diskMountpoint||'/')+'}')),
       metric(host('node_memory_MemAvailable_bytes')),
-      production ? Promise.resolve([]) : metric(fresh('cnpg_pg_database_size_bytes{namespace='+JSON.stringify(ns)+',cnpg_cluster='+JSON.stringify(project+'-db')+',datname="odoo"}'))]);
+      production ? Promise.resolve([]) : metric(fresh('cnpg_pg_database_size_bytes{namespace='+JSON.stringify(ns)+',cnpg_cluster='+JSON.stringify(sourceTarget.cluster)+',datname='+JSON.stringify(sourceTarget.name)+'}'))]);
     if(!production && !sourceSize.length)throw Error('Production database size monitoring is unavailable or stale; Staging creation is paused.');
     const capacities=growableProvisioning(settings)?await list('/apis/storage.k8s.io/v1/csistoragecapacities'):[];
     const sourceBytes=production?0:Math.max(...sourceSize.map(x=>Number(x.value[1])));
     const chosen={...settings,...(!production && stagingStorage(settings)),...overrides};
     // Trials and subscriptions keep the disks of their plan.
-    const owner=projects.find(p=>p.project===project)?.record.data||{};
     const disks=production||owner.trial==='true'||owner.saasOrderId||owner.saasWorkspaceOrderId?null:stagingDisks(chosen,sourceBytes);
     // A build's check database may use as much as the database disk, on the worker's own disk (builds.mjs).
     const scratch=disks&&{buildTestDatabaseSize:quantity(disks.storageSize)>quantity(settings.buildTestDatabaseSize||'4Gi')?disks.storageSize:settings.buildTestDatabaseSize};
