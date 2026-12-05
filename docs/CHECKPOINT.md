@@ -3,6 +3,39 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: shared SaaS database servers and their placement, `platform-setup` 386 (PRs 729, 730, 732, 733; main `f86a9fd`; 2026-12-05, owner approved)
+
+- **Phase 0 (read-only):** each of the 4 managed clients (kfc, zara, client-1, clent-2; kfc also has Staging) ran its own
+  PostgreSQL 18.6 server. Over 7 days each used about 110-170 MiB and 14m CPU, at most 4 connections and about 1 transaction a
+  second. Each requested 1 GiB and 150m, and each database was about 60 MB. All of them ran on k8s-w01. Raw figures are on the
+  Mac in `~/claude_folder/saas-shared-db-phase0/`.
+- **Servers created** (`providers/hmlab/manifests/saas/shared-databases.yaml`, first `kubectl apply` at 09:12 UTC; do not apply
+  the Cluster documents again):
+  - `saas-db-1`: 2 instances (k8s-w03 primary, k8s-w02 standby), Barman WAL archive to `saas-shared-db/`. The first base backup
+    completed at 09:14 UTC, and retention (30d) has run cleanly every 30 minutes since then.
+  - `saas-staging-db-1`: 1 instance on k8s-w03, no Barman.
+  - RustFS key: user `hmlab-saas-shared-db`, Secret `hmlab-projects/saas-shared-db-rustfs`. Hesham ran
+    `scoped_keys.py apply`, and `check` confirmed it reaches only `saas-shared-db/`.
+- **Fixes found while creating them:**
+  - PR 730: the Clusters set `spec.inheritedMetadata` so the pods carry the labels the backup egress policy selects. Without
+    it, WAL archiving would have been blocked.
+  - PR 732: `HMLABSaasSharedDatabaseBackupMissing` reads `barman_cloud_cloudnative_pg_io_last_available_backup_timestamp`.
+    The CNPG collector metric stays 0 for plugin-backed clusters, so the alert went pending at creation. Only the
+    PrometheusRule was re-applied; the alert cleared.
+- **Deploy:** `hmlab-terminal-assets` 20 → **21** (modules `69ebdccbe264`, now including `builds.mjs.gz`), then
+  `platform-setup` 385 → **386**. Both used `--reset-then-reuse-values`, with
+  `--set-json github.saasSharedDatabase={enabled: true, cap: 25, stagingCap: 40, reserve: 3, maxServers: 10}`; the smoke
+  test passed. This deploy also shipped the portal changes from the shared demo database PRs (716-725) that had not been
+  deployed to `platform-setup` before, including the import worker emptying the database as `CURRENT_USER`.
+- **Rollback:** `platform-setup` 385, then `hmlab-terminal-assets` 20; the previous values are in
+  `k8s-cp01:~/.hmlab/pre-733-*.values`. Before any client uses the servers, `kubectl delete -f` the manifest removes them.
+- **Checked:** the portal pod is Ready with no restarts, and there are no shared-database errors in its log. The Role
+  `platform-setup-projects` has databases get/list and scheduledbackups get/create. `GET
+  /api/internal/managed-saas/shared-databases` returns both servers open and healthy, with 0 clients (25 and 40 places free).
+  Nothing else was created, and the 4 clients still run on their own servers.
+- **Next:** PR 3, provisioning a SaaS client on a shared server. Moving the 4 existing clients waits for the move engine
+  (PR 5).
+
 ## Live: k8s-w03 resized and opened for shared clients (2026-12-04, owner approved)
 
 - **Change:** VM 205 on `hmlab3` went from 8 vCPU / 32 GB to 20 vCPU / 48 GB. Its disks moved from `nvme-dedicated` to
