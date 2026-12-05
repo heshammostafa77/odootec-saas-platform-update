@@ -26,6 +26,7 @@ test('Store provisions a managed subscription and restores active and retired ba
   const projects = new Map(), restores = new Map(), requests = [], delivered = [], passwordResets = [];
   let resourceRows = [];
   const databaseCalls = [];
+  let sharedReport = {settings:{cap:25},plans:[],servers:[]};
   const token = 'local-managed-test';
   let statusAttempts = 0;
   const statusScript = [], retried = [];
@@ -34,6 +35,7 @@ test('Store provisions a managed subscription and restores active and retired ba
     database:async (orderId,input)=>{ databaseCalls.push([orderId,input]);
       return input ? {status:202,body:{server:'saas-db-1',shared:true,move:{phase:'scheduled',reason:input.reason,windowAt:'2026-11-14T21:00:00.000Z'}}}
         : {status:200,body:{server:'saas-db-1',shared:true,move:null,seatLimit:15}}; },
+    sharedDatabases:async()=>sharedReport,
     token,releases:{[uid]:release},mappedTemplate:async name=>name==='construction'?'project:'+uid:null,
     addressAvailable: async name => name !== 'taken-name',
     reserve:async (order,approved) => {
@@ -243,6 +245,18 @@ test('Store provisions a managed subscription and restores active and retired ba
   assert.equal(raised.body.database.move.reason,'seats');
   assert.deepEqual(databaseCalls.map(([orderId,input])=>[orderId,input?.reason ?? null,input?.seats ?? null]),
     [[id,null,null],[id,'admin',null],[id,'seats',20]]);
+  // Shared database servers: each client database is matched to its subscription by the portal's environment name.
+  assert.equal((await get('/admin/shared-databases',owner.cookie)).status,403);
+  const environment=managedProjectSlug(id);
+  sharedReport={settings:{cap:25,connectionLimit:24},metrics:true,plans:[{kind:'production',free:24}],servers:[{name:'saas-db-1',kind:'production',clients:3,cap:25,
+    databases:[{environment,database:environment.replaceAll('-','_'),sizeBytes:1048576,connections:2},
+      {environment:environment+'-stg-0123456789ab',database:'x',sizeBytes:null,connections:null},
+      {environment:'saas-'+'f'.repeat(25),database:'y',sizeBytes:null,connections:null}]}]};
+  const shared=await get('/admin/shared-databases',admin.cookie);
+  assert.equal(shared.status,200);
+  assert.deepEqual(shared.body.servers[0].databases.map(row=>[row.subscriptionId ?? null,row.company ?? null,row.staging,row.sizeBytes]),
+    [[id,tenantCompany,false,1048576],[id,tenantCompany,true,null],[null,null,false,null]]);
+  assert.equal(shared.body.metrics,true);
   assert.equal((await get(customers,owner.cookie)).status,403);
   const listed = await get(customers+'?q=managed%40example.test',admin.cookie);
   assert.equal(listed.status,200);

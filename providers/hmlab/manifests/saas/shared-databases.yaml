@@ -362,7 +362,8 @@ spec:
             description: '{{ $labels.datname }} on {{ $labels.cnpg_cluster }}. If this repeats on 3 days in a week, move it to its own database.'
     - name: saas-shared-db-servers
       rules:
-        # The portal adds memory at 80% of the request (up to its ceiling); 90% for 30 minutes means it could not.
+        # The portal adds 512 MiB per instance at 80% of the request for 15 minutes, up to
+        # github.saasSharedDatabase.maxMemoryMi (6 GiB on HMLAB); 90% for 30 minutes means it could not.
         - alert: HMLABSaasSharedDatabaseMemoryHigh
           expr: >-
             max by (pod) (container_memory_working_set_bytes{namespace="hmlab-projects",container="postgres",pod=~"saas-(staging-)?db-[0-9]+-[0-9]+"})

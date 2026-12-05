@@ -7,6 +7,8 @@
 // Provisioning a client on the chosen server is in project-workload.mjs; a Staging copy on a Staging server gets its
 // Production data from the import Job below (stagingImportJob).
 
+import { sharedDatabaseMemory } from './shared-database.mjs';
+
 const api = '/apis/postgresql.cnpg.io/v1/namespaces/';
 const sharedLabel = 'hmlab.io/shared-database';
 const kindLabel = 'hmlab.io/shared-database-kind';
@@ -23,7 +25,10 @@ const serverName = /^(saas-db|saas-staging-db)-([1-9][0-9]{0,2})$/;
 //   autoCreate: false leaves creating servers to an administrator (the list still shows it is needed).
 //   provisionNew: new Odoo 20+ SaaS clients get their Production database on a shared server (off by default; the
 //     test client goes first, docs/SAAS-SHARED-DATABASE.md). Restores, Odoo 18/19 and Dedicated keep their own.
-const keys = ['enabled', 'cap', 'stagingCap', 'reserve', 'maxServers', 'maxDiskRatio', 'autoCreate', 'connectionLimit', 'provisionNew', 'moveClients'];
+//   maxMemoryMi: memory growth per instance (shared-database.mjs sharedDatabaseMemory): at 80% of the request for 15
+//     minutes a server gets 512 MiB more per instance, up to this ceiling. Absent = no growth (the alert still fires).
+const keys = ['enabled', 'cap', 'stagingCap', 'reserve', 'maxServers', 'maxDiskRatio', 'autoCreate', 'connectionLimit', 'provisionNew', 'moveClients',
+  'maxMemoryMi'];
 export function saasSharedDatabaseSettings(input) {
   if (input === undefined || input === null || input.enabled === false) return null;
   if (typeof input !== 'object' || Array.isArray(input) || input.enabled !== true || Object.keys(input).some(key => !keys.includes(key)))
@@ -44,7 +49,8 @@ export function saasSharedDatabaseSettings(input) {
   if (!Array.isArray(moveClients) || moveClients.length > 25 || new Set(moveClients).size !== moveClients.length ||
       moveClients.some(name => typeof name !== 'string' || !/^saas-[a-z0-9](?:[a-z0-9-]{0,51}[a-z0-9])?$/.test(name)))
     throw Error('github.saasSharedDatabase.moveClients must list up to 25 distinct SaaS environment names (saas-<id>).');
-  return { moveClients, cap: value('cap', 25, 20, 30), stagingCap: value('stagingCap', 40, 10, 60), reserve: value('reserve', 3, 1, 10),
+  const maxMemoryMi = input.maxMemoryMi === undefined ? null : value('maxMemoryMi', null, 1024, 16384);
+  return { moveClients, maxMemoryMi, cap: value('cap', 25, 20, 30), stagingCap: value('stagingCap', 40, 10, 60), reserve: value('reserve', 3, 1, 10),
     maxServers: value('maxServers', 10, 1, 50), connectionLimit: value('connectionLimit', 24, 5, 100), maxDiskRatio,
     autoCreate: input.autoCreate !== false, provisionNew: input.provisionNew === true };
 }
@@ -70,7 +76,9 @@ export async function listSharedServers(kubernetes, namespace, settings, { diskR
   const clients = new Map();
   for (const database of databases.data.items || []) {
     const server = database.spec?.cluster?.name;
-    if (database.spec?.ensure !== 'absent') clients.set(server, (clients.get(server) || 0) + 1);
+    if (database.spec?.ensure === 'absent') continue;
+    const environment = database.metadata?.labels?.['hmlab.io/project'] || String(database.metadata?.name || '').replace(/-db$/, '');
+    clients.set(server, [...(clients.get(server) || []), { environment, database: database.spec?.name || null }]);
   }
   const servers = [];
   for (const cluster of clusters.data.items || []) {
@@ -79,14 +87,16 @@ export async function listSharedServers(kubernetes, namespace, settings, { diskR
     const match = serverName.exec(name);
     if (!['production', 'staging'].includes(kind) || !match || match[1] !== kinds[kind]) continue;
     const cap = serverCap(cluster, kind, settings);
-    const count = clients.get(name) || 0;
+    const databaseList = (clients.get(name) || []).sort((a, b) => a.environment.localeCompare(b.environment));
+    const count = databaseList.length;
     const disk = await diskRatio(name).catch(() => null);
     const isHealthy = healthy(cluster);
     const state = cluster.metadata.annotations?.[stateAnnotation] === 'draining' ? 'draining'
       : count >= cap || (disk !== null && disk >= settings.maxDiskRatio) ? 'full' : 'open';
     servers.push({ name, kind, number: Number(match[2]), cap, clients: count, free: Math.max(0, cap - count),
       state, healthy: isHealthy, instances: cluster.spec?.instances ?? null,
-      readyInstances: cluster.status?.readyInstances ?? 0, diskRatio: disk, created: cluster.metadata.creationTimestamp || null });
+      readyInstances: cluster.status?.readyInstances ?? 0, diskRatio: disk, created: cluster.metadata.creationTimestamp || null,
+      memoryRequest: cluster.spec?.resources?.requests?.memory ?? null, databases: databaseList });
   }
   return servers.sort((a, b) => a.kind.localeCompare(b.kind) || a.number - b.number);
 }
@@ -178,19 +188,55 @@ export function prometheusDiskRatio({ prometheusUrl, namespace, fetcher = fetch 
   };
 }
 
+// Prometheus: per client database (datname saas_...), its size and open connections on the shared servers. A
+// standby reports the same size, so the largest value counts; only the primary has client connections.
+export function prometheusClientStats({ prometheusUrl, namespace, fetcher = fetch }) {
+  const selector = '{namespace="' + namespace + '",pod=~"saas-(staging-)?db-[0-9]+-[0-9]+",datname=~"saas_.+"}';
+  const query = async expression => {
+    const url = new URL('/api/v1/query', prometheusUrl);
+    url.searchParams.set('query', expression);
+    const response = await fetcher(url, { signal: AbortSignal.timeout(6500) });
+    if (!response.ok) return null;
+    const result = (await response.json())?.data?.result;
+    return Array.isArray(result) ? new Map(result.map(item => [item.metric?.datname, Number(item.value?.[1])])) : null;
+  };
+  return async () => {
+    const [sizes, connections] = await Promise.all([query('max by (datname) (cnpg_pg_database_size_bytes' + selector + ')'),
+      query('sum by (datname) (cnpg_backends_total' + selector + ')')]);
+    return { sizes, connections };
+  };
+}
+
 // The capacity controller: every 5 minutes, list the servers and create the next one of a kind when needed.
 // report() serves the same list to the Store (GET /api/internal/managed-saas/shared-databases).
-export function saasSharedDatabases({ kubernetes, namespace, settings, prometheusUrl, fetcher, log = console }) {
+export function saasSharedDatabases({ kubernetes, namespace, settings, prometheusUrl, fetcher, log = console, memory = sharedDatabaseMemory }) {
   const diskRatio = prometheusUrl ? prometheusDiskRatio({ prometheusUrl, namespace, fetcher }) : undefined;
+  const clientStats = prometheusUrl ? prometheusClientStats({ prometheusUrl, namespace, fetcher }) : null;
   const list = () => listSharedServers(kubernetes, namespace, settings, { diskRatio });
   async function report() {
-    const servers = await list();
+    const [servers, stats] = await Promise.all([list(), clientStats ? clientStats().catch(() => null) : null]);
+    const value = (map, key) => map?.has(key) && Number.isFinite(map.get(key)) ? map.get(key) : null;
+    for (const server of servers) server.databases = server.databases.map(item => ({ ...item,
+      sizeBytes: value(stats?.sizes, item.database), connections: value(stats?.connections, item.database) }));
     return { settings: { cap: settings.cap, stagingCap: settings.stagingCap, reserve: settings.reserve, autoCreate: settings.autoCreate,
-      provisionNew: settings.provisionNew },
-      servers, plans: Object.keys(kinds).map(kind => capacityPlan(servers, kind, settings)) };
+      provisionNew: settings.provisionNew, connectionLimit: settings.connectionLimit, maxMemoryMi: settings.maxMemoryMi },
+      metrics: Boolean(stats?.sizes), servers, plans: Object.keys(kinds).map(kind => capacityPlan(servers, kind, settings)) };
+  }
+  // Memory growth per server (only with maxMemoryMi and Prometheus); each server keeps its own cooldown.
+  const growers = new Map();
+  async function grow(servers) {
+    if (!settings.maxMemoryMi || !prometheusUrl) return;
+    for (const server of servers) {
+      if (!growers.has(server.name)) growers.set(server.name, memory({ kubernetes, namespace, prometheusUrl, fetcher,
+        settings: { cluster: server.name, maxMemoryMi: settings.maxMemoryMi }, label: 'Shared SaaS database ' + server.name }));
+      try { await growers.get(server.name).check(); } catch (error) {
+        log.error('Shared SaaS database: memory check of', server.name, 'will retry:', String(error?.message || error).slice(0, 200));
+      }
+    }
   }
   async function check() {
     const servers = await list();
+    await grow(servers);
     const created = [];
     for (const kind of Object.keys(kinds)) {
       const plan = capacityPlan(servers, kind, settings);

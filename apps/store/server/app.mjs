@@ -510,6 +510,31 @@ export function storeApp({ db, provider, env = process.env, billing = billingCli
       error(res,502,'Instance resource monitoring is temporarily unavailable.');
     }
   });
+  // Shared PostgreSQL servers for SaaS clients (portal saas-shared-database.mjs report). A client database's
+  // environment is the portal's slug of the subscription id (saas-<first 25 hex>), a Staging copy adds -stg-<hash>.
+  app.get('/api/admin/shared-databases', account, admin, async (_req,res) => {
+    if (!provider?.sharedDatabases) return error(res,503,'Shared database monitoring is unavailable.');
+    let report;
+    try { report = await provider.sharedDatabases(); }
+    catch (failure) {
+      if (failure.status===404) return error(res,404,'Shared SaaS databases are not enabled.');
+      return error(res,502,'Shared database monitoring is temporarily unavailable.');
+    }
+    const {rows} = await db.query(`
+      SELECT s.id,s.account_id,s.seats,s.instance_url,coalesce(nullif(btrim(s.company_name),''),a.company) AS company
+      FROM subscriptions s JOIN accounts a ON a.id=s.account_id
+      WHERE s.deleted_at IS NULL AND s.instance_id='managed-'||s.id`);
+    const bySlug = new Map(rows.map(row=>['saas-'+row.id.replaceAll('-','').slice(0,25),row]));
+    const servers = (Array.isArray(report?.servers) ? report.servers : []).map(server=>({...server,
+      databases:(Array.isArray(server.databases) ? server.databases : []).map(item=>{
+        const match=/^(saas-[0-9a-f]{25})(?:-stg-[0-9a-f]{12})?$/.exec(item.environment || '');
+        const row=match && bySlug.get(match[1]);
+        return {...item,staging:Boolean(match && item.environment!==match[1]),
+          ...(row && {subscriptionId:row.id,accountId:row.account_id,company:row.company,seats:row.seats,instanceUrl:safeInstanceUrl(row.instance_url)})};
+      })}));
+    res.json({settings:report?.settings ?? null,metrics:report?.metrics===true,plans:Array.isArray(report?.plans) ? report.plans : [],servers,
+      checkedAt:new Date().toISOString()});
+  });
   app.get('/api/admin/customers', account, admin, async (req,res) => {
     const search = typeof req.query.q === 'string' ? req.query.q.trim().slice(0,120) : '';
     const page = Number(req.query.page ?? 1);

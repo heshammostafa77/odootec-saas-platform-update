@@ -438,6 +438,7 @@ function TenantAccess({order}) {
 }
 const adminPages = {
   requests:['Requests','inbox','/admin'], customers:['Customers','users','/admin/customers'], resources:['Instances','activity','/admin/resources'],
+  databases:['Databases','database','/admin/databases'],
   updates:['Updates','refresh','/admin/updates'], defaults:['Defaults','sliders','/admin/defaults'], pricing:['Pricing','bag','/admin/pricing'], administrators:['Administrators','shield','/admin/administrators'], profile:['Profile','user','/admin/profile']
 };
 // Admin shell: grouped navigation with live counts of work waiting for an administrator.
@@ -449,7 +450,7 @@ function AdminWorkspace({account, page, crumbs=[], children}) {
   const failed=rows.filter(row=>row.status==='failed').length;
   const item=key=>({label:adminPages[key][0],icon:adminPages[key][1],href:adminPages[key][2],current:page===key});
   return <Workspace account={account} crumbs={[{label:'Administration',href:'/admin'},{label:adminPages[page][0],href:crumbs.length?adminPages[page][2]:undefined},...crumbs]} nav={[
-    {label:'Operate',items:[{...item('requests'),count:review+failed,tone:failed?'bad':undefined,countLabel:'need attention'},item('customers'),item('resources')]},
+    {label:'Operate',items:[{...item('requests'),count:review+failed,tone:failed?'bad':undefined,countLabel:'need attention'},item('customers'),item('resources'),item('databases')]},
     {label:'Change',items:[item('updates')]},
     {label:'Configure',items:[item('defaults'),item('pricing'),item('administrators')]},
     {label:'Account',items:[item('profile')]}
@@ -632,6 +633,65 @@ function AdminResources({account}) {
           </tr></tfoot></table>}
       </div>}
       {data && <div className="table-foot"><span>Bars show use against the limit; the tick marks the Kubernetes request. CPU and network are five-minute averages; storage covers bound PostgreSQL volumes.</span></div>}
+    </section>
+  </AdminWorkspace>;
+}
+
+// Shared PostgreSQL servers for SaaS clients: each server's places, health and disk, and the client databases on it.
+const serverStates = {open:['Open','ok'],full:['Full','warn'],draining:['Draining','warn']};
+const kindNames = {production:'Production',staging:'Staging'};
+function AdminDatabases({account}) {
+  const {data,error}=useData('/admin/shared-databases',30000);
+  const servers=data?.servers || [];
+  const plans=data?.plans || [];
+  const [open,setOpen]=useState({});
+  return <AdminWorkspace account={account} page="databases">
+    <PageHead eyebrow="Operate" title="Shared database servers"
+      description="SaaS clients on Odoo 20 share these PostgreSQL servers; each client has its own login and database. A new server is created automatically when the open ones are nearly full."
+      meta={data ? <><span className="live">{servers.length} {servers.length===1?'server':'servers'}</span><span>Checked {date(data.checkedAt)}</span><span>Refreshes every 30 s</span></> : null}/>
+    <ErrorNotice message={error}/>
+    {data && !data.metrics && servers.length>0 && <p className="notice" data-tone="warn" role="status">Database sizes and connections are temporarily unavailable.</p>}
+    {data && <div className="kpis">{plans.map(plan=>{
+      const own=servers.filter(server=>server.kind===plan.kind);
+      const clients=own.reduce((sum,server)=>sum+server.clients,0);
+      const tone=plan.blocked && plan.blocked!=='starting' ? 'bad' : plan.free<=(data.settings?.reserve ?? 3) ? 'warn' : 'ok';
+      return <div className="kpi" data-tone={tone} key={plan.kind}><span className="kpi-label">{kindNames[plan.kind] || plan.kind} servers</span>
+        <span className="kpi-value">{clients}<small>{clients===1?'client':'clients'} on {own.length}</small></span>
+        <span className="kpi-sub">{plan.free} {plan.free===1?'place':'places'} free{plan.starting?.length ? ' · '+plan.starting.join(', ')+' starting' :
+          plan.blocked==='maxServers' ? ' · server limit reached' : plan.blocked==='noTemplate' ? ' · no healthy server to copy' : ''}</span></div>;
+    })}</div>}
+    <section className="panel flush" aria-label="Shared database servers">
+      {!data && !error && <Loading label="Loading database servers…"/>}
+      {data && !servers.length && <Empty icon="database" title="No shared database servers">Servers appear here once they are created on the cluster.</Empty>}
+      {servers.length>0 && <div className="table-wrap" tabIndex="0" role="region" aria-label="Shared database servers">
+        <table aria-label="Shared database servers">
+          <thead><tr><th scope="col">Server</th><th scope="col">State</th><th scope="col">Instances</th><th scope="col">Clients</th><th scope="col">Disk</th><th scope="col">Memory</th><th scope="col"><span className="visually-hidden">Details</span></th></tr></thead>
+          {servers.map(server=>{
+            const [label,tone]=serverStates[server.state] || [server.state,'mute'];
+            const expanded=Boolean(open[server.name]);
+            return <tbody key={server.name}><tr>
+              <th scope="row"><div className="cell-main"><span className="mono">{server.name}</span><small>{kindNames[server.kind] || server.kind}</small></div></th>
+              <td><span className="badge" data-tone={server.healthy?tone:'bad'}>{server.healthy?label:'Not ready'}</span></td>
+              <td>{server.readyInstances} / {server.instances ?? '—'} ready</td>
+              <td><Meter label={server.name+' clients'} used={server.clients} limit={server.cap} format={value=>Number.isFinite(value)?String(value):'—'}/></td>
+              <td>{Number.isFinite(server.diskRatio) ? <Meter label={server.name+' disk'} used={100*server.diskRatio} limit={100} format={value=>Number.isFinite(value)?value.toFixed(0)+' %':'—'}/> : '—'}</td>
+              <td>{server.memoryRequest ? server.memoryRequest+' requested' : '—'}</td>
+              <td className="cell-actions">{server.databases?.length>0 && <button type="button" className="button" aria-expanded={expanded}
+                onClick={()=>setOpen(value=>({...value,[server.name]:!expanded}))}>{expanded?'Hide clients':'Show clients'}</button>}</td>
+            </tr>
+            {expanded && server.databases.map(item=><tr key={item.environment} className="subrow">
+              <th scope="row"><div className="cell-main">{item.subscriptionId
+                ? <a className="row-link" href={'/admin/customers?'+new URLSearchParams({customer:item.accountId,subscription:item.subscriptionId})}><bdi>{item.company}</bdi></a>
+                : <span className="muted">Unknown subscription</span>}
+                <small className="mono" dir="ltr">{item.database}{item.staging?' · Staging':''}</small></div></th>
+              <td colSpan="2">{item.seats ? item.seats+' users included' : ''}</td>
+              <td>{Number.isFinite(item.connections) ? item.connections+' / '+(data.settings?.connectionLimit ?? '—')+' connections' : '—'}</td>
+              <td>{resourceSize(item.sizeBytes)}</td>
+              <td colSpan="2"/>
+            </tr>)}</tbody>;
+          })}
+        </table></div>}
+      {data && <div className="table-foot"><span>Cap {data.settings?.cap ?? '—'} clients per Production server, {data.settings?.stagingCap ?? '—'} per Staging server. A server takes no new clients when it is full, its disk is 70 % used, or it is draining.</span></div>}
     </section>
   </AdminWorkspace>;
 }
@@ -1985,7 +2045,7 @@ function App() {
   const path=location.pathname;
   const solution=path.match(/^\/solutions\/([a-z]+)$/)?.[1];
   const mode=path.slice(1);
-  const protectedRoute=['/request','/account','/profile','/admin','/admin/customers','/admin/updates','/admin/resources','/admin/defaults','/admin/pricing','/admin/profile','/admin/administrators'].includes(path);
+  const protectedRoute=['/request','/account','/profile','/admin','/admin/customers','/admin/updates','/admin/resources','/admin/databases','/admin/defaults','/admin/pricing','/admin/profile','/admin/administrators'].includes(path);
   // Administrators always verify a sign-in code; customers only after turning codes on in their profile.
   const mfaPending=Boolean(account && data.mfa?.pending);
   let content;
@@ -2003,6 +2063,7 @@ function App() {
   else if (path==='/admin/pricing') content=account.role==='admin'?<AdminPricing account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/defaults') content=account.role==='admin'?<AdminDefaults account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/administrators') content=account.role==='admin'?<Administrators account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
+  else if (path==='/admin/databases') content=account.role==='admin'?<AdminDatabases account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/resources') content=account.role==='admin'?<AdminResources account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (mode==='verify-email') content=<VerifyEmail/>;
   else if (mode==='accept-invitation') content=<AcceptInvitation/>;
