@@ -1,6 +1,6 @@
 import {saasSizingDefaults,validSaasSizing,saasProvisioningOverrides,saasWorkloadResources,demoSaasSizing} from './saas-sizing.mjs';
 import { databaseClusterPath, databaseTarget, objectStoreSnapshots, saasSharedServer, saasStagingServer, sharedDatabaseMemory, sharedDatabaseReady, sharedDatabaseSettings, sharedDatabaseSupports } from './shared-database.mjs';
-import { moveCandidate, moveInProgress, sharedDatabaseMover } from './shared-database-move.mjs';
+import { moveCandidate, moveInProgress, sharedDatabaseMover, stageMoveRecord, stageMoveUpdate } from './shared-database-move.mjs';
 import { saasSharedDatabaseSettings, saasSharedDatabases } from './saas-shared-database.mjs';
 import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
 import {saasRetirement} from './saas-retirement.mjs';
@@ -2682,6 +2682,21 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       settings: { connectionLimit: saasShared.connectionLimit }, placement: saasPlacement,
       save: (record, data) => saveManaged(record, data), postgresImage: config.provisioning?.postgresImage,
       busy: async project => Boolean(await builds.hasActive(project) || await imports?.hasActive(project)) });
+    // A listed client's Staging copies on their own cluster follow once its Production has moved: each goes to a
+    // shared Staging server. The move state lives on the Staging entry; the mover sees a record made from it.
+    const stageRecord = stageMoveRecord;
+    const saveStage = async (pseudo, data) => {
+      const current = await managedRecord(pseudo.data.saasOrderId);
+      if (!current || current.metadata.resourceVersion !== pseudo.metadata.resourceVersion) throw Error('The managed project changed during the Staging move.');
+      const { stages, stage } = stageMoveUpdate(stagingEnvironments(current.data), pseudo.data.name, data);
+      const saved = await saveManaged(current, { stagingEnvironments: JSON.stringify(stages) });
+      return stageRecord(saved, stage);
+    };
+    const stagingMover = saasMover && sharedDatabaseMover({ kubernetes, settings: { connectionLimit: saasShared.connectionLimit },
+      placement: saasPlacement, placementKind: 'staging', save: saveStage, postgresImage: config.provisioning?.postgresImage,
+      // Builds and imports are tracked by the client (Production name): any of them holds its Staging move too.
+      busy: async stage => { const project = stage.replace(/-stg-[0-9a-f]{12}$/, '');
+        return Boolean(await builds.hasActive(project) || await imports?.hasActive(project)); } });
     // Raises the shared demo database's memory when it is nearly full (sharedDatabase.maxMemoryMi).
     const databaseMemory = demoMode && sharedDemoDatabase?.maxMemoryMi && config.prometheusUrl && sharedDatabaseMemory({ kubernetes,
       settings: sharedDemoDatabase, namespace: config.provisioning.namespace, prometheusUrl: config.prometheusUrl });
@@ -2728,6 +2743,23 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             if (record && (moveInProgress(record.data) || listed(record)))
               await saasMover.step(record, dynamicPilot(record));
           }, {label:'moving the client database', quiet:true});
+          // Then the Staging copies of listed clients whose Production is on a shared server (one at a time as well).
+          if (!next) {
+            const stages = records.filter(record => saasShared.moveClients.includes(record.data.name) && saasSharedServer(record.data.sharedDatabase) &&
+              !moveInProgress(record.data) && !expired(record.data))
+              .flatMap(record => stagingEnvironments(record.data).filter(stage => !stage.legacy && stage.configured &&
+                !stageRelease(config.provisioning, record.data, stage)).map(stage => ({ record, stage })));
+            const pick = stages.find(({ record, stage }) => moveInProgress(stageRecord(record, stage).data)) ||
+              stages.find(({ record, stage }) => moveCandidate(stageRecord(record, stage).data));
+            if (pick) await locks.tryRun([projectScope(pick.record.data.name), CAPACITY], async () => {
+              const record = await managedRecord(pick.record.data.saasOrderId);
+              const stage = record && stagingEnvironments(record.data).find(item => item.name === pick.stage.name);
+              if (!stage) return;
+              const pseudo = stageRecord(record, stage);
+              if (moveInProgress(pseudo.data) || moveCandidate(pseudo.data))
+                await stagingMover.step(pseudo, stagingPilot(dynamicPilot(record), stage));
+            }, {label:'moving the Staging database', quiet:true});
+          }
         }
       } catch (error) { console.error('Managed SaaS: provisioning will retry:', String(error?.message || error).slice(0, 300)); }
       finally { setTimeout(tick,5000).unref(); }

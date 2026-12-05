@@ -325,3 +325,48 @@ test('an older platform start command (zara, kfc) is accepted and replaced by th
   const moved = movedPodSpec(legacy, target, 20);
   assert.deepEqual(moved.containers.find(c => c.name === 'odoo').command, movedPodSpec(before.spec.template.spec, target, 20).containers.find(c => c.name === 'odoo').command);
 });
+
+test('a Staging copy moves to a shared Staging server; its state lives on its Staging entry', async () => {
+  const { stageMoveRecord, stageMoveUpdate } = await import('../chart/app/shared-database-move.mjs');
+  const client = { metadata: { name: 'project-saas-abc', resourceVersion: '7' }, data: { name: 'saas-abc', saasOrderId: 'o1', saasPhase: 'ready',
+    provisioned: 'true', odooVersion: '20.0', sharedDatabase: 'saas-db-1' } };
+  const stage = { name: 'saas-abc-stg-0123456789ab', branch: 'STG-1', host: 'stg.test', configured: true };
+  const pseudo = stageMoveRecord(client, stage);
+  assert.equal(pseudo.metadata, client.metadata);
+  assert.equal(pseudo.data.name, stage.name);
+  assert.equal(pseudo.data.sharedDatabase, undefined, 'the Staging copy is still on its own cluster');
+  assert.equal(moveCandidate(pseudo.data), true);
+  assert.equal(moveCandidate(stageMoveRecord(client, { ...stage, configured: false }).data), false);
+  assert.equal(moveCandidate(stageMoveRecord(client, { ...stage, deleting: true }).data), false);
+  const other = { name: 'saas-abc-stg-ffffffffffff', configured: true };
+  const legacy = { name: 'old', legacy: true };
+  const { stages, stage: moved } = stageMoveUpdate([legacy, stage, other], stage.name,
+    { sharedDatabaseMove: JSON.stringify({ phase: 'starting', cluster: 'saas-staging-db-1' }), sharedDatabase: 'saas-staging-db-1' });
+  assert.deepEqual(stages.map(item => item.name), [stage.name, other.name], 'legacy entries are not written back');
+  assert.equal(moved.sharedDatabase, 'saas-staging-db-1');
+  assert.equal(moveState(moved).phase, 'starting');
+  assert.equal(stages[1], other);
+  assert.throws(() => stageMoveUpdate([other], stage.name, {}), /gone/);
+
+  // The engine asks placement for a Staging server and switches to it.
+  const before = await rendered({});
+  const k = cluster(before);
+  k.store.set(ns + 'clusters/saas-staging-db-1', { metadata: { name: 'saas-staging-db-1', uid: 'u-stg', resourceVersion: '1' }, spec: { imageName: 'pg:18', managed: { roles: [] } }, status: { readyInstances: 1 } });
+  let record = { metadata: { resourceVersion: '1' }, data: { name: project, saasOrderId: 'o1', saasPhase: 'ready', provisioned: 'true', odooVersion: '20.0' } };
+  const kinds = [];
+  const engine = sharedDatabaseMover({ kubernetes: k.api, settings: { connectionLimit: 24 }, busy: async () => false, placementKind: 'staging',
+    placement: async kind => { kinds.push(kind); return 'saas-staging-db-1'; },
+    save: async (current, data) => { record = { ...current, data: { ...current.data, ...data } }; return record; } });
+  const step = async () => { record = await engine.step(record, pilot(record.data)); return moveState(record.data)?.phase; };
+  assert.equal(await step(), 'stopping');
+  assert.deepEqual(kinds, ['staging']);
+  k.pods.running = false;
+  assert.equal(await step(), 'preparing');
+  const database = k.store.get(databasePath);
+  assert.equal(database.spec.cluster.name, 'saas-staging-db-1');
+  database.status = { applied: true, observedGeneration: database.metadata.generation };
+  await step(); k.store.get(jobPath).status = { succeeded: 1 };
+  await step();
+  assert.equal(await step(), 'starting');
+  assert.equal(record.data.sharedDatabase, 'saas-staging-db-1');
+});
