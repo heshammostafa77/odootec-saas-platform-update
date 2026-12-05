@@ -185,7 +185,28 @@ bucket (PR 4): saving it updates `saasSizing`, which sizes each build's scratch 
 - Clients placed before PR 4 (client-3 and its Staging) keep their `-build-backups` volume until they are deleted;
   their next build simply stops using it.
 
+## Moving existing clients (PR 5)
+
+- Same engine as the demo move (`shared-database-move.mjs`), one client at a time, one step every 5 seconds:
+  stop Odoo under the rollout lock, create the login, Database and access rule `<env>-shared-db-access` on the
+  server `placement('production')` names, copy with a Job (`<env>-db-move`: dump, single-transaction restore,
+  row counts of users, partners, attachments and installed modules must match), switch Odoo to the shared server,
+  start it, and once Odoo is available hibernate the old `<env>-db` cluster. Its volume stays as the way back
+  until the client is deleted. Before the switch any failure or 30 minutes puts Odoo back on its own cluster
+  untouched and drops what was created on the server (`failed`, not tried again).
+- Only Production moves. A Staging copy keeps its own cluster; new Staging copies of a moved client go to
+  `saas-staging-db-N`.
+- Trigger: `github.saasSharedDatabase.moveClients`, a list of Production environment names (`saas-<id>`) in
+  the order to move. Hesham approves each client: add one name per approval, e.g.
+  `helm upgrade platform-setup ... --reuse-values --set-json 'github.saasSharedDatabase.moveClients=["saas-..."]'`
+  (keep earlier names in the list; moved clients are skipped). A move under way finishes even if its name is
+  removed. Watch the record's `sharedDatabaseMove` phase (`stopping` ... `done`) and the Job log.
+- Downtime: Odoo is stopped for the copy (about a minute for a 60 MB database).
+- Rollback of one moved client (manual, with Hesham's OK): scale Odoo to 0, wake the old cluster (remove
+  `cnpg.io/hibernation`), point the Deployment back at `<env>-db-rw` / `odoo`, drop `sharedDatabase` from the
+  record. Data written after the move is only on the shared server.
+
 ## Next PRs
 
-5. Move engine (own to shared, shared to own, between servers), Store Admin action, automatic move on upgrade.
+5. Done for own to shared (above). Still to do: shared to own (automatic move on upgrade), between servers, Store Admin action.
 6. Per-client metrics and Store Admin flags; docs.

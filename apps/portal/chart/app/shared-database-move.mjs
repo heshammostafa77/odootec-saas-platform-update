@@ -12,13 +12,18 @@
 //   verifying  once Odoo is available, the old cluster is hibernated: its volume stays as the way back
 //              until the demo is deleted, which removes it with the rest.
 //
+// Managed SaaS clients (docs/SAAS-SHARED-DATABASE.md, PR 5) use the same steps: `placement` names the shared SaaS server
+// with room when the move starts (kept in the move state), the client gets its per-client access rule
+// <project>-shared-db-access on that server, and only the clients listed in github.saasSharedDatabase.moveClients move.
+//
 // A demo whose Odoo template the move cannot rewrite is marked failed before it is stopped (and, if its
 // template changed meanwhile, put back at switching). Before switching, any failure or a 30-minute timeout puts Odoo back on its own cluster, untouched, and
 // drops what was created in the shared cluster ("failing", then "failed"). A failed demo is not tried again.
 import { buildLock, clearSchema } from './builds.mjs';
 import { reportUrlStart, reportUrlStartFor } from './project-workload.mjs';
 import { jobDatabasePolicyName } from './job-database-policy.mjs';
-import { databaseClusterPath, databaseTarget, ensureSharedDatabase, removeSharedDatabase, sharedDatabaseReady, sharedDatabaseSupports } from './shared-database.mjs';
+import { databaseClusterPath, databaseTarget, ensureSharedDatabase, removeSharedDatabase, saasSharedServer, sharedAccessPolicyName, sharedAccessPolicySpec,
+  sharedDatabaseReady, sharedDatabaseSupports } from './shared-database.mjs';
 
 export const moveStateKey = 'sharedDatabaseMove';
 export const moveLock = 'shared-database-move';
@@ -162,13 +167,16 @@ export function movedPodSpec(spec, target, connectionLimit) {
 
 // kubernetes(path, body?, method?) as everywhere in the portal. `save(record, data)` saves record data and
 // returns the saved record. `busy(project)` is true while a build or import runs.
-export function sharedDatabaseMover({ kubernetes, settings, save, busy, postgresImage, now = Date.now }) {
+// `placement(kind)`, for SaaS clients: the shared server with room, or an error while none has room.
+export function sharedDatabaseMover({ kubernetes, settings, save, busy, postgresImage, placement, now = Date.now }) {
   const core = namespace => '/api/v1/namespaces/' + namespace;
   const group = (namespace, api, resource) => '/apis/' + api + '/namespaces/' + namespace + '/' + resource;
   const deploymentPath = pilot => group(pilot.workloadNamespace, 'apps/v1', 'deployments') + '/' + pilot.workloadDeployment;
   const policies = pilot => group(pilot.workloadNamespace, 'networking.k8s.io/v1', 'networkpolicies');
   const jobs = pilot => group(pilot.workloadNamespace, 'batch/v1', 'jobs');
-  const targetFor = pilot => databaseTarget(pilot.project, { sharedDatabase: settings.cluster });
+  const targetFor = (pilot, state) => databaseTarget(pilot.project, { sharedDatabase: state?.cluster || settings.cluster });
+  const accessPolicy = (project, target) => ({ apiVersion: 'networking.k8s.io/v1', kind: 'NetworkPolicy',
+    metadata: { name: sharedAccessPolicyName(project), labels: { [projectLabel]: project } }, spec: sharedAccessPolicySpec(project, target.cluster) });
   const write = (record, state, extra = {}) => save(record, { ...extra, [moveStateKey]: JSON.stringify(state) });
   const checked = async (path, body, method, allowed = [200]) => {
     const result = await kubernetes(path, body, method);
@@ -206,14 +214,23 @@ export function sharedDatabaseMover({ kubernetes, settings, save, busy, postgres
         !(cluster.data.status?.readyInstances >= 1) || cluster.data.metadata.annotations?.['cnpg.io/hibernation'] === 'on') return record;
     const live = (await checked(deploymentPath(pilot))).data;
     if (live.metadata.annotations?.[buildLock] || await busy(pilot.project)) return record;
+    // A SaaS client goes to the shared server with room; with none yet (a new one is starting) it waits a tick.
+    let server = settings.cluster;
+    if (placement) {
+      try { server = await placement('production'); } catch (error) {
+        console.error('Shared database move: waiting for a server with room for', pilot.project + ':', String(error.message || error).slice(0, 200));
+        return record;
+      }
+      if (!saasSharedServer(server)) return record;
+    }
     // A demo whose Odoo command or options the move does not know is skipped before it is stopped.
-    try { movedPodSpec(live.spec.template.spec, targetFor(pilot), settings.connectionLimit); } catch (error) {
+    try { movedPodSpec(live.spec.template.spec, targetFor(pilot, { cluster: server }), settings.connectionLimit); } catch (error) {
       console.error('Shared demo database: not moving', pilot.project + ':', error.message);
-      return write(record, { phase: 'failed', cluster: settings.cluster, error: String(error.message).slice(0, 300), failedAt: new Date(now()).toISOString() });
+      return write(record, { phase: 'failed', cluster: server, error: String(error.message).slice(0, 300), failedAt: new Date(now()).toISOString() });
     }
     const replicas = live.spec.replicas ?? 0;
     // Saved first: a restart after the scale-down still knows how many replicas to give back.
-    const saved = await write(record, { phase: 'stopping', cluster: settings.cluster, replicas, startedAt: new Date(now()).toISOString() });
+    const saved = await write(record, { phase: 'stopping', cluster: server, replicas, startedAt: new Date(now()).toISOString() });
     await scale(pilot, 0, true);
     console.log('Shared demo database: moving', pilot.project);
     return saved;
@@ -229,14 +246,16 @@ export function sharedDatabaseMover({ kubernetes, settings, save, busy, postgres
   async function step(record, pilot) {
     const state = moveState(record.data);
     if (!state) return moveCandidate(record.data) ? start(record, pilot) : record;
-    const target = targetFor(pilot);
+    const target = targetFor(pilot, state);
     const namespace = pilot.workloadNamespace;
+    const saas = saasSharedServer(target.cluster);
     if (state.phase === 'failing') {
       // A copy still running holds connections to the database about to be dropped; a finished Job stays for its log.
       const job = await kubernetes(jobs(pilot) + '/' + moveName(pilot.project));
       if (job.status === 200 && job.data.status?.active) await remove(jobs(pilot) + '/' + moveName(pilot.project));
       await remove(policies(pilot) + '/' + moveName(pilot.project));
       if (!await removeSharedDatabase(kubernetes, namespace, target, pilot.project)) return record;
+      if (saas) await remove(policies(pilot) + '/' + sharedAccessPolicyName(pilot.project));
       return write(record, { ...state, phase: 'failed' });
     }
     const late = now() - Date.parse(state.startedAt) > timeoutMs;
@@ -250,6 +269,8 @@ export function sharedDatabaseMover({ kubernetes, settings, save, busy, postgres
         const pods = await checked(core(namespace) + '/pods?labelSelector=' + encodeURIComponent(selector));
         if (pods.data.items.length) return record;
         await ensureSharedDatabase(kubernetes, namespace, target, settings);
+        // A SaaS server admits each client's own pods and jobs only (the move Job carries hmlab.io/job-database).
+        if (saas) await ensure(policies(pilot), accessPolicy(pilot.project, target));
         return write(record, { ...state, phase: 'preparing' });
       }
       if (state.phase === 'preparing') {
@@ -286,7 +307,7 @@ export function sharedDatabaseMover({ kubernetes, settings, save, busy, postgres
       await ensure(policies(pilot), movedEgressPolicy(pilot.project, live.spec.template.metadata.labels, target));
       // Build jobs recreate it for the shared cluster (ensureJobDatabasePolicy refuses a different spec).
       await remove(policies(pilot) + '/' + jobDatabasePolicyName(pilot.project));
-      return write(record, { ...state, phase: 'starting' }, { sharedDatabase: settings.cluster });
+      return write(record, { ...state, phase: 'starting' }, { sharedDatabase: target.cluster });
     }
     if (state.phase === 'starting') {
       await scale(pilot, state.replicas ?? 0, false);

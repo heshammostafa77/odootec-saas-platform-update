@@ -245,3 +245,64 @@ test('a template the move cannot rewrite at switching puts Odoo back on its own 
   assert.equal(restored.metadata.annotations[buildLock], undefined);
   assert.equal(m.record.data.sharedDatabase, undefined);
 });
+
+// Managed SaaS clients (docs/SAAS-SHARED-DATABASE.md, PR 5): same steps onto the shared SaaS server with room.
+test('a SaaS client moves onto the server placement names, with its own access rule there', async () => {
+  const before = await rendered({});
+  const k = cluster(before);
+  const saasPath = ns + 'clusters/saas-db-1';
+  k.store.set(saasPath, { metadata: { name: 'saas-db-1', uid: 'u-saas', resourceVersion: '1' }, spec: { imageName: 'pg:18', managed: { roles: [] } }, status: { readyInstances: 2 } });
+  let record = { metadata: { resourceVersion: '1' }, data: { name: project, saasOrderId: 'o1', saasPhase: 'ready', provisioned: 'true', odooVersion: '20.0' } };
+  let room = null;
+  const engine = sharedDatabaseMover({ kubernetes: k.api, settings: { connectionLimit: 24 }, busy: async () => false,
+    placement: async kind => { assert.equal(kind, 'production'); if (!room) throw Error('No shared server has room; a new one is starting.'); return room; },
+    save: async (current, data) => { record = { ...current, data: { ...current.data, ...data } }; return record; } });
+  const step = async () => { record = await engine.step(record, pilot(record.data)); return moveState(record.data)?.phase; };
+  assert.equal(await step(), undefined, 'waits while no server has room, without stopping Odoo');
+  assert.equal(k.store.get(deploymentPath).spec.replicas, 1);
+  room = 'saas-db-1';
+  assert.equal(await step(), 'stopping');
+  assert.equal(moveState(record.data).cluster, 'saas-db-1');
+  k.pods.running = false;
+  assert.equal(await step(), 'preparing');
+  assert.equal(k.store.get(saasPath).spec.managed.roles[0].name, 'saas_6558530a');
+  const access = k.store.get(policies + project + '-shared-db-access');
+  assert.deepEqual(access.spec.podSelector, { matchLabels: { 'cnpg.io/cluster': 'saas-db-1' } });
+  const database = k.store.get(databasePath);
+  assert.equal(database.spec.cluster.name, 'saas-db-1');
+  assert.equal(database.spec.connectionLimit, 24);
+  database.status = { applied: true, observedGeneration: database.metadata.generation };
+  assert.equal(await step(), 'copying');
+  k.store.get(jobPath).status = { succeeded: 1 };
+  assert.equal(await step(), 'switching');
+  assert.equal(await step(), 'starting');
+  assert.equal(record.data.sharedDatabase, 'saas-db-1');
+  const odoo = k.store.get(deploymentPath).spec.template.spec.containers.find(c => c.name === 'odoo');
+  assert.equal(odoo.env.find(e => e.name === 'HOST').value, 'saas-db-1-rw');
+  assert.equal(odoo.env.find(e => e.name === 'HMLAB_DATABASE').value, 'saas_6558530a');
+  assert.ok(odoo.args.includes('--db_maxconn=18'));
+  assert.equal(await step(), 'verifying');
+  assert.equal(await step(), 'done');
+  assert.equal(k.store.get(oldPath).metadata.annotations['cnpg.io/hibernation'], 'on');
+});
+
+test('a failed SaaS move also drops the client\'s access rule on the shared server', async () => {
+  const before = await rendered({});
+  const k = cluster(before);
+  k.store.set(ns + 'clusters/saas-db-1', { metadata: { name: 'saas-db-1', uid: 'u-saas', resourceVersion: '1' }, spec: { imageName: 'pg:18', managed: { roles: [] } }, status: { readyInstances: 2 } });
+  let record = { metadata: { resourceVersion: '1' }, data: { name: project, saasOrderId: 'o1', saasPhase: 'ready', provisioned: 'true', odooVersion: '20.0' } };
+  const engine = sharedDatabaseMover({ kubernetes: k.api, settings: { connectionLimit: 24 }, busy: async () => false, placement: async () => 'saas-db-1',
+    save: async (current, data) => { record = { ...current, data: { ...current.data, ...data } }; return record; } });
+  const step = async () => { record = await engine.step(record, pilot(record.data)); return moveState(record.data)?.phase; };
+  await step(); k.pods.running = false; await step();
+  const database = k.store.get(databasePath);
+  database.status = { applied: true, observedGeneration: database.metadata.generation };
+  await step();
+  k.store.get(jobPath).status = { failed: 1 };
+  assert.equal(await step(), 'failing');
+  assert.equal(k.store.get(deploymentPath).spec.template.spec.containers.find(c => c.name === 'odoo').env.find(e => e.name === 'HOST').value, project + '-db-rw');
+  await step();
+  assert.equal(await step(), 'failed');
+  assert.ok(!k.store.has(policies + project + '-shared-db-access'));
+  assert.equal(record.data.sharedDatabase, undefined);
+});
