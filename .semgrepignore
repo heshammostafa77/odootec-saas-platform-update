@@ -1,0 +1,19 @@
+# Paths Semgrep skips (this file replaces Semgrep's built-in ignore list, so the usual entries are
+# repeated here). Tests are scanned on purpose only through their source modules, not fixtures.
+:include .gitignore
+.git/
+node_modules/
+build/
+dist/
+vendor/
+.venv/
+*.min.js
+*.gz
+# Test code and fixtures: fake tokens, deliberately unsafe inputs.
+tests/
+test/
+# Compressed terminal assets and generated module twins (see AGENTS.md).
+apps/portal/chart/terminal/
+apps/portal/terminal-chart/
+# Documentation, reports and screenshots.
+docs/

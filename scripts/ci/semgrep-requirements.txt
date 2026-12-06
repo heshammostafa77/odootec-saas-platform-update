@@ -1,0 +1,2 @@
+# Semgrep CLI used by .github/workflows/semgrep.yml (code scan). Dependabot keeps this pin current.
+semgrep==1.188.0
