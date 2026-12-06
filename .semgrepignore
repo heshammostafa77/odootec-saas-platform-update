@@ -17,3 +17,5 @@ apps/portal/chart/terminal/
 apps/portal/terminal-chart/
 # Documentation, reports and screenshots.
 docs/
+# Helm templates are Go templates, not plain YAML: Semgrep cannot parse them (helm lint checks them).
+**/chart/templates/
