@@ -868,6 +868,18 @@ test('build logs fall back to the saved excerpt once the failed pod is gone', as
  assert.ok(result.diagnostics.some(row=>/KeyError/.test(row.message)));
 });
 
+test('a build refused before any pod started shows the full reason in its log', async()=>{
+ const id='build-'+'d'.repeat(32),message='Development branch limit reached (2). Delete a Development branch on GitHub (sales_concrete, main) or ask the administrator for a higher limit, then push again.';
+ const k=async path=>{
+  if(path.endsWith('/configmaps/'+id))return {status:200,data:{metadata:{labels:{'hmlab.io/build-record':'true'}},data:{state:JSON.stringify({phase:'failed',refused:true,message})}}};
+  if(path.includes('/pods?'))return {status:200,data:{items:[]}};
+  throw Error('Unexpected '+path);
+ };
+ const result=await buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test'}},resolveEnvironment:async()=>null}).logs(id);
+ assert.ok(result.logs.includes(message));
+ assert.doesNotMatch(result.logs,/No build pod logs/);
+});
+
 test('the full build log keeps up to 5,000 lines and 256 KB per step, not only the tail', async()=>{
  const id='build-'+'f'.repeat(32),reads=[];
  const big=Array.from({length:3000},(_,i)=>'2026-11-25 10:00:00,000 7 INFO odoo line '+i).join('\n');
