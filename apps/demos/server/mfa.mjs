@@ -75,7 +75,7 @@ export function mfaKey(env) {
 
 export function sealSecret(key, accountId, secret) {
   const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
   cipher.setAAD(Buffer.from('demos-mfa:' + accountId));
   const body = Buffer.concat([cipher.update(secret), cipher.final()]);
   return 'v1:' + Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64url');
@@ -84,7 +84,7 @@ export function sealSecret(key, accountId, secret) {
 export function openSecret(key, accountId, sealed) {
   if (typeof sealed !== 'string' || !sealed.startsWith('v1:')) throw new Error('Unsupported MFA secret format.');
   const data = Buffer.from(sealed.slice(3), 'base64url');
-  const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12));
+  const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12), { authTagLength: 16 });
   decipher.setAAD(Buffer.from('demos-mfa:' + accountId));
   decipher.setAuthTag(data.subarray(12, 28));
   return Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]);

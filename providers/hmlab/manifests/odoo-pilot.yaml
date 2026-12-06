@@ -20,6 +20,7 @@ spec:
       containers:
         - name: postgres
           image: postgres:18.6
+          securityContext: {allowPrivilegeEscalation: false}
           env:
             - name: POSTGRES_USER
               value: odoo
@@ -97,6 +98,7 @@ spec:
       containers:
         - name: odoo
           image: docker.io/library/odoo@sha256:a97a7665e2b9fd890e12785491a2c91d779f800bcbc30873dada1c8748b28f1c
+          securityContext: {allowPrivilegeEscalation: false}
           args: ["odoo", "-d", "odoo", "--no-database-list", "--proxy-mode", "--max-cron-threads=0", "--addons-path=/mnt/extra-addons", "--load=base,web,hmlab_shared_state"]
           env:
             - {name: HOST, value: odoov20-db-rw}
@@ -119,6 +121,7 @@ spec:
             - {name: module, mountPath: /mnt/extra-addons/hmlab_shared_state, readOnly: true}
         - name: gateway
           image: nginx:1.30.6-alpine
+          securityContext: {allowPrivilegeEscalation: false}
           ports:
             - {name: web, containerPort: 8080}
           readinessProbe:

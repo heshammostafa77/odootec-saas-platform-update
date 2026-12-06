@@ -44,6 +44,7 @@ spec:
       initContainers:
         - name: build-addon
           image: &odooImage docker.io/library/odoo@sha256:a97a7665e2b9fd890e12785491a2c91d779f800bcbc30873dada1c8748b28f1c
+          securityContext: {allowPrivilegeEscalation: false}
           command: ["sh", "-ec"]
           args:
             - |
@@ -72,11 +73,13 @@ spec:
       containers:
         - name: odoo
           image: *odooImage
+          securityContext: {allowPrivilegeEscalation: false}
           args: ["odoo", "-d", "odoo", "--no-database-list", "--proxy-mode", "--max-cron-threads=0", "--addons-path=/mnt/extra-addons", "--load=base,web,hmlab_shared_state"]
           env: *odooEnv
           volumeMounts: *addonMounts
         - name: gateway
           image: nginx:1.30.6-alpine
+          securityContext: {allowPrivilegeEscalation: false}
           ports:
             - {name: web, containerPort: 8080}
           readinessProbe:
