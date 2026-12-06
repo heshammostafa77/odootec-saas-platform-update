@@ -1,5 +1,5 @@
 # Pinned by digest; Dependabot proposes digest updates.
-FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4
 # ALPINE_MIRROR: set by CI on the Proxmox runners (scripts/ci/hmlab-buildkit-mirror.sh) to the
 # runner VM's package cache. Used for this install only; the image keeps the standard repositories.
 ARG ALPINE_MIRROR=
