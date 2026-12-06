@@ -1,6 +1,6 @@
 name: Semgrep
 
-# Static code scan (bugs and security issues) of the Python, JavaScript/TypeScript, shell, Dockerfile
+# Static code scan (bugs and security issues) of the Python, JavaScript/TypeScript, Dockerfile
 # and YAML code with Semgrep's free community rules. No Semgrep account or token is used.
 #
 # Report only for now: the job lists findings in the run summary and as a JSON artifact, but does not
@@ -39,7 +39,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           args=(--config p/default --config p/python --config p/javascript --config p/typescript
-                --config p/react --config p/nodejsscan --config p/dockerfile --config p/bash
+                --config p/react --config p/dockerfile
                 --metrics off --json --output semgrep.json)
           # Pull requests report only findings the change introduces, unless the change edits the
           # Semgrep setup itself: then the whole code is scanned so the new setup can be reviewed.

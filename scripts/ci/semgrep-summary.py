@@ -21,6 +21,13 @@ def main(path):
         return
     results = data.get("results", [])
     print("## Semgrep code scan\n")
+    errors = data.get("errors", [])
+    if errors:
+        print(f"**Scan errors: {len(errors)}**\n")
+        for err in errors[:20]:
+            text = " ".join(str(err.get("message") or err.get("type") or err).split())
+            print(f"- {err.get('level', 'error')}: {text[:400]}")
+        print()
     if not results:
         print("No findings.")
         return
