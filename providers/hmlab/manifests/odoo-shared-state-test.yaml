@@ -12,6 +12,7 @@ spec:
       containers:
         - name: odoo
           image: docker.io/library/odoo@sha256:a97a7665e2b9fd890e12785491a2c91d779f800bcbc30873dada1c8748b28f1c
+          securityContext: {allowPrivilegeEscalation: false}
           args: ["odoo", "-d", "odoo_shared", "-i", "web,hmlab_shared_state", "--without-demo=all", "--stop-after-init", "--no-http", "--addons-path=/mnt/extra-addons"]
           env:
             - {name: HOST, value: postgres}
@@ -52,6 +53,7 @@ spec:
       containers:
         - name: odoo
           image: docker.io/library/odoo@sha256:a97a7665e2b9fd890e12785491a2c91d779f800bcbc30873dada1c8748b28f1c
+          securityContext: {allowPrivilegeEscalation: false}
           args: ["odoo", "-d", "odoo_shared", "--no-database-list", "--max-cron-threads=0", "--addons-path=/mnt/extra-addons", "--load=base,web,hmlab_shared_state"]
           env:
             - {name: HOST, value: postgres}

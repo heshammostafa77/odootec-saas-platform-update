@@ -22,7 +22,7 @@ function sealingKey(projectKey) {
   return Buffer.from(hkdfSync('sha256', projectKey, 'hmlab-github-user-token', 'v1', 32));
 }
 export function sealToken(projectKey, githubId, token) {
-  const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', sealingKey(projectKey), iv);
+  const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', sealingKey(projectKey), iv, { authTagLength: 16 });
   cipher.setAAD(Buffer.from('github:' + githubId));
   const body = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
   return 'v1.' + [iv, cipher.getAuthTag(), body].map(part => part.toString('base64url')).join('.');
@@ -31,7 +31,7 @@ export function unsealToken(projectKey, githubId, sealed) {
   const [version, iv, tag, body] = String(sealed || '').split('.');
   if (version !== 'v1' || !iv || !tag || !body) return null;
   try {
-    const decipher = createDecipheriv('aes-256-gcm', sealingKey(projectKey), Buffer.from(iv, 'base64url'));
+    const decipher = createDecipheriv('aes-256-gcm', sealingKey(projectKey), Buffer.from(iv, 'base64url'), { authTagLength: 16 });
     decipher.setAAD(Buffer.from('github:' + githubId));
     decipher.setAuthTag(Buffer.from(tag, 'base64url'));
     return Buffer.concat([decipher.update(Buffer.from(body, 'base64url')), decipher.final()]).toString('utf8');
