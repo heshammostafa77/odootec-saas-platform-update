@@ -285,7 +285,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const now = new Date().toISOString();
     const state = { id, project: pilot.record.data.name, environment: pilot.project, parentStateName: pilot.parentStateName || pilot.stateName,
       branch, sha, fullName: pilot.record.data.fullName, repositoryId: pilot.record.data.repositoryId,
-      phase: 'failed', message: String(message).slice(0, 300), createdAt: now, updatedAt: now, development: true, refused: true,
+      phase: 'failed', message: String(message).slice(0, 600), createdAt: now, updatedAt: now, development: true, refused: true,
       commitMessage: (event.head_commit?.message || 'GitHub push').slice(0, 300),
       author: String(event.head_commit?.author?.username || event.head_commit?.author?.name || event.pusher?.name || '').slice(0, 100),
       commits: [], version: branchVersion(settings, pilot.record.data, branch, 'development'), environmentType: 'development' };
@@ -1582,6 +1582,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         }
       }
     }
+    // A build refused before any pod was created (a Development or Staging branch limit, for example) has no log:
+    // show the full reason the portal recorded instead of an empty log that looks like a crash.
+    if (!sections.length && state.phase === 'failed' && state.message)
+      sections.push('[build not started]\n' + state.message);
     const all = sections.join('\n'), limit = 1048576;
     const logs = (all.length > limit ? '[earlier lines omitted: the log is longer than 1 MB]\n' + all.slice(-limit) : all) || 'No build pod logs are available yet.';
     // Shown to project members: no internal addresses (public-text.mjs).
