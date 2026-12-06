@@ -1,0 +1,25 @@
+name: SonarCloud
+# Second-opinion code scan. Runs from CI (instead of SonarCloud Automatic Analysis) so the log shows
+# why a scan fails. Scope comes from sonar-project.properties. Needs the SONAR_TOKEN repo secret.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  sonarcloud:
+    name: SonarCloud scan
+    runs-on: ubuntu-latest
+    # Fork PRs and runs without the secret are skipped.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'push' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: SonarCloud scan
+        uses: SonarSource/sonarqube-scan-action@v6
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
