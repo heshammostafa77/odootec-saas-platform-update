@@ -1,7 +1,7 @@
 import { envoyResources, proxyModeKey } from './project-envoy.mjs';
 import { clearSchema } from './builds.mjs';
 import { projectProxyRules } from './project-proxy.mjs';
-import { databaseInstances, resourceProfile, stagingResources, stagingStorage, productionResources, productionPostgresParameters, tenantSmartShutdownSeconds, quantity, withGrowableStorage } from './staging-capacity.mjs';
+import { databaseInstances, resourceProfile, stagingResources, stagingStorage, productionResources, postgresParametersFor, tenantSmartShutdownSeconds, quantity, withGrowableStorage } from './staging-capacity.mjs';
 import { newTenantCredential, tenantSecretName } from './tenant-secrets.mjs';
 import { hardenOdooPod } from './pod-hardening.mjs';
 import { productionRuntime, smtpEgressPolicyName, smtpEgressPolicySpec } from './production-runtime.mjs';
@@ -300,7 +300,7 @@ export function ownDatabaseClusterSpec({ settings, budgets, instances, nodeSelec
     smartShutdownTimeout: tenantSmartShutdownSeconds,
     ...((!sourceProject && budgets || instances > 1) && {postgresql:{
       ...(!sourceProject && budgets && {parameters:{
-        ...productionPostgresParameters,
+        ...postgresParametersFor(budgets.database?.limits?.memory),
         // HMLAB 2 GiB volumes (legacy or growable): keep WAL well below the volume.
         ...(settings.storageSize==='2Gi' && (settings.legacyProjectStorageClass || settings.growableStorageClass) && {max_wal_size:'512MB'}),
         // A 1 GiB volume (demo sizing) holds data and WAL: keep WAL well below the volume.

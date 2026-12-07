@@ -10,6 +10,7 @@ import {ensureJobDatabasePolicy,jobDatabaseLabel} from './job-database-policy.mj
 import {UPGRADE_BACKUP_TYPE} from './production-upgrade.mjs';
 import {importDisks} from './production-size.mjs';
 import {quantity} from './staging-capacity.mjs';
+import {importMemory} from './import-memory.mjs';
 import {deploymentDatabase} from './shared-database.mjs';
 const terminal=new Set(['completed','failed','rolled_back','recovery_required']);
 const importPhases = {
@@ -48,6 +49,7 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
   const store=providedStore||backupStore(storage),ns=settings.namespace,core='/api/v1/namespaces/'+ns,maps=core+'/configmaps',batch='/apis/batch/v1/namespaces/'+ns;
   const checked=async(path,body,method,allowed=[200,201])=>{const r=await k(path,body,method);if(!allowed.includes(r.status))throw Error('Import Kubernetes operation failed ('+r.status+')');return r.data;};
   const path=s=>'/apis/apps/v1/namespaces/'+ns+'/deployments/'+s.environment+'-odoo';
+  const memory=importMemory({kubernetes:k,namespace:ns,settings});
   const all=async()=> (await checked(maps+'?labelSelector=hmlab.io/import-record=true')).items;
   const save=async(record,s,phase,message)=>{
     const updatedAt = new Date().toISOString();
@@ -396,6 +398,10 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       await deployment(s,0);await route(s,true);
       const pods=await checked(core+'/pods?labelSelector='+encodeURIComponent('hmlab.io/project='+s.environment));
       if(pods.items.some(p=>!p.metadata.labels['hmlab.io/build']&&p.spec.containers.some(c=>c.name==='odoo')&&!['Succeeded','Failed'].includes(p.status.phase)))return;
+      // More memory for the import (import-memory.mjs): planned and saved first, so a retry never raises twice.
+      if(memory.enabled&&!s.memoryPlanned){s.memoryPlanned=true;s.memoryRaise=await memory.plan(s.environment);
+        return save(record,s,'quiescing',s.memoryRaise?'Application stopped. Raising memory limits for the import':'Application stopped');}
+      if(s.memoryRaise){await memory.apply(s.environment,s.memoryRaise);if(!await memory.databaseReady(s.environment,s.memoryRaise))return;}
       s.safetyBackupId=s.id+'-safety';await save(record,s,'backing_up','Application stopped. Creating a fresh full safety backup before replacement');return;
     }
     if(s.phase==='backing_up'){
@@ -412,6 +418,8 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     if(s.phase==='applying'){
       await job(s,'apply');const result=await jobState(s.id+'-apply');if(result==='running')return;
       if(result==='failed'){s.failure=await jobError(s.id+'-apply');await save(record,s,'rolling_back','Import failed. Restoring the full safety backup');return;}
+      // The restore is done: the database goes back to its own limit before Odoo starts, so it restarts while stopped.
+      if(s.memoryRaise?.database)await memory.restore(s.environment,{database:s.memoryRaise.database});
       await deployment(s,s.previous.replicas,false,s.rollback?.template||s.productionUpgrade?.template);return save(record,s,'starting',s.rollback?'Before update backup restored and '+s.rollback.to.slice(0,7)+' deployed. Checking Odoo readiness':
         s.productionUpgrade?'Upgraded database restored and Odoo '+s.productionUpgrade.target+' deployed. Checking Odoo readiness':'Database restored. Checking Odoo readiness');
     }
@@ -457,6 +465,13 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       if(s.productionUpgrade&&upgradeSafePhases.has(s.phase))await stopUpgrade(item,s,error.status?error.message:'The upgrade stopped on an internal error ('+String(error.message).slice(0,200)+'). Production was not changed.').catch(e=>console.error('Upgrade stop:',s.id,e.message));
       else if(['queued','validating'].includes(s.phase))await save(item,s,'failed',error.message);}
     for(const record of records){const s=JSON.parse(record.data.state);
+      // Finished imports put back the memory limits they raised; repeated each pass until it succeeds (also after a
+      // portal restart). Recovery required keeps them for the administrator.
+      if(s.memoryRaise&&!s.memoryRestored&&['completed','failed','rolled_back'].includes(s.phase)){
+        try{await memory.restore(s.environment,s.memoryRaise);s.memoryRestored=true;await save(record,s,s.phase,s.message);}
+        catch(error){console.error('Import memory restore:',s.id,error.message);}
+        continue;
+      }
       if(s.phase==='ssh_uploading'&&s.sftp.resumeUntil<=Date.now()){
         await save(record,s,'failed','SSH upload expired.');
         continue;
