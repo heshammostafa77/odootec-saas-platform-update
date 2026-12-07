@@ -180,7 +180,6 @@ binaryData:
   managed-saas.mjs.gz: {{ .Files.Get "app/managed-saas.mjs.gz" | b64enc | quote }}
   saas-updates.mjs.gz: {{ .Files.Get "app/saas-updates.mjs.gz" | b64enc | quote }}
   infrastructure.mjs.gz: {{ .Files.Get "app/infrastructure.mjs.gz" | b64enc | quote }}
-  project-imports.mjs.gz: {{ .Files.Get "app/project-imports.mjs.gz" | b64enc | quote }}
   project-backups.mjs.gz: {{ .Files.Get "app/project-backups.mjs.gz" | b64enc | quote }}
   staging-capacity.mjs.gz: {{ .Files.Get "app/staging-capacity.mjs.gz" | b64enc | quote }}
   project-workload.mjs.gz: {{ .Files.Get "app/project-workload.mjs.gz" | b64enc | quote }}
@@ -547,7 +546,7 @@ spec:
                   name: {{ $name }}-app
               - configMap:
                   name: {{ printf "%s-pages" (required "Set terminal.configMap (install apps/portal/terminal-chart first)" .Values.terminal.configMap) | quote }}
-              # github.mjs.gz and builds.mjs.gz: the modules ConfigMap of the same terminal-assets release, named by the digest of the
+              # github.mjs.gz, builds.mjs.gz and project-imports.mjs.gz: the modules ConfigMap of the same terminal-assets release, named by the digest of the
               # exact files this revision was built with (apps/portal/terminal-chart/templates/modules.yaml).
               - configMap:
                   name: {{ printf "%s-modules-%s" .Values.terminal.configMap (.Files.Get "app/modules.digest" | trim) | quote }}

@@ -23,9 +23,9 @@ treat a documented pending fix as already deployed.
   record must stay under 1 MiB; `scripts/check.sh` checks both budgets. That release also ships the
   static portal pages (`<name>-pages`, merged into the portal's `/app`): upgrade it before the portal,
   and restart the portal after a page-only change.
-  It also ships the largest portal modules (`modules/`, today `github.mjs.gz`) as ConfigMap
+  It also ships the largest portal modules (`modules/`, today `github.mjs.gz`, `builds.mjs.gz` and `project-imports.mjs.gz`) as ConfigMap
   `<name>-modules-<digest>`, kept by Helm; the portal mounts the name in `apps/portal/chart/app/modules.digest`.
-  After changing `github.mjs`, regenerate the twin and run `python3 scripts/portal-modules-digest.py --write`,
+  After changing one of those modules, regenerate the twin and run `python3 scripts/portal-modules-digest.py --write`,
   and always deploy `hmlab-terminal-assets` before `platform-setup` (a missing ConfigMap only blocks the new pod).
 - Deployment is a separate intentional operation. Verify the cluster context and
   remote Helm revision first; preserve installed values and GitHub installation ID.
