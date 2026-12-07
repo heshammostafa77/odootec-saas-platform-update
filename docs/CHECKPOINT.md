@@ -3,6 +3,28 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Built, not deployed: smaller Odoo and PostgreSQL memory, raised during imports (2026-12-07, owner approved the PR)
+
+- **Why:** on 2026-12-06/07 the project namespaces reserved 41.5 GiB of memory and used 12.1 GiB (7-day peak 12.3 GiB,
+  no out-of-memory kills); `k8s-w01` had 61% of its memory reserved and limits at 116%.
+- **Code:** new per-install setting `github.provisioning.memory` (`chart/app/staging-capacity.mjs`) sets the memory
+  request and limit of new Production and Staging environments, the SaaS Odoo request (SaaS limits stay with the plan),
+  and the limits used during a database import. Without it nothing changes (DigitalOcean/OCI defaults). A Production
+  database under 1 GiB gets `shared_buffers` of a quarter of its limit. `chart/app/import-memory.mjs`: an import raises
+  Odoo's and its own database's limit after the environment is stopped, puts the database back before Odoo starts, and
+  Odoo when the import is completed, failed or rolled back (repeated each pass, so also after a portal restart).
+- **HMLAB values to set at deploy** (Hesham, 2026-12-07):
+  `memory: {production: {odoo: {request: 384Mi, limit: 768Mi}, database: {request: 512Mi, limit: 768Mi}},
+  staging: {odoo: {request: 256Mi, limit: 768Mi}, database: {request: 256Mi, limit: 512Mi}}, saas: {odoo: {request: 256Mi}},
+  import: {odoo: 2Gi, database: 2Gi}}`.
+- **Existing environments:** `scripts/apply-memory-profile.py --stage staging|project|saas` (read-only plan by default,
+  `--apply` one workload at a time). Stages run back to back, each with the owner's OK; no watch gap (owner, 2026-12-07).
+  It skips Development instances, environments with several Odoo workers (alfares-custom-addons-test, build-e2e-test)
+  and anything whose 7-day peak is above two thirds of the new limit (odoo19ee-test Odoo, 1040 MiB). The shared database
+  manifests (`providers/hmlab/manifests/saas/shared-databases.yaml`, `demos/shared-database.yaml`) now say 1Gi/1536Mi.
+- **Undo:** remove `github.provisioning.memory`; environments already moved keep their values until patched back
+  (the script only lowers).
+
 ## Live: k8s-w03 resized and opened for shared clients (2026-12-04, owner approved)
 
 - **Change:** VM 205 on `hmlab3` went from 8 vCPU / 32 GB to 20 vCPU / 48 GB. Its disks moved from `nvme-dedicated` to

@@ -1,4 +1,4 @@
-import {resourceProfile} from './staging-capacity.mjs';
+import {memorySettings, quantity, resourceProfile} from './staging-capacity.mjs';
 
 export const saasSizingDefaults = {
   databaseGiB: 2, backupGiB: 2,
@@ -37,11 +37,15 @@ export function demoSaasSizing(input) {
   return Object.fromEntries(entries.map(([key]) => [key,values[key]]));
 }
 
+// The limits are the plan's; github.provisioning.memory.saas.odoo.request lowers only what is reserved.
 export function saasWorkloadResources(sizing, settings) {
   const profile = resourceProfile(settings, true);
+  const odooRequest = memorySettings(settings)?.saas?.odoo?.request;
+  const odooLimit = sizing.odooMemoryMiB + 'Mi';
+  const odooRequests = odooRequest ? {...profile.odoo.requests, memory: quantity(odooRequest) > quantity(odooLimit) ? odooLimit : odooRequest} : profile.odoo.requests;
   return {
     ...profile,
-    odoo: {...profile.odoo, limits:{cpu:sizing.odooCpuMillis+'m', memory:sizing.odooMemoryMiB+'Mi'}},
+    odoo: {...profile.odoo, requests:odooRequests, limits:{cpu:sizing.odooCpuMillis+'m', memory:odooLimit}},
     database: {...profile.database, limits:{cpu:sizing.postgresCpuMillis+'m', memory:sizing.postgresMemoryMiB+'Mi'}}
   };
 }

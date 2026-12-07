@@ -70,11 +70,12 @@ spec:
   storage:
     storageClass: hmlab-lvm
     size: 15Gi
-  # Starting size. The demo engine raises the memory by 512 MiB per instance when one has used 80% of its
-  # request for 15 minutes, up to github.demos.sharedDatabase.maxMemoryMi; the live Cluster may be larger.
+  # Starting size (2026-12-07: peaked at 623 MiB in 7 days; scripts/apply-memory-profile.py). The demo engine raises
+  # the memory by 512 MiB per instance when one has used 80% of its request for 15 minutes, up to
+  # github.demos.sharedDatabase.maxMemoryMi; the live Cluster may be larger.
   resources:
-    requests: {cpu: 250m, memory: 1536Mi}
-    limits: {cpu: "2", memory: 2Gi}
+    requests: {cpu: 250m, memory: 1Gi}
+    limits: {cpu: "2", memory: 1536Mi}
   plugins:
     - name: barman-cloud.cloudnative-pg.io
       isWALArchiver: true

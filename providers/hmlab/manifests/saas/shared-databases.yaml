@@ -96,11 +96,12 @@ spec:
   walStorage:
     storageClass: hmlab-lvm
     size: 5Gi
-  # Starting size (the 4 clients use about 0.5 GiB as four servers). The portal adds 512 MiB per instance (1 GiB for
-  # the pair) when one has used 80% of its request for 15 minutes, up to 8 GiB per instance (later PR), as on demos.
+  # Starting size (2026-12-07: the busiest instance peaked at 474 MiB in 7 days; scripts/apply-memory-profile.py).
+  # The portal adds 512 MiB per instance (1 GiB for the pair) when one has used 80% of its request for 15 minutes,
+  # up to 8 GiB per instance (later PR), as on demos.
   resources:
-    requests: {cpu: 250m, memory: 1536Mi}
-    limits: {cpu: "4", memory: 2Gi}
+    requests: {cpu: 250m, memory: 1Gi}
+    limits: {cpu: "4", memory: 1536Mi}
   plugins:
     - name: barman-cloud.cloudnative-pg.io
       isWALArchiver: true

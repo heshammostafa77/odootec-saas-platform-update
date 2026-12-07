@@ -31,7 +31,7 @@ export const productionResources = {
 // Only requests change (what the scheduler and the capacity checks book); limits stay, so a busy tenant can
 // still burst. Without the setting the profiles above apply unchanged (DigitalOcean/OCI defaults).
 export function resourceProfile(settings, production) {
-  const base = production ? productionResources : stagingResources;
+  const base = withMemoryProfile(production ? productionResources : stagingResources, settings, production);
   const wanted = settings?.cpuRequests?.[production ? 'production' : 'staging'];
   if (!wanted) return base;
   const profile = {...base};
@@ -42,6 +42,60 @@ export function resourceProfile(settings, production) {
     profile[key] = {...base[key], requests:{...base[key].requests, cpu:wanted[key]}};
   }
   return profile;
+}
+
+// Optional per-install memory sizes (github.provisioning.memory), for a lab where tenants use far less than the
+// DigitalOcean/OCI defaults above. Unlike cpuRequests this sets the limit too, so new environments get both:
+//   memory:
+//     production: {odoo: {request: 384Mi, limit: 768Mi}, database: {request: 512Mi, limit: 768Mi}}
+//     staging:    {odoo: {request: 256Mi, limit: 768Mi}, database: {request: 256Mi, limit: 512Mi}}
+//     saas:       {odoo: {request: 256Mi}}        SaaS limits stay with the subscription's plan (saasSizing)
+//     import:     {odoo: 2Gi, database: 2Gi}      limits while a database import runs (import-memory.mjs)
+// Existing environments keep what they run; scripts/apply-memory-profile.py moves them, one stage at a time.
+const memoryKeys = {production: ['odoo', 'database'], staging: ['odoo', 'database'], saas: ['odoo'], import: ['odoo', 'database']};
+const minimumMemory = {odoo: 256 * 1024 ** 2, database: 256 * 1024 ** 2};
+const memoryValue = value => typeof value === 'string' && /^[1-9][0-9]{0,5}(Mi|Gi)$/.test(value);
+export function memorySettings(settings) {
+  const input = settings?.memory;
+  if (input === undefined || input === null) return null;
+  const fail = () => { throw Error('github.provisioning.memory must be {production, staging: {odoo, database: {request, limit}}, saas: {odoo: {request}}, import: {odoo, database}} with sizes such as 512Mi or 2Gi.'); };
+  if (typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(kind => !memoryKeys[kind])) fail();
+  for (const [kind, keys] of Object.entries(memoryKeys)) {
+    const group = input[kind];
+    if (group === undefined) continue;
+    if (!group || typeof group !== 'object' || Object.keys(group).some(key => !keys.includes(key))) fail();
+    for (const [key, value] of Object.entries(group)) {
+      if (kind === 'import') { if (!memoryValue(value) || quantity(value) < minimumMemory[key]) fail(); continue; }
+      const fields = kind === 'saas' ? ['request'] : ['request', 'limit'];
+      if (!value || typeof value !== 'object' || Object.keys(value).some(field => !fields.includes(field))) fail();
+      for (const field of fields) if (value[field] !== undefined && (!memoryValue(value[field]) || quantity(value[field]) < minimumMemory[key])) fail();
+      if (value.request && value.limit && quantity(value.request) > quantity(value.limit))
+        throw Error('github.provisioning.memory.' + kind + '.' + key + ': the request cannot be larger than the limit.');
+    }
+  }
+  return input;
+}
+function withMemoryProfile(base, settings, production) {
+  const wanted = memorySettings(settings)?.[production ? 'production' : 'staging'];
+  if (!wanted) return base;
+  const profile = {...base};
+  for (const key of ['odoo', 'database']) {
+    const size = wanted[key];
+    if (!size) continue;
+    const requests = {...base[key].requests, ...(size.request && {memory: size.request})};
+    const limits = {...base[key].limits, ...(size.limit && {memory: size.limit})};
+    if (quantity(requests.memory) > quantity(limits.memory))
+      throw Error('github.provisioning.memory.' + (production ? 'production' : 'staging') + '.' + key + ': the request cannot be larger than the limit.');
+    profile[key] = {...base[key], requests, limits};
+  }
+  return profile;
+}
+// PostgreSQL settings for a Production database with this memory limit. The defaults (512 MB shared buffers) suit
+// 1 GiB or more; under that, shared buffers are a quarter of the limit, so a smaller pod is not killed for memory.
+export function postgresParametersFor(limit) {
+  const mib = limit ? Math.floor(quantity(limit) / 1024 ** 2) : null;
+  if (!mib || mib >= 1024) return productionPostgresParameters;
+  return {...productionPostgresParameters, shared_buffers: Math.floor(mib / 4) + 'MB', effective_cache_size: Math.floor(mib / 2) + 'MB'};
 }
 // Tenant PostgreSQL waits at most this long for clients (Odoo keeps connections open) before a
 // fast shutdown. CloudNativePG's default of 180 s made every resize, upgrade or drain take ~3.5 min;
