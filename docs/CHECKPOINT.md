@@ -3,6 +3,19 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: New project wizard checks the subscription code, `platform-ui-preview` 182 (2026-12-07, owner approved)
+
+- **Why:** step 2 of the New project wizard accepted any code that wasn't empty, while Review needs `SUB-` and 24 hex digits.
+  A mistyped code left Deploy greyed out with no message, and no request reached the portal (Hesham, creating
+  `odootec-test-project1`).
+- **Code (PR 772, `a1e2acb`, UI only):** step 2 checks the format and says what is wrong. Review shows why Deploy is disabled.
+  `validSubscriptionCode` now lives in `apps/ui/src/create-project.ts`.
+- **Deploy:** `platform-ui-preview` 181 → **182** (`VITE_UI_DESIGN=sh npm run package` on k8s-cp01 from
+  `git archive a1e2acb` in `~/deploy-772-a1e2acb`, 248 tests, 336,904 bytes; `--reuse-values`). The render diff
+  touched only the JS bundle (`index-BzCTjg36.js`) and `index.html`. The live page serves the new bundle.
+  Rollback: `helm rollback platform-ui-preview 181`. The `ui-*` design previews were not updated.
+- **Note:** `apps/ui` tests read `apps/portal` and `apps/store` files, so archive the whole repository, not just `apps/ui`.
+
 ## Live: smaller Odoo and PostgreSQL memory, raised during imports, `platform-setup` 408 (2026-12-07, owner approved)
 
 - **Deployed from `main` `c0292fc` (PRs 768 and 769), 2026-12-07 11:01–11:04 UTC.** No build or import was active.
