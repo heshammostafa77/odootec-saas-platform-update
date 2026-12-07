@@ -8,6 +8,8 @@ export type Fetcher=(input:string,init?:RequestInit)=>Promise<Response>;
 const record=(x:unknown):Record<string,unknown>=>{if(!x||typeof x!=='object'||Array.isArray(x))throw Error('The portal returned an unexpected response. Please refresh.');return x as Record<string,unknown>;};
 const string=(x:unknown)=>typeof x==='string'?x:'';
 export const validProjectName=(name:string)=>/^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/.test(name);
+// Subscription codes are SUB- and 24 hex digits; case and surrounding spaces are forgiven.
+export const validSubscriptionCode=(code:string)=>/^SUB-[A-F0-9]{24}$/.test(code.trim().toUpperCase());
 export const validHost=(host:string)=>host.length<=253&&host.includes('.')&&host.split('.').every(label=>/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(label));
 export function installationLink(value:unknown):string|null{
  try{const u=new URL(string(value));return u.protocol==='https:'&&u.hostname==='github.com'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&/^\/(?:settings|organizations\/[\w.-]+\/settings)\/installations\/\d+$/.test(u.pathname)?u.href:null;}catch{return null;}
@@ -56,7 +58,7 @@ export function deploymentRequest(draft:ProjectDraft,catalog:Catalog):{url:strin
  const expectedProject=isNew?draft.newName:customerName||repo!.project||repo!.name.split('/').pop()!.toLowerCase();
  if(!validProjectName(expectedProject))throw Error('Choose a supported project name.');
  const trial=isTrial(draft,catalog),needsCode=requiresSubscription(draft)&&!trial,code=draft.code.trim().toUpperCase();
- if(needsCode&&!/^SUB-[A-F0-9]{24}$/.test(code))throw Error('Enter a valid subscription code.');
+ if(needsCode&&!validSubscriptionCode(code))throw Error('Enter a valid subscription code: SUB- followed by 24 characters, 0–9 or A–F.');
  if(trial&&!catalog.creator?.trial?.releases.includes(draft.releaseId))throw Error('Free trials offer the listed Odoo editions only. Enter a subscription code for others.');
  if(needsCode&&!catalog.odooReleases.some(r=>r.id===draft.releaseId))throw Error('Choose an available Odoo version and edition.');
  const query=new URLSearchParams(isNew?{newRepository:draft.newName,...((customer||draft.account)&&{account:draft.account!})}:repo!.project?{project:repo!.project}:{repository:repo!.id!,name:repo!.name,...(customerName&&{projectName:customerName})});
