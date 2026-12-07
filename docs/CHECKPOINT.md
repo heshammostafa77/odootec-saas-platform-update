@@ -19,9 +19,13 @@ note and that action preserve deployment and verification history.
   hibernated: their request was patched directly (applies when they wake). After: no pod failing, all CNPG clusters
   healthy, no OOM kills. Booked memory in the project namespaces 41.5 → about 27 GiB; `k8s-w01` 61% → 41% requested and
   116% → 88% in limits. Logs: `~/deploy-768-202612071056/stage-*.log` on k8s-cp01.
-- **Not changed:** the Demos engine (`demos-engine` 44, code of 2026-12-04) still gives new demos 1024 MiB Odoo; it needs
-  `github.demos.sizing.odooMemoryMiB: 768` and an upgrade to current `main` (with `demos-terminal-assets` first).
-
+- **OCI Cost tab (PR 770, `4de198d`):** `platform-ui-preview` 180 → **181** (`VITE_UI_DESIGN=sh npm run package` on
+  k8s-cp01, 246 tests, 336,678 bytes; `--reuse-values`). Projects 3.5 CPU · 3.1 GB, SaaS and demo 1.1 CPU · 1.4 GB.
+- **Demos engine (owner approved, 2026-12-07 ~11:56 UTC):** `demos-terminal-assets` 7 → **8** first, then `demos-engine`
+  44 (code of 2026-12-04) → **45** from `main` `4de198d` with `--reset-then-reuse-values` plus
+  `github.demos.sizing.odooMemoryMiB: 768` and `github.provisioning.memory.saas.odoo.request: 256Mi`. No demo build was
+  active. Release record about 939 KB (89%). After: pod ready, 0 restarts, `/healthz` 200, log clean.
+  Rollback: `demos-engine` 44 (the old modules ConfigMap is kept).
 - **Why:** on 2026-12-06/07 the project namespaces reserved 41.5 GiB of memory and used 12.1 GiB (7-day peak 12.3 GiB,
   no out-of-memory kills); `k8s-w01` had 61% of its memory reserved and limits at 116%.
 - **Code:** new per-install setting `github.provisioning.memory` (`chart/app/staging-capacity.mjs`) sets the memory
