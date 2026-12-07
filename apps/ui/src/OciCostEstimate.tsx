@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import {Figure} from './DigitalOceanEstimate';
 import {billOfMaterials,estimate,kindLabels,kinds,mergeInputs,odooShCost,odooSize,sharedShare,usersFor,validInputs,type Cluster,type Inputs,type Kind,type OdooSh,type Prices,type SharedDb,type Sizing,type Unit} from './oci-cost';
 
-const storageKey = 'oci-cost-estimate-v3';
+const storageKey = 'oci-cost-estimate-v4';
 const readSaved = ():Inputs => { try { const raw = localStorage.getItem(storageKey); return mergeInputs(raw ? JSON.parse(raw) : null); } catch { return mergeInputs(null); } };
 const usdFormat = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2});
 const sarFormat = new Intl.NumberFormat('en-US',{style:'currency',currency:'SAR',maximumFractionDigits:2});
@@ -126,7 +126,7 @@ export function OciCostEstimate(){
     <Field label="Data volume per instance (GB)" value={inputs.sharedDb.dataGb} onChange={setSharedDb('dataGb')}/>
     <Field label="WAL volume per instance (GB)" value={inputs.sharedDb.walGb} onChange={setSharedDb('walGb')}/>
    </div>
-   <p className="infra-note">What HMLAB runs today for SaaS clients (saas-db-N, up to 25 clients each) and for demos (demos-shared-db): two PostgreSQL instances on different workers, 250m CPU and 1.5 GiB each (grows to 3 GiB per instance for demos), 15 GB data and 5 GB WAL volumes. Their cost is shared by the clients on the server, so a SaaS client no longer pays for a database of its own and has no volume of its own. Projects keep their own database. Staging databases (saas-staging-db-N) are not included.</p>
+   <p className="infra-note">What HMLAB runs today for SaaS clients (saas-db-N, up to 25 clients each) and for demos (demos-shared-db): two PostgreSQL instances on different workers, 250m CPU, 1 GiB reserved and a 1.5 GiB limit each (demos grow up to 3 GiB per instance), 15 GB data and 5 GB WAL volumes. Their cost is shared by the clients on the server, so a SaaS client no longer pays for a database of its own and has no volume of its own. Projects keep their own database. Staging databases (saas-staging-db-N) are not included.</p>
   </details>
 
   <details className="infra-estimate-inputs">

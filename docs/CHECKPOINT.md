@@ -3,7 +3,24 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Built, not deployed: smaller Odoo and PostgreSQL memory, raised during imports (2026-12-07, owner approved the PR)
+## Live: smaller Odoo and PostgreSQL memory, raised during imports, `platform-setup` 408 (2026-12-07, owner approved)
+
+- **Deployed from `main` `c0292fc` (PRs 768 and 769), 2026-12-07 11:01–11:04 UTC.** No build or import was active.
+  `hmlab-terminal-assets` 31 → **32** first (no installed values; only change: modules ConfigMap
+  `hmlab-terminal-assets-modules-236724733449`, now also holding `project-imports.mjs.gz`; the old one is kept).
+  `platform-setup` 407 → **408** with `--reset-then-reuse-values` plus the `memory` values below; the render differed from
+  live 407 only in the intended modules, the SaaS sizing line and the modules ConfigMap name. Release record about 976 KB
+  (93% of the budget). After: pod ready, 0 restarts, log clean; `/healthz` 200, `/projects` 303 and `/github/login` 303
+  without a session; smoke test passed; installation ID 184742503 preserved.
+- **Rollout to existing environments, 2026-12-07 11:09–11:50 UTC (owner's OK for all three stages):** Staging 26 of 26,
+  projects 17 of 17 (waited for a pmv20 build first; skipped odoo19ee-test, Odoo peak 1040 MiB, and the two multi-worker
+  projects), SaaS 26 of 26. SaaS plans: Odoo RAM 1024 → 768 MiB on the stored defaults and on all 5 subscriptions through
+  the portal's managed-SaaS `sizing` API (called from the Store pod with its own token). Six demo databases were
+  hibernated: their request was patched directly (applies when they wake). After: no pod failing, all CNPG clusters
+  healthy, no OOM kills. Booked memory in the project namespaces 41.5 → about 27 GiB; `k8s-w01` 61% → 41% requested and
+  116% → 88% in limits. Logs: `~/deploy-768-202612071056/stage-*.log` on k8s-cp01.
+- **Not changed:** the Demos engine (`demos-engine` 44, code of 2026-12-04) still gives new demos 1024 MiB Odoo; it needs
+  `github.demos.sizing.odooMemoryMiB: 768` and an upgrade to current `main` (with `demos-terminal-assets` first).
 
 - **Why:** on 2026-12-06/07 the project namespaces reserved 41.5 GiB of memory and used 12.1 GiB (7-day peak 12.3 GiB,
   no out-of-memory kills); `k8s-w01` had 61% of its memory reserved and limits at 116%.

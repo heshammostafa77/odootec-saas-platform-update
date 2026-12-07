@@ -54,17 +54,18 @@ export const defaultOdooSh:OdooSh = {
 export const defaultInputs:Inputs = {
  prices:defaultPrices,
  odoosh:defaultOdooSh,
- // Odoo limits per HTTP worker plus a base for the main, live-chat and cron processes (sizing proposal 2026-12-02).
+ // Odoo limits per HTTP worker plus a base for the main, live-chat and cron processes (sizing proposal 2026-12-02;
+ // base 512 -> 384 MiB on 2026-12-07 so one worker is the 768 MiB HMLAB now gives SaaS clients and projects).
  // Users per worker from the same tests: 6 to 8 heavy users active at once; Odoo's own rule of 25 named users.
  // 2 instances at 250m CPU and 1.5 GiB each, 15 GB data and 5 GB WAL volumes (providers/hmlab/manifests/saas/shared-databases.yaml).
  sharedDb:{instances:2, cpu:0.25, memoryGb:1.5, dataGb:15, walGb:5},
- sizing:{workerCpu:0.5, workerMemoryMiB:384, baseCpu:0.5, baseMemoryMiB:512, concurrentLowPerWorker:6, concurrentHighPerWorker:8, namedPerWorker:25},
+ sizing:{workerCpu:0.5, workerMemoryMiB:384, baseCpu:0.5, baseMemoryMiB:384, concurrentLowPerWorker:6, concurrentHighPerWorker:8, namedPerWorker:25},
  cluster:{nodeOcpus:4, nodeMemoryGb:32, autoNodeSize:true, bootVolumeGb:50, minVolumeGb:50, usablePercent:85, spareNode:true, wholeNodes:true,
   // Portal, Store, billing, Demos engine, gateway, monitoring and cluster services.
   platformCpu:6, platformMemoryGb:16, platformBlockGb:200, platformObjectGb:200},
  units:{
-  projects:{shared:false, perServer:1, count:5, workers:2, hosting:'shared', sharedReservePercent:50, hours:HOURS_PER_MONTH, postgresCpu:1, postgresMemoryGb:1,
-   extraEnvironments:1, extraCpu:1, extraMemoryGb:1.5, blockGb:30, volumes:1, objectGb:90},
+  projects:{shared:false, perServer:1, count:5, workers:2, hosting:'shared', sharedReservePercent:50, hours:HOURS_PER_MONTH, postgresCpu:1, postgresMemoryGb:0.75,
+   extraEnvironments:1, extraCpu:1, extraMemoryGb:1.25, blockGb:30, volumes:1, objectGb:90},
   // SaaS clients on a shared server have no volume of their own (database on the server, files in the database,
   // rollback snapshots in object storage), so 0 volumes: its data size (10 GB) is billed through the server and only
   // used for the Odoo.sh comparison. The cap is 25 clients per server. Demos keep a 2 GiB volume each.
