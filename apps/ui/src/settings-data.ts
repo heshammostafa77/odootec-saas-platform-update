@@ -1,6 +1,6 @@
 import {object} from './branch-history.ts';
 import {workerLimitParams,type WorkerLimits} from './worker-limits.ts';
-import {validHost,validProjectName,type Fetcher} from './create-project.ts';
+import {validHost,validProjectName,validSubscriptionCode,type Fetcher} from './create-project.ts';
 export class SettingsUncertain extends Error{}
 export interface SftpAccess {
   clientIPs:string[];
@@ -90,7 +90,7 @@ export function growDisk(project:string,disk:string,sizeGiB:number,fetcher:Fetch
  return request(sizeUrl(project,environment),'POST',{'Content-Type':'application/json'},d=>d.sizeGiB===sizeGiB,fetcher,JSON.stringify({disk,sizeGiB}));
 }
 // Trial → subscription: a project Admin applies a SUB- code to a free trial project.
-export const validSubscriptionCode=(code:string)=>/^SUB-[A-F0-9]{24}$/.test(code.trim().toUpperCase());
+export {validSubscriptionCode};
 export async function applySubscriptionCode(project:string,code:string,fetcher:Fetcher=fetch){
  const value=code.trim().toUpperCase();if(!validSubscriptionCode(value))throw Error('Enter a valid subscription code.');
  return request('/api/project-subscription?'+new URLSearchParams({project}),'POST',{'Content-Type':'application/json'},d=>typeof d.expiresAt==='string',fetcher,JSON.stringify({code:value}));

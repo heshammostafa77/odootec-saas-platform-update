@@ -131,3 +131,20 @@ test('a release restricted to accounts (Odoo 10) is parsed and offered only for 
  assert.equal(releaseForAccount(restricted,'odootec'),true);
  assert.equal(releaseForAccount(restricted,'heshammostafa07'),false);
 });
+test('a mistyped subscription code is caught with a reason, not a silent grey Deploy button',async()=>{
+ const {validSubscriptionCode}=await import('../src/create-project.ts');
+ const good='SUB-'+'0123456789ABCDEF01234567';
+ assert.equal(validSubscriptionCode(good),true);assert.equal(validSubscriptionCode(' '+good.toLowerCase()+' '),true);
+ for(const bad of ['SUB-'+'A'.repeat(23),'SUB-'+'A'.repeat(25),'SUB-'+'O'.repeat(24),'SUB-0123 456789ABCDEF0123456','SUB0123456789ABCDEF012345678',''])assert.equal(validSubscriptionCode(bad),false,bad);
+ const fresh={...existing,mode:'new',newName:'odootec-test-project1'};
+ assert.throws(()=>deploymentRequest({...fresh,code:'SUB-'+'O'.repeat(24)},catalog),/SUB- followed by 24 characters/);
+ assert.doesNotThrow(()=>deploymentRequest({...fresh,code:good},catalog));
+});
+test('the wizard checks the code format on its step and shows why Deploy is disabled on Review',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const source=await readFile(new URL('../src/CreateProject.tsx',import.meta.url),'utf8');
+ assert.match(source,/codeReady=!needsCode\|\|validSubscriptionCode\(code\)/);
+ assert.match(source,/catch\(e\)\{invalidReason=/);
+ assert.match(source,/deploy-blocked/);
+ assert.doesNotMatch(source,/catch\{\/\* Field validation is shown on submit/);
+});
