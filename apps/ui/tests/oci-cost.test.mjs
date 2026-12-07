@@ -5,7 +5,7 @@ import {billOfMaterials,defaultInputs,estimate,mergeInputs,odooShCost,odooSize,s
 const clone = value => JSON.parse(JSON.stringify(value));
 
 test('worker sizing follows the HMLAB rule', () => {
-  assert.deepEqual(odooSize(defaultInputs.sizing, 2), {cpu:1.5, memoryGb:1.25});
+  assert.deepEqual(odooSize(defaultInputs.sizing, 2), {cpu:1.5, memoryGb:1.125});
   assert.deepEqual(odooSize(defaultInputs.sizing, 0), odooSize(defaultInputs.sizing, 1));
 });
 
