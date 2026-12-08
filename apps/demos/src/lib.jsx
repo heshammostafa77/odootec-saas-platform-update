@@ -14,20 +14,28 @@ export async function api(path, options = {}) {
   return data;
 }
 
+// Sign out, and leave no signed-in page in this tab's history (QA report D-01).
+export async function signOut() {
+  await api('/session', { method:'DELETE' }).catch(() => null);
+  location.replace('/sign-in');
+}
+
 // Minimal history routing.
-export function navigate(path) {
-  if (location.pathname + location.hash === path) return;
-  history.pushState(null, '', path);
+export function navigate(path, { replace = false } = {}) {
+  if (location.pathname + location.search + location.hash === path) return;
+  history[replace ? 'replaceState' : 'pushState'](null, '', path);
   dispatchEvent(new PopStateEvent('popstate'));
 }
 export function usePath() {
-  const [path, setPath] = useState(location.pathname);
+  // A new object on every change, so the page renders again even when only the address bar caught up with
+  // the page already shown (after sign-in returns to the requested page).
+  const [state, setState] = useState(() => ({ path:location.pathname }));
   useEffect(() => {
-    const update = () => setPath(location.pathname);
+    const update = () => setState({ path:location.pathname });
     addEventListener('popstate', update);
     return () => removeEventListener('popstate', update);
   }, []);
-  return path;
+  return state.path;
 }
 export function Link({ to, className, children }) {
   return <a href={to} className={className} onClick={event => {

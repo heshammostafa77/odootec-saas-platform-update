@@ -17,6 +17,8 @@ const cleanText = (value, min, max) => {
 };
 export const LOGIN_FAILURE_LIMIT = 10;
 export const LOGIN_LOCK_MINUTES = 15;
+// Password reset mails per account per hour (QA report D-03); more requests get the same answer but no mail.
+export const RESET_MAILS_PER_HOUR = 3;
 export const ADMIN_EXTENSION_DAYS = 30;
 // Languages offered in the New demo dialog (Odoo language codes).
 export const languages = { en_US:'English', ar_001:'Arabic', fr_FR:'French' };
@@ -272,6 +274,14 @@ export function demosApp({ db, engine, env = process.env }) {
     if (row) {
       const token = newToken(), key = digest(token);
       await transaction(db, async client => {
+        // At most RESET_MAILS_PER_HOUR reset mails per account per hour, whoever asks and from wherever, so nobody can
+        // flood a mailbox with reset mails (QA report D-03). One request per account at a time, so concurrent
+        // requests cannot pass the cap together. The answer stays the same either way.
+        await client.query("SELECT pg_advisory_xact_lock(hashtext('odootec_demos.password_reset:' || $1))", [row.id]);
+        await client.query("DELETE FROM password_resets WHERE created_at<=now()-interval '1 day'");
+        const { rows:[sent] } = await client.query(
+          "SELECT count(*)::int AS n FROM password_resets WHERE account_id=$1 AND created_at>now()-interval '1 hour'", [row.id]);
+        if (sent.n >= RESET_MAILS_PER_HOUR) return;
         await client.query('INSERT INTO password_resets(token_hash,account_id) VALUES ($1,$2)', [key, row.id]);
         await enqueue(client, 'reset', 'reset:' + key, { email, token });
       });
@@ -752,8 +762,15 @@ export function demosApp({ db, engine, env = process.env }) {
 
   app.use('/api', (_req, res) => error(res, 404, 'Endpoint unavailable.'));
   const dist = fileURLToPath(new URL('../dist', import.meta.url));
+  // The app page is never stored, so after sign-out the browser cannot show a signed-in page again from its
+  // cache or with Back (QA report D-01). Hashed files under /assets keep their cache time.
+  const page = (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.sendFile('index.html', { root:dist }, failure => failure && !res.headersSent && res.status(404).end());
+  };
+  app.get('/index.html', page);
   app.use(express.static(dist, { index:false, maxAge:3600000 }));
-  app.get(/.*/, (_req, res) => res.sendFile('index.html', { root:dist }, failure => failure && !res.headersSent && res.status(404).end()));
+  app.get(/.*/, page);
   app.use((failure, _req, res, _next) => {
     if (failure.status === 400 || failure.status === 413) return error(res, failure.status, 'Invalid request body.');
     console.error('Demos request failed', failure.code || failure.name);

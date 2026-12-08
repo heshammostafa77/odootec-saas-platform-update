@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS password_resets (
   account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
   expires_at timestamptz NOT NULL DEFAULT now() + interval '30 minutes'
 );
+-- When each reset link was sent, so reset mails can be capped per account (QA report D-03).
+ALTER TABLE password_resets ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 -- Sign-up details wait here until the emailed link is used, so no unverified account exists
 -- and sign-up never reveals whether an email already has an account.
 CREATE TABLE IF NOT EXISTS pending_signups (
