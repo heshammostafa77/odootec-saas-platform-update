@@ -123,7 +123,7 @@ function LimitDialog({ person, defaultLimit, onClose }) {
       <p><label><input type="radio" checked={custom} onChange={() => setCustom(true)}/> Custom</label></p>
       {custom && <Field label="Demos at a time" id="limit"><input className="input" id="limit" type="number" min={0} max={50} value={value} onChange={event => setValue(event.target.value)}/></Field>}
       <ErrorNotice message={error}/>
-      <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => onClose(false)}>Cancel</button><button className="btn primary" disabled={busy}>Save</button></div>
+      <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => onClose(false)}>Cancel</button><button type="submit" className="btn primary" disabled={busy}>Save</button></div>
     </form>
   </Modal>;
 }
@@ -371,7 +371,7 @@ export function Settings() {
     <div className="suffixed"><input className="input" id={key} type="number" value={form[key]} onChange={event => setForm({ ...form, [key]:event.target.value })}/>
       <span className="suffix">{settingFields[key][1]}</span></div></Field>;
   return <div className="page"><form onSubmit={save}>
-    <Head title="Demo settings"><button className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button></Head>
+    <Head title="Demo settings"><button type="submit" className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button></Head>
     <ErrorNotice message={state.error}/>{state.ok && <p className="success">{state.ok}</p>}
     <div className="row2">
       <div className="card panel"><h3>Limits</h3>
@@ -424,11 +424,11 @@ function InviteDialog({ onClose, role = 'admin' }) {
       <p className="muted">{admin ? 'Administrators have full access and always sign in with Google Authenticator.' :
         'Any email address works. The link is valid for 72 hours; the consultant is approved as soon as they accept and gets the default demo limit.'}</p>
       {/* The invitation is sent to this address, so it is required; what was typed stays in the form (QA report D-11). */}
-      <Field label="Email" id="iemail" hint="Required: the invitation link is sent to this address."><input className="input" id="iemail" name="email" type="email" required autoFocus/></Field>
+      <Field label="Email" id="iemail" hint="Required: the invitation link is sent to this address."><input className="input" id="iemail" name="email" type="email" required/></Field>
       <Field label="Name (optional)" id="iname"><input className="input" id="iname" name="fullName"/></Field>
       {admin && <Field label="Your current 6-digit code" id="icode"><input className="input otp" id="icode" name="code" inputMode="numeric" required/></Field>}
       <ErrorNotice message={error}/>
-      <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => onClose(false)}>Cancel</button><button className="btn primary" disabled={busy}>{busy ? 'Sending…' : 'Send invitation'}</button></div>
+      <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => onClose(false)}>Cancel</button><button type="submit" className="btn primary" disabled={busy}>{busy ? 'Sending…' : 'Send invitation'}</button></div>
     </form>
   </Modal>;
 }

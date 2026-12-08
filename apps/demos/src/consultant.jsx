@@ -180,7 +180,7 @@ export function ExtendDialog({ demo, path, maxDays, admin, onClose }) {
   const [typed, setTyped] = useState(String(Math.min(maxDays, 5)));
   const [error, setError] = useState('');
   const [busy, guard] = useBusy();
-  const days = /^\d{1,3}$/.test(typed.trim()) ? Number(typed) : NaN;
+  const days = /^\d{1,3}$/.test(typed.trim()) ? Number(typed) : Number.NaN;
   const valid = days >= 1 && days <= maxDays;
   const until = valid && new Date((demo.status === 'stopped' ? Date.now() : new Date(demo.expires_at).getTime()) + days * 86400000);
   const submit = guard(async () => {
@@ -195,7 +195,7 @@ export function ExtendDialog({ demo, path, maxDays, admin, onClose }) {
         onChange={event => { setTyped(event.target.value); setError(''); }}/><span className="suffix">days (up to {maxDays})</span></div></Field>
       <p>New expiry: <b>{until ? shortDate(until) : '—'}</b></p>
       <ErrorNotice message={error}/>
-      <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => onClose(false)}>Cancel</button><button className="btn primary" disabled={busy || !valid}>Extend</button></div>
+      <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => onClose(false)}>Cancel</button><button type="submit" className="btn primary" disabled={busy || !valid}>Extend</button></div>
     </form>
   </Modal>;
 }
@@ -213,7 +213,7 @@ export function DeleteDialog({ demo, path, onClose }) {
       <Field label={'Type ' + demo.label + ' to confirm'} id="confirm"><input className="input mono" id="confirm" value={typed} onChange={event => setTyped(event.target.value)}/></Field>
       <ErrorNotice message={error}/>
       <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => onClose(false)}>Cancel</button>
-        <button className="btn primary" disabled={busy || typed !== demo.label}>Delete demo</button></div>
+        <button type="submit" className="btn primary" disabled={busy || typed !== demo.label}>Delete demo</button></div>
     </form>
   </Modal>;
 }
@@ -268,7 +268,7 @@ export function Profile({ onChanged }) {
         <form onSubmit={saveName}>
           <Field label="Full name" id="fullName"><input className="input" id="fullName" name="fullName" defaultValue={profile.fullName || ''} required minLength={2}/></Field>
           <Field label="Email" id="email"><input className="input" id="email" value={profile.email} readOnly/></Field>
-          <button className="btn primary" disabled={busy}>Save</button>
+          <button type="submit" className="btn primary" disabled={busy}>Save</button>
         </form>
         <dl className="facts" style={{ marginTop:20 }}><dt>Account created</dt><dd>{shortDate(profile.createdAt)}</dd><dt>Previous sign-in</dt><dd>{shortDate(profile.previousSignInAt)}</dd></dl>
       </div>
@@ -279,10 +279,10 @@ export function Profile({ onChanged }) {
            <p className="muted">Scan this code with the new device, then enter its 6-digit code.</p>
            <img className="qr" src={replacement?.qr} alt="QR code for the new device"/>
            <Field label="Code from the new device" id="newcode"><input className="input otp" id="newcode" name="code" inputMode="numeric" required/></Field>
-           <button className="btn primary" disabled={busy}>Move to this device</button></form> :
+           <button type="submit" className="btn primary" disabled={busy}>Move to this device</button></form> :
          mode ? <form onSubmit={event => withCode(event, mode === 'disable' ? '/mfa/disable' : '/mfa/replace')}>
            <Field label="Current code or a recovery code" id="code"><input className="input mono" id="code" name="code" required autoComplete="one-time-code"/></Field>
-           <div style={{ display:'flex', gap:8 }}><button className="btn primary" disabled={busy}>{mode === 'disable' ? 'Turn off' : 'Continue'}</button>
+           <div style={{ display:'flex', gap:8 }}><button type="submit" className="btn primary" disabled={busy}>{mode === 'disable' ? 'Turn off' : 'Continue'}</button>
              <button type="button" className="btn ghost" onClick={() => setMode('')}>Cancel</button></div></form> :
          mfa.enrolled ? <>
            <p><Pill tone="ok" dot>On</Pill> since {shortDate(mfa.enabledAt)} · {plural(mfa.recoveryCodesRemaining ?? 0, 'recovery code')} left</p>
