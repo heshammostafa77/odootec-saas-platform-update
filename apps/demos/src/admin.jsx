@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { AccessDialog, DeleteDialog, ExtendDialog } from './consultant.jsx';
 import { creationTime } from './creation-time.js';
-import { api, dateTime, demoState, ErrorNotice, Field, Link, Modal, Pill, plural, relative, shortDate, useData } from './lib.jsx';
+import { api, dateTime, demoState, ErrorNotice, Field, Link, Loading, Modal, Pill, plural, relative, shortDate, useBusy, useData } from './lib.jsx';
 
 const Head = ({ title, children, text }) => <div className="head"><div><p className="eyebrow">Administration</p><h1>{title}</h1>
   {text && <p className="muted" style={{ margin:'6px 0 0', maxWidth:'80ch' }}>{text}</p>}</div>{children}</div>;
@@ -14,11 +14,12 @@ const releaseName = (releases, id) => {
 };
 
 export function Overview() {
-  const { data, error } = useData('/admin/overview', 30000);
+  const { data, error, reload } = useData('/admin/overview', 30000);
   const counts = data?.counts;
   return <div className="page">
     <Head title="Overview"/>
-    <ErrorNotice message={error}/>
+    <ErrorNotice message={error} onRetry={reload}/>
+    {!data && !error && <Loading/>}
     {counts && <div className="stats">
       <div className="card stat"><small>Running demos</small><b>{counts.running} <span className="muted" style={{ fontSize:18 }}>of {counts.cap}</span></b>
         <div className="meter"><i style={{ width:Math.min(100, counts.cap ? counts.running / counts.cap * 100 : 100) + '%' }}/></div></div>
@@ -48,53 +49,60 @@ export function Consultants() {
   const [message, setMessage] = useState('');
   const [limitFor, setLimitFor] = useState(null);
   const [invite, setInvite] = useState(false);
+  const [busy, guard] = useBusy();
   const people = data?.consultants || [];
   const groups = { pending:people.filter(p => p.status === 'pending'), active:people.filter(p => p.status === 'active'),
     disabled:people.filter(p => ['disabled','declined'].includes(p.status)), invited:data?.invitations || [] };
-  async function act(path, body, confirmText) {
+  // One action at a time: the row buttons are disabled while it runs (QA report D-06).
+  const act = guard(async (path, body, confirmText) => {
     if (confirmText && !confirm(confirmText)) return;
     try { await api(path, { method:'POST', body }); setMessage(''); reload(); } catch (failure) { setMessage(failure.message); }
-  }
+  });
+  const revoke = guard(async id => {
+    try { await api('/admin/invitations/' + id, { method:'DELETE' }); setMessage(''); reload(); } catch (failure) { setMessage(failure.message); }
+  });
+  // Until the list arrives, show no counts and no "nobody here" lines (QA report D-10).
+  const count = key => data ? ' (' + groups[key].length + ')' : '';
+  const none = (columns, text) => <tr><td colSpan={columns} className="muted">{data ? text : error ? '—' : 'Loading…'}</td></tr>;
   const limitPill = person => person.demo_limit === null ? <Pill>Default ({data.defaultLimit})</Pill> : <Pill tone="info">Custom ({person.demo_limit})</Pill>;
   return <div className="page">
     <Head title="Consultants" text="Consultants with a work email sign up themselves and wait for approval. Invite anyone else, such as a freelancer or partner, by email: they are approved when they accept.">
       <button type="button" className="btn primary" onClick={() => setInvite(true)}>Invite consultant</button></Head>
-    <ErrorNotice message={error || message}/>
+    <ErrorNotice message={error || message} onRetry={error ? reload : undefined}/>
     <div className="tabs" role="tablist">
       {[['pending','Pending approval'],['active','Active'],['invited','Invited'],['disabled','Disabled']].map(([key, label]) =>
-        <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label} ({groups[key].length})</button>)}
+        <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label}{count(key)}</button>)}
     </div>
     {tab === 'pending' && <div className="card table-wrap"><table>
       <thead><tr><th>Consultant</th><th>Email</th><th>Requested</th><th>Email confirmed</th><th/></tr></thead>
       <tbody>{groups.pending.map(person => <tr key={person.id}><td><b>{person.full_name}</b></td><td>{person.email}</td><td className="nowrap">{dateTime(person.created_at)}</td>
         <td><Pill tone="ok">Yes</Pill></td><td className="right">
-          <button className="btn sm primary" onClick={() => act('/admin/consultants/' + person.id + '/decision', { decision:'approve' })}>Approve</button>{' '}
-          <button className="btn sm" onClick={() => act('/admin/consultants/' + person.id + '/decision', { decision:'decline' }, 'Decline ' + person.email + '?')}>Decline</button></td></tr>)}
-        {!groups.pending.length && <tr><td colSpan={5} className="muted">No requests waiting.</td></tr>}</tbody></table></div>}
+          <button className="btn sm primary" disabled={busy} onClick={() => act('/admin/consultants/' + person.id + '/decision', { decision:'approve' })}>Approve</button>{' '}
+          <button className="btn sm" disabled={busy} onClick={() => act('/admin/consultants/' + person.id + '/decision', { decision:'decline' }, 'Decline ' + person.email + '?')}>Decline</button></td></tr>)}
+        {!groups.pending.length && none(5, 'No requests waiting.')}</tbody></table></div>}
     {tab === 'active' && <div className="card table-wrap"><table>
       <thead><tr><th>Consultant</th><th>Demos in use</th><th>Demo limit</th><th>Authenticator</th><th>Last sign-in</th><th/></tr></thead>
       <tbody>{groups.active.map(person => <tr key={person.id}><td><b>{person.full_name}</b><div className="muted">{person.email}</div></td>
         <td>{person.demos_in_use}</td><td>{limitPill(person)}</td><td>{person.mfa_enrolled ? <Pill tone="ok">On</Pill> : <Pill>Off</Pill>}</td>
         <td>{relative(person.last_sign_in_at)}</td><td className="right">
           <button className="btn sm" onClick={() => setLimitFor(person)}>Change limit</button>{' '}
-          <button className="btn sm danger" onClick={() => act('/admin/consultants/' + person.id + '/status', { status:'disabled' },
+          <button className="btn sm danger" disabled={busy} onClick={() => act('/admin/consultants/' + person.id + '/status', { status:'disabled' },
             'Disable ' + person.email + '? They are signed out, and their demos stop now and are deleted after the grace period.')}>Disable</button></td></tr>)}
-        {!groups.active.length && <tr><td colSpan={6} className="muted">No active consultants.</td></tr>}</tbody></table></div>}
+        {!groups.active.length && none(6, 'No active consultants.')}</tbody></table></div>}
     {tab === 'disabled' && <div className="card table-wrap"><table>
       <thead><tr><th>Consultant</th><th>State</th><th>Changed</th><th/></tr></thead>
       <tbody>{groups.disabled.map(person => <tr key={person.id}><td><b>{person.full_name}</b><div className="muted">{person.email}</div></td>
         <td><Pill tone={person.status === 'declined' ? 'warn' : 'grey'}>{person.status === 'declined' ? 'Declined' : 'Disabled'}</Pill></td>
         <td>{dateTime(person.reviewed_at)}</td><td className="right">
-          <button className="btn sm" onClick={() => act('/admin/consultants/' + person.id + '/status', { status:'active' })}>Enable</button></td></tr>)}
-        {!groups.disabled.length && <tr><td colSpan={4} className="muted">Nobody is disabled.</td></tr>}</tbody></table></div>}
+          <button className="btn sm" disabled={busy} onClick={() => act('/admin/consultants/' + person.id + '/status', { status:'active' })}>Enable</button></td></tr>)}
+        {!groups.disabled.length && none(4, 'Nobody is disabled.')}</tbody></table></div>}
     {tab === 'invited' && <div className="card table-wrap"><table>
       <thead><tr><th>Email</th><th>Invited by</th><th>Sent</th><th>State</th><th/></tr></thead>
       <tbody>{groups.invited.map(item => <tr key={item.id}><td>{item.full_name && <b>{item.full_name}</b>}<div className={item.full_name ? 'muted' : ''}>{item.email}</div></td>
         <td>{item.invited_by}</td><td className="nowrap">{dateTime(item.created_at)}</td>
         <td><Pill tone={item.expired ? 'grey' : 'warn'}>{item.expired ? 'Expired' : 'Waiting'}</Pill></td>
-        <td className="right"><button className="btn sm" onClick={async () => {
-          try { await api('/admin/invitations/' + item.id, { method:'DELETE' }); setMessage(''); reload(); } catch (failure) { setMessage(failure.message); } }}>Revoke</button></td></tr>)}
-        {!groups.invited.length && <tr><td colSpan={5} className="muted">No open invitations.</td></tr>}</tbody></table></div>}
+        <td className="right"><button className="btn sm" disabled={busy} onClick={() => revoke(item.id)}>Revoke</button></td></tr>)}
+        {!groups.invited.length && none(5, 'No open invitations.')}</tbody></table></div>}
     {invite && <InviteDialog role="consultant" onClose={changed => { setInvite(false); if (changed) { setTab('invited'); reload(); } }}/>}
     {limitFor && <LimitDialog person={limitFor} defaultLimit={data.defaultLimit} onClose={changed => { setLimitFor(null); if (changed) reload(); }}/>}
   </div>;
@@ -104,18 +112,18 @@ function LimitDialog({ person, defaultLimit, onClose }) {
   const [custom, setCustom] = useState(person.demo_limit !== null);
   const [value, setValue] = useState(person.demo_limit ?? defaultLimit);
   const [error, setError] = useState('');
-  async function submit(event) {
-    event.preventDefault();
+  const [busy, guard] = useBusy();
+  const submit = guard(async () => {
     try { await api('/admin/consultants/' + person.id, { method:'PATCH', body:{ demoLimit:custom ? Number(value) : null } }); onClose(true); }
     catch (failure) { setError(failure.message); }
-  }
+  });
   return <Modal narrow eyebrow={person.email} title="Demo limit" onClose={() => onClose(false)}>
     <form onSubmit={submit}>
       <p><label><input type="radio" checked={!custom} onChange={() => setCustom(false)}/> Default ({defaultLimit} demos at a time)</label></p>
       <p><label><input type="radio" checked={custom} onChange={() => setCustom(true)}/> Custom</label></p>
       {custom && <Field label="Demos at a time" id="limit"><input className="input" id="limit" type="number" min={0} max={50} value={value} onChange={event => setValue(event.target.value)}/></Field>}
       <ErrorNotice message={error}/>
-      <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => onClose(false)}>Cancel</button><button className="btn primary">Save</button></div>
+      <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => onClose(false)}>Cancel</button><button className="btn primary" disabled={busy}>Save</button></div>
     </form>
   </Modal>;
 }
@@ -136,7 +144,7 @@ export function AllDemos() {
   return <div className="page">
     <Head title="All demos"><select className="input" style={{ width:200 }} value={filter} onChange={event => setFilter(event.target.value)} aria-label="Status filter">
       <option value="live">Current</option><option value="failed">Failed</option><option value="stopped">Stopped</option><option value="deleted">Deleted</option><option value="all">All</option></select></Head>
-    <ErrorNotice message={error}/>
+    <ErrorNotice message={error} onRetry={reload}/>
     <ErrorNotice message={retryError}/>
     <div className="card table-wrap"><table className="compact">
       <thead><tr><th>Demo</th><th>Consultant</th><th>Status</th><th>Expires</th><th/></tr></thead>
@@ -349,21 +357,21 @@ export function Settings() {
   const { data, error, reload } = useData('/admin/settings');
   const [form, setForm] = useState(null);
   const [state, setState] = useState({ error:'', ok:'' });
+  const [busy, guard] = useBusy();
   useEffect(() => { if (data) setForm(data.settings); }, [data]);
-  async function save(event) {
-    event.preventDefault();
+  const save = guard(async () => {
     try {
       const body = { ...form, ...Object.fromEntries(Object.keys(settingFields).map(key => [key, Number(form[key])])) };
       const result = await api('/admin/settings', { method:'PUT', body });
       setForm(result.settings); setState({ error:'', ok:'Settings saved. They apply to new demos.' });
     } catch (failure) { setState({ error:failure.message, ok:'' }); if (failure.status === 409) reload(); }
-  }
-  if (!form) return <div className="page"><ErrorNotice message={error}/></div>;
+  });
+  if (!form) return <div className="page"><ErrorNotice message={error} onRetry={reload}/>{!error && <Loading/>}</div>;
   const input = key => <Field key={key} label={settingFields[key][0]} id={key} hint={settingFields[key][2]}>
     <div className="suffixed"><input className="input" id={key} type="number" value={form[key]} onChange={event => setForm({ ...form, [key]:event.target.value })}/>
       <span className="suffix">{settingFields[key][1]}</span></div></Field>;
   return <div className="page"><form onSubmit={save}>
-    <Head title="Demo settings"><button className="btn primary">Save settings</button></Head>
+    <Head title="Demo settings"><button className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button></Head>
     <ErrorNotice message={state.error}/>{state.ok && <p className="success">{state.ok}</p>}
     <div className="row2">
       <div className="card panel"><h3>Limits</h3>
@@ -382,16 +390,21 @@ export function Settings() {
 function Administrators() {
   const { data, error, reload } = useData('/admin/administrators');
   const [invite, setInvite] = useState(false);
+  const [message, setMessage] = useState('');
+  const [busy, guard] = useBusy();
+  const revoke = guard(async id => {
+    try { await api('/admin/invitations/' + id, { method:'DELETE' }); setMessage(''); reload(); } catch (failure) { setMessage(failure.message); }
+  });
   return <div className="card" style={{ marginTop:24 }}>
     <div className="panel" style={{ display:'flex', justifyContent:'space-between', alignItems:'center', paddingBottom:8 }}><h3 style={{ margin:0 }}>Administrators</h3>
       <button type="button" className="btn sm" onClick={() => setInvite(true)}>Invite administrator</button></div>
-    <ErrorNotice message={error}/>
+    <ErrorNotice message={error || message}/>
     <div className="table-wrap"><table><tbody>
       {(data?.administrators || []).map(person => <tr key={person.id}><td><b>{person.full_name}</b> {person.self && <Pill tone="info">You</Pill>}<div className="muted">{person.email}</div></td>
         <td>{person.mfa_enrolled ? <Pill tone="ok">Authenticator on</Pill> : <Pill tone="warn">Setup pending</Pill>}</td><td className="muted">Last sign-in {relative(person.last_sign_in_at)}</td></tr>)}
       {(data?.invitations || []).map(item => <tr key={item.id}><td>{item.email}<div className="muted">Invited by {item.invited_by}</div></td>
         <td><Pill tone={item.expired ? 'grey' : 'warn'}>{item.expired ? 'Expired' : 'Invited'}</Pill></td>
-        <td className="right"><button type="button" className="btn sm" onClick={async () => { await api('/admin/invitations/' + item.id, { method:'DELETE' }); reload(); }}>Revoke</button></td></tr>)}
+        <td className="right"><button type="button" className="btn sm" disabled={busy} onClick={() => revoke(item.id)}>Revoke</button></td></tr>)}
     </tbody></table></div>
     {invite && <InviteDialog onClose={changed => { setInvite(false); if (changed) reload(); }}/>}
   </div>;
@@ -400,21 +413,22 @@ function Administrators() {
 function InviteDialog({ onClose, role = 'admin' }) {
   const [error, setError] = useState('');
   const admin = role === 'admin';
-  async function submit(event) {
-    event.preventDefault();
+  const [busy, guard] = useBusy();
+  const submit = guard(async event => {
     const form = new FormData(event.currentTarget);
     try { await api('/admin/invitations', { method:'POST', body:{ role, email:form.get('email'), fullName:form.get('fullName'), ...(admin && { code:form.get('code') }) } }); onClose(true); }
     catch (failure) { setError(failure.message); }
-  }
+  });
   return <Modal narrow title={admin ? 'Invite an administrator' : 'Invite a consultant'} onClose={() => onClose(false)}>
     <form onSubmit={submit}>
       <p className="muted">{admin ? 'Administrators have full access and always sign in with Google Authenticator.' :
         'Any email address works. The link is valid for 72 hours; the consultant is approved as soon as they accept and gets the default demo limit.'}</p>
-      <Field label="Email" id="iemail"><input className="input" id="iemail" name="email" type="email" required/></Field>
-      <Field label="Name" id="iname"><input className="input" id="iname" name="fullName"/></Field>
+      {/* The invitation is sent to this address, so it is required; what was typed stays in the form (QA report D-11). */}
+      <Field label="Email" id="iemail" hint="Required: the invitation link is sent to this address."><input className="input" id="iemail" name="email" type="email" required autoFocus/></Field>
+      <Field label="Name (optional)" id="iname"><input className="input" id="iname" name="fullName"/></Field>
       {admin && <Field label="Your current 6-digit code" id="icode"><input className="input otp" id="icode" name="code" inputMode="numeric" required/></Field>}
       <ErrorNotice message={error}/>
-      <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => onClose(false)}>Cancel</button><button className="btn primary">Send invitation</button></div>
+      <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => onClose(false)}>Cancel</button><button className="btn primary" disabled={busy}>{busy ? 'Sending…' : 'Send invitation'}</button></div>
     </form>
   </Modal>;
 }
@@ -433,10 +447,11 @@ const actionLabel = action => actionNames[action] || action;
 
 export function Activity() {
   const [before, setBefore] = useState(null);
-  const { data, error } = useData('/admin/activity' + (before ? '?before=' + encodeURIComponent(before) : ''));
+  const { data, error, reload } = useData('/admin/activity' + (before ? '?before=' + encodeURIComponent(before) : ''));
   return <div className="page">
     <Head title="Activity" text="Who created, extended or deleted what, approvals, template and settings changes. System steps have no person."/>
-    <ErrorNotice message={error}/>
+    <ErrorNotice message={error} onRetry={reload}/>
+    {!data && !error && <Loading/>}
     <div className="card table-wrap"><table>
       <thead><tr><th>When</th><th>Who</th><th>What</th><th>Subject</th><th>Details</th></tr></thead>
       <tbody>{(data?.events || []).map(item => <tr key={item.id}><td className="nowrap">{dateTime(item.at)}</td><td>{item.actor_email || <span className="muted">system</span>}</td>
