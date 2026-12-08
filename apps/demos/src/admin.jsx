@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { AccessDialog, DeleteDialog, ExtendDialog } from './consultant.jsx';
 import { creationTime } from './creation-time.js';
-import { api, dateTime, demoState, ErrorNotice, Field, Link, Loading, Modal, Pill, plural, relative, shortDate, useBusy, useData } from './lib.jsx';
+import { api, dateTime, demoState, ErrorNotice, Field, Link, Loading, matches, Modal, Pill, plural, relative, shortDate, useBusy, useData } from './lib.jsx';
 
 const Head = ({ title, children, text }) => <div className="head"><div><p className="eyebrow">Administration</p><h1>{title}</h1>
   {text && <p className="muted" style={{ margin:'6px 0 0', maxWidth:'80ch' }}>{text}</p>}</div>{children}</div>;
@@ -49,10 +49,14 @@ export function Consultants() {
   const [message, setMessage] = useState('');
   const [limitFor, setLimitFor] = useState(null);
   const [invite, setInvite] = useState(false);
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState(() => new Set());
   const [busy, guard] = useBusy();
-  const people = data?.consultants || [];
+  const people = (data?.consultants || []).filter(person => matches(query, person.full_name, person.email));
   const groups = { pending:people.filter(p => p.status === 'pending'), active:people.filter(p => p.status === 'active'),
-    disabled:people.filter(p => ['disabled','declined'].includes(p.status)), invited:data?.invitations || [] };
+    disabled:people.filter(p => ['disabled','declined'].includes(p.status)),
+    invited:(data?.invitations || []).filter(item => matches(query, item.full_name, item.email, item.invited_by)) };
+  const changeTab = key => { setTab(key); setSelected(new Set()); };
   // One action at a time: the row buttons are disabled while it runs (QA report D-06).
   const act = guard(async (path, body, confirmText) => {
     if (confirmText && !confirm(confirmText)) return;
@@ -61,49 +65,83 @@ export function Consultants() {
   const revoke = guard(async id => {
     try { await api('/admin/invitations/' + id, { method:'DELETE' }); setMessage(''); reload(); } catch (failure) { setMessage(failure.message); }
   });
+  // Bulk actions (QA report A1-C): the same calls as the row buttons, one after another; stops at the first refusal.
+  const bulk = guard(async (people, path, body, confirmText) => {
+    if (!people.length || !confirm(confirmText)) return;
+    let done = 0;
+    try {
+      for (const person of people) { await api('/admin/consultants/' + person.id + path, { method:'POST', body }); done++; }
+      setMessage('');
+    } catch (failure) { setMessage(done + ' of ' + people.length + ' done. ' + failure.message); }
+    setSelected(new Set()); reload();
+  });
   // Until the list arrives, show no counts and no "nobody here" lines (QA report D-10).
   const count = key => data ? ' (' + groups[key].length + ')' : '';
-  const none = (columns, text) => <tr><td colSpan={columns} className="muted">{data ? text : error ? '—' : 'Loading…'}</td></tr>;
+  const none = (columns, text) => <tr><td colSpan={columns} className="muted">{data ? (query ? 'Nobody matches "' + query + '".' : text) : error ? '—' : 'Loading…'}</td></tr>;
   const limitPill = person => person.demo_limit === null ? <Pill>Default ({data.defaultLimit})</Pill> : <Pill tone="info">Custom ({person.demo_limit})</Pill>;
+  const rows = groups[tab] || [];
+  const picked = rows.filter(person => selected.has(person.id));
+  const toggle = id => setSelected(previous => { const next = new Set(previous); next.has(id) ? next.delete(id) : next.add(id); return next; });
+  const allBox = list => <th className="check"><input type="checkbox" aria-label="Select all shown" disabled={!list.length}
+    checked={list.length > 0 && list.every(person => selected.has(person.id))}
+    onChange={event => setSelected(event.target.checked ? new Set(list.map(person => person.id)) : new Set())}/></th>;
+  const box = person => <td className="check"><input type="checkbox" aria-label={'Select ' + person.email} checked={selected.has(person.id)} onChange={() => toggle(person.id)}/></td>;
   return <div className="page">
     <Head title="Consultants" text="Consultants with a work email sign up themselves and wait for approval. Invite anyone else, such as a freelancer or partner, by email: they are approved when they accept.">
-      <button type="button" className="btn primary" onClick={() => setInvite(true)}>Invite consultant</button></Head>
+      <span style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
+        <a className="btn" href="/api/admin/consultants.csv" download>Export CSV</a>
+        <button type="button" className="btn primary" onClick={() => setInvite(true)}>Invite consultant</button></span></Head>
     <ErrorNotice message={error || message} onRetry={error ? reload : undefined}/>
+    <div className="toolbar">
+      <input className="input" type="search" placeholder="Search name or email" aria-label="Search consultants" value={query}
+        onChange={event => { setQuery(event.target.value); setSelected(new Set()); }}/>
+      {tab === 'pending' && <>
+        <button type="button" className="btn sm primary" disabled={busy || !picked.length}
+          onClick={() => bulk(picked, '/decision', { decision:'approve' }, 'Approve ' + plural(picked.length, 'consultant') + '?')}>Approve selected</button>
+        <button type="button" className="btn sm" disabled={busy || !picked.length}
+          onClick={() => bulk(picked, '/decision', { decision:'decline' }, 'Decline ' + plural(picked.length, 'consultant') + '?')}>Decline selected</button></>}
+      {tab === 'active' && <button type="button" className="btn sm danger" disabled={busy || !picked.length}
+        onClick={() => bulk(picked, '/status', { status:'disabled' }, 'Disable ' + plural(picked.length, 'consultant') +
+          '? They are signed out, and their demos stop now and are deleted after the grace period.')}>Disable selected</button>}
+      {tab === 'disabled' && <button type="button" className="btn sm" disabled={busy || !picked.length}
+        onClick={() => bulk(picked, '/status', { status:'active' }, 'Enable ' + plural(picked.length, 'consultant') + '?')}>Enable selected</button>}
+      {picked.length > 0 && <span className="muted">{picked.length} selected</span>}
+    </div>
     <div className="tabs" role="tablist">
       {[['pending','Pending approval'],['active','Active'],['invited','Invited'],['disabled','Disabled']].map(([key, label]) =>
-        <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label}{count(key)}</button>)}
+        <button type="button" key={key} role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => changeTab(key)}>{label}{count(key)}</button>)}
     </div>
     {tab === 'pending' && <div className="card table-wrap"><table>
-      <thead><tr><th>Consultant</th><th>Email</th><th>Requested</th><th>Email confirmed</th><th/></tr></thead>
-      <tbody>{groups.pending.map(person => <tr key={person.id}><td><b>{person.full_name}</b></td><td>{person.email}</td><td className="nowrap">{dateTime(person.created_at)}</td>
+      <thead><tr>{allBox(groups.pending)}<th>Consultant</th><th>Email</th><th>Requested</th><th>Email confirmed</th><th/></tr></thead>
+      <tbody>{groups.pending.map(person => <tr key={person.id}>{box(person)}<td><b>{person.full_name}</b></td><td>{person.email}</td><td className="nowrap">{dateTime(person.created_at)}</td>
         <td><Pill tone="ok">Yes</Pill></td><td className="right">
-          <button className="btn sm primary" disabled={busy} onClick={() => act('/admin/consultants/' + person.id + '/decision', { decision:'approve' })}>Approve</button>{' '}
-          <button className="btn sm" disabled={busy} onClick={() => act('/admin/consultants/' + person.id + '/decision', { decision:'decline' }, 'Decline ' + person.email + '?')}>Decline</button></td></tr>)}
-        {!groups.pending.length && none(5, 'No requests waiting.')}</tbody></table></div>}
+          <button type="button" className="btn sm primary" disabled={busy} onClick={() => act('/admin/consultants/' + person.id + '/decision', { decision:'approve' })}>Approve</button>{' '}
+          <button type="button" className="btn sm" disabled={busy} onClick={() => act('/admin/consultants/' + person.id + '/decision', { decision:'decline' }, 'Decline ' + person.email + '?')}>Decline</button></td></tr>)}
+        {!groups.pending.length && none(6, 'No requests waiting.')}</tbody></table></div>}
     {tab === 'active' && <div className="card table-wrap"><table>
-      <thead><tr><th>Consultant</th><th>Demos in use</th><th>Demo limit</th><th>Authenticator</th><th>Last sign-in</th><th/></tr></thead>
-      <tbody>{groups.active.map(person => <tr key={person.id}><td><b>{person.full_name}</b><div className="muted">{person.email}</div></td>
-        <td>{person.demos_in_use}</td><td>{limitPill(person)}</td><td>{person.mfa_enrolled ? <Pill tone="ok">On</Pill> : <Pill>Off</Pill>}</td>
+      <thead><tr>{allBox(groups.active)}<th>Consultant</th><th>Demos in use</th><th>Demo limit</th><th>Authenticator</th><th>Last sign-in</th><th/></tr></thead>
+      <tbody>{groups.active.map(person => <tr key={person.id}>{box(person)}<td><b>{person.full_name}</b><div className="muted">{person.email}</div></td>
+        <td>{person.demos_in_use ? <Link to={'/admin/demos?owner=' + person.id}>{person.demos_in_use}</Link> : 0}</td><td>{limitPill(person)}</td><td>{person.mfa_enrolled ? <Pill tone="ok">On</Pill> : <Pill>Off</Pill>}</td>
         <td>{relative(person.last_sign_in_at)}</td><td className="right">
-          <button className="btn sm" onClick={() => setLimitFor(person)}>Change limit</button>{' '}
-          <button className="btn sm danger" disabled={busy} onClick={() => act('/admin/consultants/' + person.id + '/status', { status:'disabled' },
+          <button type="button" className="btn sm" onClick={() => setLimitFor(person)}>Change limit</button>{' '}
+          <button type="button" className="btn sm danger" disabled={busy} onClick={() => act('/admin/consultants/' + person.id + '/status', { status:'disabled' },
             'Disable ' + person.email + '? They are signed out, and their demos stop now and are deleted after the grace period.')}>Disable</button></td></tr>)}
-        {!groups.active.length && none(6, 'No active consultants.')}</tbody></table></div>}
+        {!groups.active.length && none(7, 'No active consultants.')}</tbody></table></div>}
     {tab === 'disabled' && <div className="card table-wrap"><table>
-      <thead><tr><th>Consultant</th><th>State</th><th>Changed</th><th/></tr></thead>
-      <tbody>{groups.disabled.map(person => <tr key={person.id}><td><b>{person.full_name}</b><div className="muted">{person.email}</div></td>
+      <thead><tr>{allBox(groups.disabled)}<th>Consultant</th><th>State</th><th>Changed</th><th/></tr></thead>
+      <tbody>{groups.disabled.map(person => <tr key={person.id}>{box(person)}<td><b>{person.full_name}</b><div className="muted">{person.email}</div></td>
         <td><Pill tone={person.status === 'declined' ? 'warn' : 'grey'}>{person.status === 'declined' ? 'Declined' : 'Disabled'}</Pill></td>
         <td>{dateTime(person.reviewed_at)}</td><td className="right">
-          <button className="btn sm" disabled={busy} onClick={() => act('/admin/consultants/' + person.id + '/status', { status:'active' })}>Enable</button></td></tr>)}
-        {!groups.disabled.length && none(4, 'Nobody is disabled.')}</tbody></table></div>}
+          <button type="button" className="btn sm" disabled={busy} onClick={() => act('/admin/consultants/' + person.id + '/status', { status:'active' })}>Enable</button></td></tr>)}
+        {!groups.disabled.length && none(5, 'Nobody is disabled.')}</tbody></table></div>}
     {tab === 'invited' && <div className="card table-wrap"><table>
       <thead><tr><th>Email</th><th>Invited by</th><th>Sent</th><th>State</th><th/></tr></thead>
       <tbody>{groups.invited.map(item => <tr key={item.id}><td>{item.full_name && <b>{item.full_name}</b>}<div className={item.full_name ? 'muted' : ''}>{item.email}</div></td>
         <td>{item.invited_by}</td><td className="nowrap">{dateTime(item.created_at)}</td>
         <td><Pill tone={item.expired ? 'grey' : 'warn'}>{item.expired ? 'Expired' : 'Waiting'}</Pill></td>
-        <td className="right"><button className="btn sm" disabled={busy} onClick={() => revoke(item.id)}>Revoke</button></td></tr>)}
+        <td className="right"><button type="button" className="btn sm" disabled={busy} onClick={() => revoke(item.id)}>Revoke</button></td></tr>)}
         {!groups.invited.length && none(5, 'No open invitations.')}</tbody></table></div>}
-    {invite && <InviteDialog role="consultant" onClose={changed => { setInvite(false); if (changed) { setTab('invited'); reload(); } }}/>}
+    {invite && <InviteDialog role="consultant" onClose={changed => { setInvite(false); if (changed) { changeTab('invited'); reload(); } }}/>}
     {limitFor && <LimitDialog person={limitFor} defaultLimit={data.defaultLimit} onClose={changed => { setLimitFor(null); if (changed) reload(); }}/>}
   </div>;
 }
@@ -128,9 +166,24 @@ function LimitDialog({ person, defaultLimit, onClose }) {
   </Modal>;
 }
 
+// Owner and sort for the All demos view (QA report A3-B): ?owner= in the address, so a consultant's demo count can link here.
+const ownerFromAddress = () => { const owner = new URLSearchParams(location.search).get('owner'); return /^[0-9a-f-]{36}$/i.test(owner || '') ? owner : ''; };
+const sorters = {
+  newest:(a, b) => new Date(b.created_at) - new Date(a.created_at),
+  expiry:(a, b) => new Date(a.status === 'stopped' ? a.delete_after : a.expires_at) - new Date(b.status === 'stopped' ? b.delete_after : b.expires_at),
+  consultant:(a, b) => String(a.owner_name || a.owner_email).localeCompare(String(b.owner_name || b.owner_email))
+};
+
 export function AllDemos() {
   const [filter, setFilter] = useState('live');
-  const { data, error, reload } = useData('/admin/demos?status=' + filter, 20000);
+  const [owner, setOwnerState] = useState(ownerFromAddress);
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState('newest');
+  const { data, error, reload } = useData('/admin/demos?status=' + filter + (owner ? '&owner=' + owner : ''), 20000);
+  const consultants = useData('/admin/consultants');
+  const setOwner = value => { setOwnerState(value); history.replaceState(null, '', '/admin/demos' + (value ? '?owner=' + value : '')); };
+  const shown = (data?.demos || []).filter(demo => matches(query, demo.company, demo.label, demo.host, demo.template_name, demo.owner_name, demo.owner_email))
+    .sort(sorters[sort]);
   const [dialog, setDialog] = useState(null);
   const [retrying, setRetrying] = useState(null);
   const [retryError, setRetryError] = useState('');
@@ -144,11 +197,22 @@ export function AllDemos() {
   return <div className="page">
     <Head title="All demos"><select className="input" style={{ width:200 }} value={filter} onChange={event => setFilter(event.target.value)} aria-label="Status filter">
       <option value="live">Current</option><option value="failed">Failed</option><option value="stopped">Stopped</option><option value="deleted">Deleted</option><option value="all">All</option></select></Head>
+    <div className="toolbar">
+      <input className="input" type="search" placeholder="Search prospect, address or template" aria-label="Search demos" value={query} onChange={event => setQuery(event.target.value)}/>
+      <select className="input" value={owner} onChange={event => setOwner(event.target.value)} aria-label="Consultant">
+        <option value="">All consultants</option>
+        {owner && !consultants.data?.consultants.some(person => person.id === owner) && <option value={owner}>Selected consultant</option>}
+        {(consultants.data?.consultants || []).map(person => <option key={person.id} value={person.id}>{person.full_name || person.email}{person.status === 'active' ? '' : ' (' + person.status + ')'}</option>)}
+      </select>
+      <select className="input" value={sort} onChange={event => setSort(event.target.value)} aria-label="Sort">
+        <option value="newest">Newest first</option><option value="expiry">Expiring first</option><option value="consultant">By consultant</option></select>
+      {data && <span className="muted">{plural(shown.length, 'demo')}</span>}
+    </div>
     <ErrorNotice message={error} onRetry={reload}/>
     <ErrorNotice message={retryError}/>
     <div className="card table-wrap"><table className="compact">
       <thead><tr><th>Demo</th><th>Consultant</th><th>Status</th><th>Expires</th><th/></tr></thead>
-      <tbody>{(data?.demos || []).map(demo => { const state = demoState(demo); return <tr key={demo.id}>
+      <tbody>{shown.map(demo => { const state = demoState(demo); return <tr key={demo.id}>
         <td><b>{demo.company}</b><div className="muted mono">{demo.host || demo.label}</div>
           <div className="muted">{demo.template_name} · <span className="mono">{short(demo.template_commit)}</span></div></td>
         <td>{demo.kind === 'test' ? <Pill tone="info">Template test</Pill> : demo.owner_name || demo.owner_email}<div className="muted">{demo.kind === 'demo' && demo.owner_email}</div></td>
@@ -164,7 +228,8 @@ export function AllDemos() {
           {demo.kind === 'demo' && !['removing','failed'].includes(demo.status) && <button className="btn sm" onClick={() => setDialog({ kind:'extend', demo })}>Extend</button>}
           {demo.status !== 'removing' && <button className="btn sm danger" onClick={() => setDialog({ kind:'delete', demo })}>Delete</button>}</div>}</td>
       </tr>; })}
-      {data && !data.demos.length && <tr><td colSpan={5} className="muted">No demos.</td></tr>}</tbody></table></div>
+      {!data && <tr><td colSpan={5} className="muted">{error ? '—' : 'Loading…'}</td></tr>}
+      {data && !shown.length && <tr><td colSpan={5} className="muted">{query || owner ? 'No demos match these filters.' : 'No demos.'}</td></tr>}</tbody></table></div>
     {dialog?.kind === 'logs' && <LogsDialog demo={dialog.demo} onClose={close}/>}
     {dialog?.kind === 'access' && <AccessDialog demo={dialog.demo} base="/admin/demos/" onClose={close}/>}
     {dialog?.kind === 'extend' && <ExtendDialog admin demo={dialog.demo} path={'/admin/demos/' + dialog.demo.id + '/extend'} maxDays={30} onClose={close}/>}

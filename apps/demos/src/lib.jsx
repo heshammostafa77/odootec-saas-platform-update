@@ -70,6 +70,13 @@ export function useData(path, interval = 0) {
   return { ...state, reload:() => setVersion(value => value + 1) };
 }
 
+// Case-insensitive search across a few text fields; an empty query matches everything.
+export function matches(query, ...fields) {
+  const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const text = fields.filter(Boolean).join(' ').toLowerCase();
+  return words.every(word => text.includes(word));
+}
+
 export const shortDate = value => value ? new Intl.DateTimeFormat('en-GB', { day:'numeric', month:'short', year:'numeric' }).format(new Date(value)) : '—';
 export const dateTime = value => value ? new Intl.DateTimeFormat('en-GB', { dateStyle:'medium', timeStyle:'short' }).format(new Date(value)) : '—';
 export const daysUntil = value => Math.ceil((new Date(value).getTime() - Date.now()) / 86400000);
