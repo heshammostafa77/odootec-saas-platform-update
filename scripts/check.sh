@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 sh scripts/python.sh scripts/check-repository.py
 node --test apps/portal/tests/*.test.mjs
 # Demos portal checks that need no database or installed packages (CI runs the full suite with PostgreSQL).
-if [ -d apps/demos/node_modules ]; then (cd apps/demos && node --test tests/unit.test.mjs tests/demos-flow.test.mjs tests/security.test.mjs); fi
+if [ -d apps/demos/node_modules ]; then (cd apps/demos && node --test tests/unit.test.mjs tests/demos-flow.test.mjs tests/security.test.mjs tests/password-reset.test.mjs); fi
 sh scripts/python.sh -m unittest discover -s apps/portal/tests -p 'test_*.py'
 # Proxmox CI runner controller and cloud-init renderer (docs/PROXMOX-CI-RUNNERS.md).
 sh scripts/python.sh -m unittest discover -s providers/hmlab/ci-runner/tests -p 'test_*.py'

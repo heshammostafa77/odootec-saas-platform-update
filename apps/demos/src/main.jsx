@@ -6,7 +6,8 @@ import logoUrl from './console/odootec-logo.png';
 import { AcceptInvitation, ForgotPassword, MfaStep, RequestAccount, ResetPassword, SignIn, VerifyEmail, Waiting } from './auth.jsx';
 import { Dashboard, Profile, TemplatesPage } from './consultant.jsx';
 import { Activity, AllDemos, Consultants, Overview, Settings, Templates } from './admin.jsx';
-import { api, initials, Link, navigate, usePath, useTheme } from './lib.jsx';
+import { api, initials, Link, navigate, signOut, usePath, useTheme } from './lib.jsx';
+import { afterSignIn } from './sign-in-return.js';
 
 const consultantNav = [['/', 'My demos'], ['/templates', 'Templates'], ['/profile', 'Profile']];
 const adminNav = [['/admin', 'Overview'], ['/admin/consultants', 'Consultants'], ['/admin/demos', 'All demos'], ['/admin/templates', 'Templates'],
@@ -18,7 +19,6 @@ function TopBar({ session, path }) {
   const [dark, toggle] = useTheme();
   const nav = admin ? adminNav : consultantNav;
   const name = session.account.full_name || session.account.email;
-  const signOut = async () => { await api('/session', { method:'DELETE' }).catch(() => null); location.assign('/sign-in'); };
   return <header className="top">
     <img src={logoUrl} alt="OdooTec"/><span className="tag">{admin ? 'Demos · Admin' : 'Demos'}</span>
     <nav aria-label="Main">{nav.map(([to, label]) => <Link key={to} to={to} className={path === to ? 'on' : ''}>{label}</Link>)}</nav>
@@ -48,13 +48,16 @@ function App() {
       if (path === '/request-account') return <RequestAccount domain={session.allowedDomain}/>;
       if (path === '/forgot-password') return <ForgotPassword/>;
       if (path === '/waiting') return <Waiting email={pendingEmail}/>;
-      if (path !== '/sign-in') { history.replaceState(null, '', '/sign-in'); }
-      return <SignIn onSignedIn={async () => { await load(); navigate('/'); }} onPending={email => { setPendingEmail(email); navigate('/waiting'); }}/>;
+      // Remember the page asked for, so sign-in can open it afterwards (QA report D-02).
+      if (path !== '/sign-in') history.replaceState(null, '', path === '/' ? '/sign-in' : '/sign-in?next=' + encodeURIComponent(path));
+      return <SignIn onSignedIn={load} onPending={email => { setPendingEmail(email); navigate('/waiting'); }}/>;
     }
     if (session.mfa?.pending) return <MfaStep session={session} onVerified={load}/>;
     const admin = account.role === 'admin';
-    if (publicPaths.includes(path) || (admin && path === '/') || (!admin && path.startsWith('/admin'))) {
-      setTimeout(() => navigate(admin ? '/admin' : '/'));
+    // The address bar can still show /sign-in while path keeps the page asked for (replaceState above sends no popstate).
+    const signingIn = location.pathname === '/sign-in';
+    if (signingIn || publicPaths.includes(path) || (admin && path === '/') || (!admin && path.startsWith('/admin'))) {
+      setTimeout(() => navigate(signingIn ? afterSignIn(admin) : admin ? '/admin' : '/', { replace:true }));
       return null;
     }
     const content = admin ? { '/admin':<Overview/>, '/admin/consultants':<Consultants/>, '/admin/demos':<AllDemos/>, '/admin/templates':<Templates/>,
@@ -64,5 +67,9 @@ function App() {
   })();
   return <div className="console">{page}</div>;
 }
+
+// A page the browser restores from its back-forward cache shows what it showed before, even after sign-out:
+// load it again, so it asks the server who is signed in (QA report D-01).
+addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 
 createRoot(document.getElementById('root')).render(<App/>);

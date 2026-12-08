@@ -83,3 +83,15 @@ test('demo creation time runs from the request to ready, or counts while creatin
   assert.equal(creationTime({ status:'failed', created_at, ready_at:null }), null, 'a failed demo never became ready');
   assert.equal(creationTime({ status:'ready', created_at:null }), null);
 });
+
+test('sign-in returns only to an allowed page of this portal (QA report D-02)', async () => {
+  const { afterSignIn } = await import('../src/sign-in-return.js');
+  assert.equal(afterSignIn(true, '?next=%2Fadmin%2Fdemos'), '/admin/demos');
+  assert.equal(afterSignIn(true, '?next=%2Fprofile'), '/profile');
+  assert.equal(afterSignIn(true, '?next=%2Ftemplates'), '/admin', 'consultant pages send an administrator home');
+  assert.equal(afterSignIn(false, '?next=%2Ftemplates'), '/templates');
+  assert.equal(afterSignIn(false, '?next=%2Fadmin%2Fdemos'), '/', 'admin pages send a consultant home');
+  for (const next of ['//evil.example', 'https://evil.example/admin', '/\\evil.example', '/admin?x=1', 'admin', ''])
+    assert.equal(afterSignIn(true, '?next=' + encodeURIComponent(next)), '/admin', next);
+  assert.equal(afterSignIn(false, ''), '/');
+});

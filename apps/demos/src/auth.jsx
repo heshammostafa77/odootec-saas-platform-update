@@ -2,7 +2,7 @@
 // Google Authenticator steps (mockups: sign-in, sign-up, admin-mfa).
 import React, { useEffect, useState } from 'react';
 import logoUrl from './console/odootec-logo.png';
-import { api, ErrorNotice, Field, Link, navigate, Pill } from './lib.jsx';
+import { api, ErrorNotice, Field, Link, navigate, Pill, signOut } from './lib.jsx';
 
 const templateChips = ['HR', 'Construction', 'Property Management', 'Fund Management'];
 
@@ -220,7 +220,6 @@ export function MfaStep({ session, onVerified }) {
     await api('/mfa/verify', { method:'POST', body:recovery ? { recoveryCode:value } : { code:value.replace(/\s/g, '') } });
     await onVerified();
   });
-  const signOut = async () => { await api('/session', { method:'DELETE' }); location.assign('/sign-in'); };
   const admin = session.account.role === 'admin';
   return <AuthLayout title={admin ? 'Administrator verification.' : 'Two-step verification.'}
     text={admin ? 'The administrator account always needs a code from Google Authenticator. Recovery codes are issued once when the authenticator is set up.' :
