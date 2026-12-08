@@ -42,7 +42,9 @@ export function client(portal) {
     const set = response.headers.get('set-cookie');
     if (set) cookie = set.split(';')[0].endsWith('=') ? '' : set.split(';')[0];
     const text = await response.text();
-    return { status:response.status, body:text ? JSON.parse(text) : null, headers:response.headers };
+    // JSON answers are parsed; anything else (a CSV export, a plain 202) is returned as text.
+    const json = (response.headers.get('content-type') || '').includes('application/json');
+    return { status:response.status, body:text ? (json ? JSON.parse(text) : text) : null, headers:response.headers };
   }
   return {
     get:(path, headers) => call('GET', path, undefined, headers),

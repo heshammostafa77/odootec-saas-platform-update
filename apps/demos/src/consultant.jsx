@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { RecoveryCodes, Enroll } from './auth.jsx';
 import { creationTime } from './creation-time.js';
-import { api, artClass, copy, daysUntil, demoState, ErrorNotice, Field, Loading, Modal, Pill, plural, shortDate, useBusy, useData } from './lib.jsx';
+import { api, artClass, copy, daysUntil, demoState, ErrorNotice, Field, Loading, matches, Modal, Pill, plural, shortDate, useBusy, useData } from './lib.jsx';
 
 const suggestLabel = text => text.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30).replace(/-+$/, '');
 
@@ -10,6 +10,8 @@ export function Dashboard({ session }) {
   const { data, error, reload } = useData('/demos', 15000);
   const templates = useData('/templates');
   const [dialog, setDialog] = useState(null);
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState('newest');
   const first = (session.account.full_name || session.account.email).split(/\s+/)[0];
   const quota = data?.quota;
   const demos = data?.demos || [];
@@ -20,6 +22,10 @@ export function Dashboard({ session }) {
   const blocked = quota && (free === 0 ? 'You are using all ' + quota.limit + ' of your demos. Delete one to create another.' :
     quota.running >= quota.cap ? 'The demo capacity is full. Try again later.' : '');
   const close = changed => { setDialog(null); if (changed) reload(); };
+  // Search and sort (QA report C1-B); the empty "free slot" card stays last.
+  const order = { newest:(a, b) => new Date(b.created_at) - new Date(a.created_at),
+    expiry:(a, b) => new Date(a.expires_at) - new Date(b.expires_at), name:(a, b) => String(a.company).localeCompare(String(b.company)) }[sort];
+  const shown = demos.filter(demo => matches(query, demo.company, demo.label, demo.host, demo.template_name)).sort(order);
   return <div className="page">
     <div className="head"><div><p className="eyebrow">Welcome back, {first}</p><h1>My demos</h1></div>
       <button className="btn primary" disabled={!quota || Boolean(blocked)} title={blocked || undefined} onClick={() => setDialog({ kind:'new' })}>+ New demo</button></div>
@@ -37,8 +43,13 @@ export function Dashboard({ session }) {
           missing.length ? missing.map(item => item.name.replace(/ Demo$/, '')).join(', ') + ' not yet available' : 'All templates available'}</small></div>
     </div>}
     {blocked && free === 0 && <p className="note" style={{ marginBottom:20 }}>{blocked}</p>}
+    {demos.length > 1 && <div className="toolbar">
+      <input className="input" type="search" placeholder="Search prospect or address" aria-label="Search my demos" value={query} onChange={event => setQuery(event.target.value)}/>
+      <select className="input" value={sort} onChange={event => setSort(event.target.value)} aria-label="Sort">
+        <option value="newest">Newest first</option><option value="expiry">Expiring first</option><option value="name">Prospect A–Z</option></select>
+    </div>}
     <div className="grid3">
-      {demos.map(demo => <DemoCard key={demo.id} demo={demo} quota={quota} templates={templates.data?.templates} onAction={kind => setDialog({ kind, demo })}/>)}
+      {shown.map(demo => <DemoCard key={demo.id} demo={demo} quota={quota} templates={templates.data?.templates} onAction={kind => setDialog({ kind, demo })}/>)}
       {quota && free > 0 && <div className="empty"><div>
         <div className="plus">+</div><b style={{ color:'var(--fg)' }}>{plural(free, 'demo slot')} free</b>
         <p style={{ margin:'6px 0 14px' }}>Create a demo from an approved template.</p>

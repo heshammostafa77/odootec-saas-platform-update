@@ -94,6 +94,10 @@ td.right { text-align: right; white-space: nowrap; }
 table.compact th, table.compact td { padding-left: 12px; padding-right: 12px; }
 table.compact td .muted { font-size: 13px; overflow-wrap: anywhere; }
 tr:last-child td { border-bottom: 0; }
+.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.toolbar .input { width: auto; min-width: 180px; flex: 0 1 260px; }
+.toolbar input[type=search] { flex: 1 1 260px; max-width: 360px; }
+th.check, td.check { width: 36px; padding-right: 0; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 20px; flex-wrap: wrap; }
 .tabs button { padding: 10px 14px; color: var(--fg-2); font: 600 14px var(--font); background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer; }
 .tabs button.on { color: var(--accent); border-color: var(--accent); }

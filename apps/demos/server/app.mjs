@@ -15,6 +15,12 @@ const cleanText = (value, min, max) => {
   const text = typeof value === 'string' ? value.trim() : '';
   return text.length >= min && text.length <= max && !/[\u0000-\u001f\u007f]/.test(text) ? text : null;
 };
+// One CSV cell: quoted when needed, and with a leading apostrophe when a spreadsheet would read it as a formula.
+export function csvCell(value) {
+  let text = value === null || value === undefined ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+  return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
+}
 export const LOGIN_FAILURE_LIMIT = 10;
 export const LOGIN_LOCK_MINUTES = 15;
 // Password reset mails per account per hour (QA report D-03); more requests get the same answer but no mail.
@@ -526,6 +532,22 @@ export function demosApp({ db, engine, env = process.env }) {
        WHERE i.role='consultant' AND i.accepted_at IS NULL AND i.revoked_at IS NULL ORDER BY i.created_at DESC LIMIT 50`);
     res.json({ consultants:rows, invitations, defaultLimit:default_limit });
   });
+  // Consultants as CSV for a spreadsheet (QA report A1-C). Cells that a spreadsheet would run as a formula
+  // get a leading apostrophe, so a name like =HYPERLINK(...) stays plain text.
+  app.get('/api/admin/consultants.csv', account, admin, async (_req, res) => {
+    const { default_limit } = await settings();
+    const { rows } = await db.query(`SELECT a.full_name,a.email,a.status,a.demo_limit,a.created_at,a.last_sign_in_at,
+        (SELECT count(*)::int FROM demos d WHERE d.owner_id=a.id AND d.kind='demo' AND d.status IN ${LIVE}) AS demos_in_use,
+        EXISTS (SELECT 1 FROM account_mfa m WHERE m.account_id=a.id AND m.enabled_at IS NOT NULL) AS mfa_enrolled
+      FROM accounts a WHERE a.role='consultant' ORDER BY a.full_name, a.email`);
+    const header = ['Name','Email','Status','Demos in use','Demo limit','Authenticator','Requested','Last sign-in'];
+    const lines = [header, ...rows.map(row => [row.full_name, row.email, row.status, row.demos_in_use,
+      row.demo_limit ?? 'default (' + default_limit + ')', row.mfa_enrolled ? 'on' : 'off',
+      row.created_at?.toISOString() ?? '', row.last_sign_in_at?.toISOString() ?? ''])].map(cells => cells.map(csvCell).join(','));
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', 'attachment; filename="odootec-demos-consultants-' + new Date().toISOString().slice(0, 10) + '.csv"');
+    res.send('\ufeff' + lines.join('\r\n') + '\r\n');
+  });
   async function consultantChange(req, res, change) {
     if (!uuid.test(req.params.id)) return error(res, 404, 'Consultant unavailable.');
     const result = await transaction(db, async client => {
@@ -580,8 +602,11 @@ export function demosApp({ db, engine, env = process.env }) {
     const status = req.query.status ?? 'live';
     if (!['live','all','deleted','failed','stopped'].includes(status)) return error(res, 422, 'Choose a status filter.');
     const where = { live:"d.status<>'deleted'", all:'true', deleted:"d.status='deleted'", failed:"d.status='failed'", stopped:"d.status='stopped'" }[status];
+    // ?owner=<account id>: one consultant's demos only, so the 500-row cap applies per consultant.
+    const owner = req.query.owner || null;
+    if (owner !== null && (typeof owner !== 'string' || !uuid.test(owner))) return error(res, 422, 'Choose a consultant.');
     const { rows } = await db.query(`SELECT ${demoColumns},a.email AS owner_email,a.full_name AS owner_name FROM demos d
-      JOIN accounts a ON a.id=d.owner_id WHERE ${where} ORDER BY d.created_at DESC LIMIT 500`);
+      JOIN accounts a ON a.id=d.owner_id WHERE ${where} AND ($1::uuid IS NULL OR d.owner_id=$1) ORDER BY d.created_at DESC LIMIT 500`, [owner]);
     res.json({ demos:rows });
   });
   app.get('/api/admin/demos/:id/logs', account, admin, needsEngine, async (req, res) => {
