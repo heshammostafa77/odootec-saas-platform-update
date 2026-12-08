@@ -1,13 +1,22 @@
 // Shared helpers: API client, routing, data loading, dates, small UI pieces.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 export class ApiError extends Error {
   constructor(message, status, body) { super(message); this.status = status; this.body = body; }
 }
+// Shown when the browser could not reach the portal at all (QA report D-08), instead of the browser's own
+// "Failed to fetch".
+export const CONNECTION_LOST = 'Connection lost. Check your network and try again.';
 export async function api(path, options = {}) {
   const body = options.body === undefined ? undefined : JSON.stringify(options.body);
-  const response = await fetch('/api' + path, { ...options, body,
-    headers:{ 'X-Demos-Request':'1', ...(body && { 'Content-Type':'application/json' }), ...options.headers } });
+  let response;
+  try {
+    response = await fetch('/api' + path, { ...options, body,
+      headers:{ 'X-Demos-Request':'1', ...(body && { 'Content-Type':'application/json' }), ...options.headers } });
+  } catch (failure) {
+    if (failure?.name === 'AbortError') throw failure;
+    throw new ApiError(CONNECTION_LOST, 0, { network:true });
+  }
   if (response.status === 204) return null;
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new ApiError(data.error || 'Request unavailable.', response.status, data);
@@ -74,7 +83,26 @@ export const initials = text => (text || '?').split(/[\s@.]+/).filter(Boolean).s
 export const artClass = id => ['hr','construction','property','fund'].includes(id) ? 'art-' + id :
   id?.startsWith('hr') ? 'art-hr' : id?.startsWith('constr') ? 'art-construction' : id?.startsWith('prop') ? 'art-property' : id?.startsWith('fund') ? 'art-fund' : 'art-other';
 
-export function ErrorNotice({ message }) { return message ? <p className="error" role="alert">{message}</p> : null; }
+export function ErrorNotice({ message, onRetry }) {
+  if (!message) return null;
+  return <p className="error" role="alert">{message}
+    {onRetry && <>{' '}<button type="button" className="btn sm" onClick={onRetry}>Retry</button></>}</p>;
+}
+export const Loading = () => <p className="muted" role="status">Loading…</p>;
+
+// Run one action at a time: while it runs, more clicks or submits are ignored, so a double-click does not
+// send the request twice (QA report D-06). Forms get preventDefault even while busy.
+export function useBusy() {
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const guard = action => async (...args) => {
+    args[0]?.preventDefault?.();
+    if (running.current) return;
+    running.current = true; setBusy(true);
+    try { await action(...args); } finally { running.current = false; setBusy(false); }
+  };
+  return [busy, guard];
+}
 export function Pill({ tone = 'grey', dot = false, children }) {
   return <span className={'pill ' + tone}>{dot && <span className="dot"/>}{children}</span>;
 }

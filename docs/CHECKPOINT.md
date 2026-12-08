@@ -3,6 +3,23 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: Demos portal security fixes from the QA test report, `odootec-demos` 21 (2026-12-08, owner approved)
+
+- **Why:** the QA team's black-box test report v2.0 (2026-12-07, 11 defects) for portal.demos.dev.odootec.com. Code check
+  and plan: https://claude.ai/artifact/B9NkZXFUHpnk1hbxCFdRfj . D-04 (reset for an unknown address) and D-05 were not
+  defects; D-09 (template repository on a personal GitHub account) is the owner's decision.
+- **Code (PR 774, `d3a4812`):** D-03 at most 3 password reset mails per account per hour (database count, locked per
+  account; new column `password_resets.created_at`, added by the schema Job). D-01 the app page is sent with
+  `Cache-Control: no-store`, sign-out uses `location.replace`, and a page restored from the back-forward cache reloads.
+  D-02 sign-in returns to `?next=` when the role may open that page.
+- **Deploy (2026-12-08 ~08:25 UTC, from WIN11-HMLAB over `ssh k8s-cp01`):** `odootec-demos` 20 → **21**,
+  `--reset-then-reuse-values --set image=registry.dev.odootec.com/odootec-demos@sha256:95daca338107f69d0ca75ba4c4642b0968e234ca895d6d3f8a4a4f8e851fc7d9`
+  (publish run 48018474834). The render differed from live only in the image of web and worker. After: schema Job
+  completed, column present, web and worker 1/1 on the new digest, `/` and `/api/session` 200, `/admin/demos` sends
+  `cache-control: no-store`. Rollback: `helm rollback odootec-demos 20 -n odootec-demos` (the extra column is harmless).
+- **SonarCloud:** the quality gate condition "Coverage on New Code >= 80%" fails on any PR with 20 or more new lines in
+  `apps/`, because the scan uploads no coverage report (PR 768 too). It is not a code finding.
+
 ## Live: New project wizard checks the subscription code, `platform-ui-preview` 182 (2026-12-07, owner approved)
 
 - **Why:** step 2 of the New project wizard accepted any code that wasn't empty, while Review needs `SUB-` and 24 hex digits.

@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { RecoveryCodes, Enroll } from './auth.jsx';
 import { creationTime } from './creation-time.js';
-import { api, artClass, copy, daysUntil, demoState, ErrorNotice, Field, Modal, Pill, plural, shortDate, useData } from './lib.jsx';
+import { api, artClass, copy, daysUntil, demoState, ErrorNotice, Field, Loading, Modal, Pill, plural, shortDate, useBusy, useData } from './lib.jsx';
 
 const suggestLabel = text => text.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30).replace(/-+$/, '');
 
@@ -23,7 +23,8 @@ export function Dashboard({ session }) {
   return <div className="page">
     <div className="head"><div><p className="eyebrow">Welcome back, {first}</p><h1>My demos</h1></div>
       <button className="btn primary" disabled={!quota || Boolean(blocked)} title={blocked || undefined} onClick={() => setDialog({ kind:'new' })}>+ New demo</button></div>
-    <ErrorNotice message={error}/>
+    <ErrorNotice message={error} onRetry={reload}/>
+    {!data && !error && <Loading/>}
     {quota && <div className="stats">
       <div className="card stat"><small>Demos in use</small><b>{quota.used} <span className="muted" style={{ fontSize:18 }}>of {quota.limit}</span></b>
         <div className="meter"><i style={{ width:Math.min(100, quota.limit ? quota.used / quota.limit * 100 : 100) + '%' }}/></div></div>
@@ -32,7 +33,8 @@ export function Dashboard({ session }) {
       <div className="card stat"><small>Demo lifetime</small><b>{plural(quota.lifetimeDays, 'day')}</b>
         <small>{quota.extensionsAllowed ? 'Extend ' + (quota.extensionsAllowed === 1 ? 'once' : quota.extensionsAllowed + ' times') + ', by up to ' + plural(quota.extensionDays, 'day') : 'No extensions'}</small></div>
       <div className="card stat"><small>Templates</small><b>{templates.data ? available.length : '—'}</b>
-        <small>{missing.length ? missing.map(item => item.name.replace(/ Demo$/, '')).join(', ') + ' not yet available' : 'All templates available'}</small></div>
+        <small>{!templates.data ? (templates.error ? 'Templates unavailable' : 'Loading…') :
+          missing.length ? missing.map(item => item.name.replace(/ Demo$/, '')).join(', ') + ' not yet available' : 'All templates available'}</small></div>
     </div>}
     {blocked && free === 0 && <p className="note" style={{ marginBottom:20 }}>{blocked}</p>}
     <div className="grid3">
@@ -147,12 +149,13 @@ export function AccessDialog({ demo, base, copyOnly, onClose }) {
   const [state, setState] = useState({ error:'', copied:'' });
   const load = () => api(base + demo.id + '/access', { method:'POST', body:{} }).then(setAccess, failure => setState({ error:failure.message, copied:'' }));
   useEffect(() => { void load(); }, []);
+  const [busy, guard] = useBusy();
   async function copied(what, text) { setState({ error:'', copied:await copy(text) ? what + ' copied.' : 'Copy failed; select the text instead.' }); }
-  async function reset() {
+  const reset = guard(async () => {
     if (!confirm('Give the demo login a new password? The old password stops working.')) return;
     try { await api(base + demo.id + '/password', { method:'POST', body:{} }); await load(); setState({ error:'', copied:'New password set.' }); }
     catch (failure) { setState({ error:failure.message, copied:'' }); }
-  }
+  });
   const text = access && 'Odoo: ' + access.url + '\nLogin: ' + access.login + '\nPassword: ' + access.password;
   return <Modal narrow eyebrow={demo.host} title={copyOnly ? 'Demo login' : 'Open Odoo'} onClose={() => onClose(false)}>
     <ErrorNotice message={state.error}/>
@@ -164,7 +167,7 @@ export function AccessDialog({ demo, base, copyOnly, onClose }) {
         <button type="button" className="btn sm" onClick={() => copied('Password', access.password)}>Copy</button></div></Field>
       {state.copied && <p className="success">{state.copied}</p>}
       <div className="modal-actions">
-        <button type="button" className="btn ghost" onClick={reset}>New password</button>
+        <button type="button" className="btn ghost" disabled={busy} onClick={reset}>New password</button>
         <button type="button" className="btn" onClick={() => copied('Login details', text)}>Copy login</button>
         <a className="btn primary" href={access.url} target="_blank" rel="noopener noreferrer">Open Odoo ↗</a>
       </div>
@@ -173,22 +176,26 @@ export function AccessDialog({ demo, base, copyOnly, onClose }) {
 }
 
 export function ExtendDialog({ demo, path, maxDays, admin, onClose }) {
-  const [days, setDays] = useState(Math.min(maxDays, 5));
+  // Kept as typed text, so clearing the box to type a new number does not turn it into 0 (QA report D-10).
+  const [typed, setTyped] = useState(String(Math.min(maxDays, 5)));
   const [error, setError] = useState('');
-  const until = new Date((demo.status === 'stopped' ? Date.now() : new Date(demo.expires_at).getTime()) + days * 86400000);
-  async function submit(event) {
-    event.preventDefault();
+  const [busy, guard] = useBusy();
+  const days = /^\d{1,3}$/.test(typed.trim()) ? Number(typed) : Number.NaN;
+  const valid = days >= 1 && days <= maxDays;
+  const until = valid && new Date((demo.status === 'stopped' ? Date.now() : new Date(demo.expires_at).getTime()) + days * 86400000);
+  const submit = guard(async () => {
+    if (!valid) return setError('Enter a number of days from 1 to ' + maxDays + '.');
     try { await api(path, { method:'POST', body:{ days } }); onClose(true); } catch (failure) { setError(failure.message); }
-  }
+  });
   return <Modal narrow eyebrow={demo.host || demo.label} title="Extend demo" onClose={() => onClose(false)}>
     <form onSubmit={submit}>
       <p className="muted">{admin ? (demo.status === 'stopped' ? 'The demo restarts and runs from today.' : 'Administrators can extend any demo.') :
         'You can extend a demo once. After that, ask the administrator.'}</p>
-      <Field label="Extend by" id="days"><div className="suffixed"><input className="input" id="days" type="number" min={1} max={maxDays} value={days}
-        onChange={event => setDays(Number(event.target.value))}/><span className="suffix">days (up to {maxDays})</span></div></Field>
-      <p>New expiry: <b>{shortDate(until)}</b></p>
+      <Field label="Extend by" id="days"><div className="suffixed"><input className="input" id="days" type="number" min={1} max={maxDays} value={typed}
+        onChange={event => { setTyped(event.target.value); setError(''); }}/><span className="suffix">days (up to {maxDays})</span></div></Field>
+      <p>New expiry: <b>{until ? shortDate(until) : '—'}</b></p>
       <ErrorNotice message={error}/>
-      <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => onClose(false)}>Cancel</button><button className="btn primary">Extend</button></div>
+      <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => onClose(false)}>Cancel</button><button type="submit" className="btn primary" disabled={busy || !valid}>Extend</button></div>
     </form>
   </Modal>;
 }
@@ -196,27 +203,28 @@ export function ExtendDialog({ demo, path, maxDays, admin, onClose }) {
 export function DeleteDialog({ demo, path, onClose }) {
   const [typed, setTyped] = useState('');
   const [error, setError] = useState('');
-  async function submit(event) {
-    event.preventDefault();
+  const [busy, guard] = useBusy();
+  const submit = guard(async () => {
     try { await api(path, { method:'DELETE' }); onClose(true); } catch (failure) { setError(failure.message); }
-  }
+  });
   return <Modal narrow eyebrow={demo.host || demo.label} title="Delete demo" onClose={() => onClose(false)}>
     <form onSubmit={submit}>
       <p>This deletes the Odoo instance, its database and its address. Demos have no backups, so this cannot be undone.</p>
       <Field label={'Type ' + demo.label + ' to confirm'} id="confirm"><input className="input mono" id="confirm" value={typed} onChange={event => setTyped(event.target.value)}/></Field>
       <ErrorNotice message={error}/>
       <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => onClose(false)}>Cancel</button>
-        <button className="btn primary" disabled={typed !== demo.label}>Delete demo</button></div>
+        <button type="submit" className="btn primary" disabled={busy || typed !== demo.label}>Delete demo</button></div>
     </form>
   </Modal>;
 }
 
 export function TemplatesPage() {
-  const { data, error } = useData('/templates');
+  const { data, error, reload } = useData('/templates');
   return <div className="page">
     <div className="head"><div><p className="eyebrow">OdooTec Demos</p><h1>Templates</h1>
       <p className="muted" style={{ margin:'6px 0 0' }}>The administrator maps each template to a tested version. New demos use the pinned version.</p></div></div>
-    <ErrorNotice message={error}/>
+    <ErrorNotice message={error} onRetry={reload}/>
+    {!data && !error && <Loading/>}
     <div className="grid3">{(data?.templates || []).map(item => <div className="card demo" key={item.id}>
       <div className={'art ' + artClass(item.id)}><Pill tone={item.available ? 'ok' : 'warn'} dot>{item.available ? 'Available' : 'Not available yet'}</Pill></div>
       <div className="body"><h3>{item.name}</h3><p className="muted" style={{ margin:0 }}>{item.release || '—'}{item.commit ? ' · ' + item.commit.slice(0, 7) : ''}</p></div>
@@ -230,29 +238,27 @@ export function Profile({ onChanged }) {
   const [codes, setCodes] = useState(null);
   const [replacement, setReplacement] = useState(null);
   const [message, setMessage] = useState({ error:'', ok:'' });
-  if (!data) return <div className="page"><ErrorNotice message={error}/></div>;
+  const [busy, guard] = useBusy();
+  if (!data) return <div className="page"><ErrorNotice message={error} onRetry={reload}/>{!error && <Loading/>}</div>;
   const { profile, mfa } = data;
-  async function saveName(event) {
-    event.preventDefault();
+  const saveName = guard(async event => {
     try { await api('/profile', { method:'PATCH', body:{ fullName:new FormData(event.currentTarget).get('fullName') } }); setMessage({ error:'', ok:'Saved.' }); onChanged(); }
     catch (failure) { setMessage({ error:failure.message, ok:'' }); }
-  }
-  async function withCode(event, path) {
-    event.preventDefault();
+  });
+  const withCode = guard(async (event, path) => {
     const value = String(new FormData(event.currentTarget).get('code')).trim();
     try {
       const result = await api(path, { method:'POST', body:/^\d{6}$/.test(value) ? { code:value } : { recoveryCode:value } });
       if (path === '/mfa/replace') { setReplacement(result); setMode('replace-scan'); setMessage({ error:'', ok:'' }); return; }
       setMode(''); setMessage({ error:'', ok:'Sign-in codes turned off.' }); reload();
     } catch (failure) { setMessage({ error:failure.message, ok:'' }); }
-  }
-  async function confirmReplace(event) {
-    event.preventDefault();
+  });
+  const confirmReplace = guard(async event => {
     try {
       const result = await api('/mfa/replace/confirm', { method:'POST', body:{ code:String(new FormData(event.currentTarget).get('code')).trim() } });
       setCodes(result.recoveryCodes); setMode('');
     } catch (failure) { setMessage({ error:failure.message, ok:'' }); }
-  }
+  });
   const admin = profile.role === 'admin';
   return <div className="page">
     <div className="head"><div><p className="eyebrow">{admin ? 'Administration' : 'OdooTec Demos'}</p><h1>Profile</h1></div></div>
@@ -262,7 +268,7 @@ export function Profile({ onChanged }) {
         <form onSubmit={saveName}>
           <Field label="Full name" id="fullName"><input className="input" id="fullName" name="fullName" defaultValue={profile.fullName || ''} required minLength={2}/></Field>
           <Field label="Email" id="email"><input className="input" id="email" value={profile.email} readOnly/></Field>
-          <button className="btn primary">Save</button>
+          <button type="submit" className="btn primary" disabled={busy}>Save</button>
         </form>
         <dl className="facts" style={{ marginTop:20 }}><dt>Account created</dt><dd>{shortDate(profile.createdAt)}</dd><dt>Previous sign-in</dt><dd>{shortDate(profile.previousSignInAt)}</dd></dl>
       </div>
@@ -273,10 +279,10 @@ export function Profile({ onChanged }) {
            <p className="muted">Scan this code with the new device, then enter its 6-digit code.</p>
            <img className="qr" src={replacement?.qr} alt="QR code for the new device"/>
            <Field label="Code from the new device" id="newcode"><input className="input otp" id="newcode" name="code" inputMode="numeric" required/></Field>
-           <button className="btn primary">Move to this device</button></form> :
+           <button type="submit" className="btn primary" disabled={busy}>Move to this device</button></form> :
          mode ? <form onSubmit={event => withCode(event, mode === 'disable' ? '/mfa/disable' : '/mfa/replace')}>
            <Field label="Current code or a recovery code" id="code"><input className="input mono" id="code" name="code" required autoComplete="one-time-code"/></Field>
-           <div style={{ display:'flex', gap:8 }}><button className="btn primary">{mode === 'disable' ? 'Turn off' : 'Continue'}</button>
+           <div style={{ display:'flex', gap:8 }}><button type="submit" className="btn primary" disabled={busy}>{mode === 'disable' ? 'Turn off' : 'Continue'}</button>
              <button type="button" className="btn ghost" onClick={() => setMode('')}>Cancel</button></div></form> :
          mfa.enrolled ? <>
            <p><Pill tone="ok" dot>On</Pill> since {shortDate(mfa.enabledAt)} · {plural(mfa.recoveryCodesRemaining ?? 0, 'recovery code')} left</p>

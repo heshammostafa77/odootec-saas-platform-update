@@ -152,8 +152,14 @@ tr:last-child td { border-bottom: 0; }
 .secret code { flex: 1; padding: 10px 12px; background: var(--surface-2); border-radius: var(--r-sm); overflow-wrap: anywhere; }
 .logline { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; background: var(--surface-2); padding: 8px 10px; border-radius: var(--r-sm); margin: 4px 0; }
 
+/* Grid cells may shrink below their content, so a wide table scrolls inside its card instead of
+   pushing the page wider than the screen (QA report D-07). */
+.stats > *, .grid3 > *, .row2 > *, .tpl > * { min-width: 0; }
+
 @media (max-width: 1000px) {
   .stats, .grid3, .tpl { grid-template-columns: 1fr 1fr; }
+  .row2 { grid-template-columns: 1fr; }
+  .top nav { margin-left: 0; }
   .auth { grid-template-columns: 1fr; }
   .auth .hero { padding: 32px; border-right: 0; border-bottom: 1px solid var(--line); }
   .auth .hero h1 { font-size: 36px; margin-top: 32px; }
