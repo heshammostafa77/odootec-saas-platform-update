@@ -26,6 +26,7 @@ SCRIPTS = {
     '/usr/local/sbin/hmlab-ci-refresh': 'hmlab-ci-refresh',
     '/usr/local/sbin/hmlab-ci-cache-refresh': 'hmlab-ci-cache-refresh',
     '/usr/local/sbin/hmlab-ci-prefetch-actions': 'hmlab-ci-prefetch-actions',
+    '/usr/local/sbin/hmlab-ci-mirror-check': 'hmlab-ci-mirror-check',
 }
 FILES = {
     '/etc/systemd/system/hmlab-ci-job@.service': 'hmlab-ci-job@.service',
@@ -33,6 +34,8 @@ FILES = {
     '/etc/systemd/system/hmlab-ci-refresh.timer': 'hmlab-ci-refresh.timer',
     '/etc/systemd/system/hmlab-ci-cache-refresh.service': 'hmlab-ci-cache-refresh.service',
     '/etc/systemd/system/hmlab-ci-cache-refresh.timer': 'hmlab-ci-cache-refresh.timer',
+    '/etc/systemd/system/hmlab-ci-mirror-check.service': 'hmlab-ci-mirror-check.service',
+    '/etc/systemd/system/hmlab-ci-mirror-check.timer': 'hmlab-ci-mirror-check.timer',
     '/etc/systemd/system/hmlab-ci-firewall.service': 'hmlab-ci-firewall.service',
     '/etc/systemd/system/unbound.service.d/hmlab-ci.conf': 'unbound-hmlab-ci.conf',
     '/etc/hmlab-ci/runner/Dockerfile': 'Dockerfile',
@@ -168,6 +171,7 @@ def render(args):
             ['systemctl', 'start', '--no-block', 'hmlab-ci-refresh.service'],
             ['systemctl', 'enable', 'hmlab-ci-cache-refresh.timer'],
             ['systemctl', 'start', '--no-block', 'hmlab-ci-cache-refresh.timer'],
+            ['systemctl', 'enable', '--now', 'hmlab-ci-mirror-check.timer'],
         ],
     }
     # JSON is valid YAML; it avoids hand-indenting the embedded files.

@@ -1,0 +1,26 @@
+#!/bin/sh
+# Every 15 minutes: stop the Docker Hub mirror handing out empty layers.
+# The mirror (registry:3, proxy TTL 168h) records a cached layer once per repository that used
+# it, but stores the file once. When one repository's entry expires, the file is deleted while
+# the other repositories still list it, and the mirror answers 200 with 0 bytes. Every job that
+# pulls such an image fails with "short read: expected N bytes but got 0" (moby/buildkit, alpine
+# base shared with node and postgres, 2026-12-09). Remove the listings whose file is gone, then
+# restart the mirror so its in-memory index forgets them; the next pull fetches the layer again.
+set -eu
+root=/var/lib/docker/volumes/hmlab-ci-mirror/_data/docker/registry/v2
+[ -d "$root/repositories" ] || exit 0
+removed=0
+for link in $(find "$root/repositories" -path '*/_layers/sha256/*/link' -type f); do
+  digest=$(cat "$link")
+  hex=${digest#sha256:}
+  case $hex in *[!0-9a-f]*|'') continue ;; esac
+  if [ ! -s "$root/blobs/sha256/$(printf %.2s "$hex")/$hex/data" ]; then
+    rm -rf "$(dirname "$link")"
+    echo "removed stale layer entry ${link#"$root"/repositories/}"
+    removed=$((removed + 1))
+  fi
+done
+if [ "$removed" -gt 0 ]; then
+  docker restart hmlab-ci-mirror >/dev/null
+  echo "restarted hmlab-ci-mirror after removing $removed stale layer entries"
+fi

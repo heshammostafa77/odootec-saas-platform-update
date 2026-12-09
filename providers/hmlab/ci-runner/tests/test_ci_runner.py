@@ -358,6 +358,13 @@ class RenderTest(unittest.TestCase):
         self.assertTrue(all(re.fullmatch(r'[\w.-]+/[\w.-]+@[0-9a-f]{40}', line) for line in actions))
         self.assertTrue(any(line.startswith('aquasecurity/trivy-action@') for line in actions))
         self.assertIn('ARG TRIVY_VERSION=', files['/etc/hmlab-ci/runner/Dockerfile']['content'])
+        # The mirror check drops layer entries whose file expired (empty layers, 2026-12-09).
+        check = files['/usr/local/sbin/hmlab-ci-mirror-check']
+        self.assertEqual(check['permissions'], '0755')
+        self.assertIn("-path '*/_layers/sha256/*/link'", check['content'])
+        self.assertIn('docker restart hmlab-ci-mirror', check['content'])
+        self.assertIn('OnUnitActiveSec=15min', files['/etc/systemd/system/hmlab-ci-mirror-check.timer']['content'])
+        self.assertIn(['systemctl', 'enable', '--now', 'hmlab-ci-mirror-check.timer'], config['runcmd'])
         # gitleaks in the runner image must be the version and checksum ci.yml expects.
         dockerfile = files['/etc/hmlab-ci/runner/Dockerfile']['content']
         workflow = (HERE.parents[2] / '.github/workflows/ci.yml').read_text()

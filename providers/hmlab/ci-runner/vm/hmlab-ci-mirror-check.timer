@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the HMLAB CI Docker Hub mirror for expired layers every 15 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target
