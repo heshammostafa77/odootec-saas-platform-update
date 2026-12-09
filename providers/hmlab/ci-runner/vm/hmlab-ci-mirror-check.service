@@ -1,0 +1,8 @@
+[Unit]
+Description=HMLAB CI Docker Hub mirror: remove layer entries whose file has expired
+Requires=docker.service
+After=docker.service hmlab-ci-refresh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hmlab-ci-mirror-check

@@ -3,6 +3,22 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: phone layout Design C, `platform-ui-preview` 183; CI mirror empty-layer fix (2026-12-09, owner approved)
+
+- **CI runner (VM 210):** PR 777's five "Build and scan image" jobs failed in `setup-buildx-action` with "short read:
+  expected 3853673 bytes but got 0". Not the network (5–7 MB/s from the VM). The Docker Hub mirror listed layer
+  `sha256:881fc932…` (alpine, shared by `moby/buildkit`, `node`, `postgres`) whose file had expired with the postgres
+  entry, and served it as 0 bytes. Fixed by hand 20:36 UTC: removed the two stale `_layers` entries and restarted
+  `hmlab-ci-mirror`; the layer was fetched again (size and digest checked) and the rerun of run 48397048299 passed.
+  Lasting fix: `hmlab-ci-mirror-check` timer (PR "CI runner: stop the Docker Hub mirror serving expired layers"); not
+  yet installed on VM 210, which needs the owner's OK.
+- **Code (PR 777, `4816be3`, UI only):** Design C phone layout at 640px and below (cards with PRD/STG/DEV chips, a tap
+  opens the project, Connect as a bottom sheet). Desktop unchanged.
+- **Deploy (2026-12-09 ~20:41 UTC):** `platform-ui-preview` 182 → **183** (`VITE_UI_DESIGN=sh npm run package` on
+  k8s-cp01 from `git archive 4816be3` in `~/deploy-777-4816be3`, 338,573 bytes; `--reuse-values`). The render diff
+  touched only the JS bundle (`index-CXQYs1Yq.js`), the new `sh-mobile` CSS and `index.html`; the live pod serves the
+  new bundle. Checked at 390px with the same build and sample data. Rollback: `helm rollback platform-ui-preview 182`.
+
 ## Live: Demos portal security fixes from the QA test report, `odootec-demos` 21 (2026-12-08, owner approved)
 
 - **Why:** the QA team's black-box test report v2.0 (2026-12-07, 11 defects) for portal.demos.dev.odootec.com. Code check

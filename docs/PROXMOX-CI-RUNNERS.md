@@ -64,9 +64,17 @@ CI VM 210 on hmlab3 (10.0.0.80, 48 vCPU / 96 GiB, 120 GB nvme-fast, Ubuntu 24.04
    hmlab-ci-mirror  Docker Hub pull-through cache (read-only proxy)
    hmlab-ci-pkg-cache  npm, PyPI and Alpine cache (nginx, read-only proxy; VM 210 only)
    hmlab-ci-refresh daily: rebuild runner image on latest official runner, prune
+   hmlab-ci-mirror-check every 15 min: drop mirror layer entries whose file expired, restart mirror
    unbound          caching resolver on 127.0.0.1 and 169.254.53.53 (dummy interface hmlab-dns)
 ```
 
+- Mirror expiry (2026-12-09): the mirror records a cached layer once per repository that pulled it but
+  stores the file once. When one repository's 7-day entry (`REGISTRY_PROXY_TTL=168h`) expires, the file is
+  deleted while the other repositories still list it, and the mirror answers 200 with 0 bytes. Image jobs
+  then fail in `setup-buildx-action` with "short read: expected N bytes but got 0" (an alpine layer shared
+  by `moby/buildkit`, `node` and `postgres`). `hmlab-ci-mirror-check` (timer, every 15 minutes) removes
+  those `_layers/sha256/<digest>` entries and restarts the mirror only when it removed one; the next pull
+  fetches the layer from Docker Hub again.
 - The controller keeps `MAX_RUNNERS` runners active. It deletes its own offline runners on
   GitHub when they no longer run on the VM, for example after a VM reset.
 - Each runner unit stops after 6 hours (`RuntimeMaxSec`). The controller removes an idle runner
