@@ -10,8 +10,9 @@ note and that action preserve deployment and verification history.
   `sha256:881fc932…` (alpine, shared by `moby/buildkit`, `node`, `postgres`) whose file had expired with the postgres
   entry, and served it as 0 bytes. Fixed by hand 20:36 UTC: removed the two stale `_layers` entries and restarted
   `hmlab-ci-mirror`; the layer was fetched again (size and digest checked) and the rerun of run 48397048299 passed.
-  Lasting fix: `hmlab-ci-mirror-check` timer (PR "CI runner: stop the Docker Hub mirror serving expired layers"); not
-  yet installed on VM 210, which needs the owner's OK.
+  Lasting fix: `hmlab-ci-mirror-check` timer (PR 778, `322a720`), installed on VM 210 at 20:50 UTC with the owner's OK
+  (script, service and timer copied from `322a720`, `systemctl enable --now hmlab-ci-mirror-check.timer`; first run
+  found nothing stale). The cloud-init snippet installs it on a new VM.
 - **Code (PR 777, `4816be3`, UI only):** Design C phone layout at 640px and below (cards with PRD/STG/DEV chips, a tap
   opens the project, Connect as a bottom sheet). Desktop unchanged.
 - **Deploy (2026-12-09 ~20:41 UTC):** `platform-ui-preview` 182 → **183** (`VITE_UI_DESIGN=sh npm run package` on
