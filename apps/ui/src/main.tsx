@@ -37,7 +37,7 @@ if(designEnv==='pb'||designEnv==='sd'||designEnv==='lp'||designEnv==='sh')await 
 if(designEnv==='cc')await import('./cc/cc.css');
 if(designEnv==='ss')await import('./ss/ss.css');
 if(designEnv==='sd'||designEnv==='sh')await import('./sd/sd.css');
-if(designEnv==='sh')await import('./sh/sh.css');
+if(designEnv==='sh'){await import('./sh/sh.css');await import('./sh/sh-mobile.css');}
 if(designEnv==='lp')await import('./lp/lp.css');
 
 function ProjectCard({project,demo,navigate}:{project:Project;demo:boolean;navigate:Navigate}){
