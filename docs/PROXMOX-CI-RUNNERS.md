@@ -167,6 +167,16 @@ CI VM 210 on hmlab3 (10.0.0.80, 48 vCPU / 96 GiB, 120 GB nvme-fast, Ubuntu 24.04
   keep-alive data while it prepares a pack, so a working fetch keeps moving. `actions/checkout`
   then retries. Other git commands run the real git directly. `HMLAB_GIT_WATCHDOG=0` turns it
   off; `HMLAB_GIT_STALL_SECONDS` changes the limit.
+- Slow connections: on 2026-12-09 a test from VM 210, its host and a LAN PC at the same time
+  showed that each new connection to GitHub either runs at 2-7 MB/s or crawls at 30-150 KB/s for
+  its whole life, about half of them crawling (the ISP path, not the VM). `ci.yml` stops a fetch
+  under 100 KB/s for 30 s (curl 28), and `actions/checkout` gave up after three crawling
+  connections; about 15 jobs failed that way from 2026-12-03 to 2026-12-09. `vm/git-watchdog` now
+  also retries `fetch` and `ls-remote` on a new connection when they fail with a network error
+  (curl 28, early EOF, a reset, a stall stop), up to `HMLAB_GIT_FETCH_ATTEMPTS` (default 4) times
+  per call. Other failures, such as a missing ref, are not retried, and neither are `clone` and
+  `pull`. git's own error lines stay in the job log, followed by
+  `hmlab git: network error on attempt N of 4; retrying on a new connection`.
 - Trivy and GitHub Actions come from local copies on the VM. Every image job used to install
   Trivy by cloning its repository from GitHub, download its vulnerability database (~30 s) and
   download 8 actions (~14 s); the Trivy install timed out twice on 2026-11-19 and failed the run.

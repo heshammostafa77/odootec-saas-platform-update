@@ -11,15 +11,35 @@ index-pack) read or write no bytes at all for HMLAB_GIT_STALL_SECONDS (default 6
 is killed and exits 128 like any failed fetch. GitHub sends keep-alive data while it prepares a
 pack, and index-pack does disk I/O, so a working fetch keeps moving. Every other git command
 runs the real git directly. HMLAB_GIT_WATCHDOG=0 turns the watchdog off.
+
+fetch and ls-remote are also retried here, on a new connection, when they fail with a network
+error (curl 28 "Operation too slow", early EOF, a reset, or the watchdog above). On the HMLAB link
+each new connection to GitHub either runs at megabytes per second or crawls at 30-150 KB/s for its
+whole life, about half of them crawling (measured 2026-12-09 on VM 210, its host and a LAN PC).
+actions/checkout gives up after three tries, so a job whose three connections all crawled failed
+even though a fourth would have been fast. HMLAB_GIT_FETCH_ATTEMPTS (default 4) sets the attempts
+per call; a failure that is not a network error (a missing ref, bad credentials) is not retried.
 """
 import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 REAL = os.environ.get('HMLAB_GIT_REAL', '/usr/bin/git.hmlab-real')
 NETWORK = {'fetch', 'clone', 'ls-remote', 'pull'}
+# Safe to run again as is: clone leaves a directory behind and pull may have merged.
+RETRIED = {'fetch', 'ls-remote'}
+WATCHDOG_MESSAGE = 'hmlab git watchdog: no network or disk activity'
+# stderr text of a failed transfer worth retrying on a new connection.
+TRANSIENT = (
+    'RPC failed', 'Operation too slow', 'early EOF', 'unexpected disconnect', 'invalid index-pack output',
+    'the remote end hung up unexpectedly', 'Connection reset', 'Connection timed out', 'Failed to connect',
+    'Could not resolve host', 'SSL_read', 'TLS connect error', 'GnuTLS recv error', 'HTTP/2 stream',
+    'The requested URL returned error: 5', 'bytes of body are still expected', WATCHDOG_MESSAGE,
+)
+TAIL = 16384
 # Global options that take their value as the next argument.
 WITH_VALUE = {'-c', '-C', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix',
               '--exec-path', '--attr-source'}
@@ -58,10 +78,28 @@ def group_io(pgid):
     return total if seen else None
 
 
-def watched(argv, stall):
+def relay(stream, tail):
+    """Copy the child's stderr to ours as it arrives, keeping the last TAIL bytes."""
+    out = sys.stderr.buffer
+    while True:
+        chunk = os.read(stream.fileno(), 4096)
+        if not chunk:
+            return
+        out.write(chunk)
+        out.flush()
+        tail[0] = (tail[0] + chunk)[-TAIL:]
+
+
+def watched(argv, stall, tail=None):
+    """Run git once under the watchdog. With tail (a one-item list), stderr is also collected."""
     # argv[0] stays 'git', as callers and git itself expect.
     command = ['git', '-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=30'] + argv
-    child = subprocess.Popen(command, executable=REAL, start_new_session=True)
+    child = subprocess.Popen(command, executable=REAL, start_new_session=True,
+                             stderr=subprocess.PIPE if tail is not None else None)
+    reader = None
+    if tail is not None:
+        reader = threading.Thread(target=relay, args=(child.stderr, tail), daemon=True)
+        reader.start()
 
     def forward(signum, _frame):
         try:
@@ -79,18 +117,42 @@ def watched(argv, stall):
             # Unreadable counters mean no evidence of a stall: never kill on them.
             last, moved = current, now
         elif now - moved >= stall:
-            sys.stderr.write(f'hmlab git watchdog: no network or disk activity for {stall} s; '
-                             'stopping git so the caller can retry\n')
+            message = f'{WATCHDOG_MESSAGE} for {stall} s; stopping git so the caller can retry\n'
+            sys.stderr.write(message)
             sys.stderr.flush()
             try:
                 os.killpg(child.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
             child.wait()
+            if reader:
+                reader.join(5)
+                tail[0] += message.encode()
             return 128
         time.sleep(1)
+    if reader:
+        reader.join(5)
     code = child.returncode
     return 128 + -code if code < 0 else code
+
+
+def transient(text):
+    return any(marker in text for marker in TRANSIENT)
+
+
+def retried(argv, stall, attempts):
+    """Run a fetch or ls-remote up to attempts times, again only after a network error."""
+    for attempt in range(1, attempts + 1):
+        tail = [b'']
+        code = watched(argv, stall, tail)
+        if code == 0 or attempt == attempts or not transient(tail[0].decode('utf-8', 'replace')):
+            return code
+        delay = min(2 * attempt, 6)
+        sys.stderr.write(f'hmlab git: network error on attempt {attempt} of {attempts}; '
+                         f'retrying on a new connection in {delay} s\n')
+        sys.stderr.flush()
+        time.sleep(delay)
+    return code
 
 
 def main(argv):
@@ -100,6 +162,13 @@ def main(argv):
         stall = max(5, int(os.environ.get('HMLAB_GIT_STALL_SECONDS', '60')))
     except ValueError:
         stall = 60
+    if subcommand(argv) in RETRIED:
+        try:
+            attempts = max(1, int(os.environ.get('HMLAB_GIT_FETCH_ATTEMPTS', '4')))
+        except ValueError:
+            attempts = 4
+        if attempts > 1:
+            return retried(argv, stall, attempts)
     return watched(argv, stall)
 
 
