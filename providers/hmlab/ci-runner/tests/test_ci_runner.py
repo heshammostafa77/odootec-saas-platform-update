@@ -480,8 +480,16 @@ class GitWatchdogTest(unittest.TestCase):
             '    while time.time() < end:\n'
             '        os.read(os.open("/dev/zero", os.O_RDONLY), 4096)\n'
             '        time.sleep(0.5)\n'
+            'calls = os.environ.get("CALLS_FILE")\n'
+            'if calls:\n'
+            '    with open(calls, "a") as f: f.write("x")\n'
+            '    count = len(open(calls).read())\n'
+            '    if count <= int(os.environ.get("FAIL_TIMES", "0")):\n'
+            '        sys.stderr.write(os.environ["FAIL_TEXT"] + "\\n")\n'
+            '        sys.exit(128)\n'
             'sys.stdout.write("out:" + " ".join(args))\n'
             'sys.exit(int(os.environ.get("FAKE_EXIT", "0")))\n')
+        self.calls_file = pathlib.Path(self.tmp.name) / 'calls'
         self.fake.chmod(0o755)
         self.args_file = pathlib.Path(self.tmp.name) / 'args'
 
@@ -509,7 +517,7 @@ class GitWatchdogTest(unittest.TestCase):
                                            '-c', 'protocol.version=2', 'fetch', '--depth=1', 'origin'])
 
     def test_a_silent_fetch_is_stopped(self):
-        result, took = self.run_git('-C', '/tmp', 'fetch', 'origin', FAKE_MODE='stall')
+        result, took = self.run_git('-C', '/tmp', 'fetch', 'origin', FAKE_MODE='stall', HMLAB_GIT_FETCH_ATTEMPTS='1')
         self.assertEqual(result.returncode, 128)
         self.assertIn('hmlab git watchdog', result.stderr)
         self.assertLess(took, 15)
@@ -518,6 +526,47 @@ class GitWatchdogTest(unittest.TestCase):
         result, took = self.run_git('fetch', 'origin', FAKE_MODE='busy')
         self.assertEqual(result.returncode, 0)
         self.assertGreaterEqual(took, 6)
+
+    CURL_28 = ('error: RPC failed; curl 28 Operation too slow. Less than 100000 bytes/sec transferred '
+               'the last 30 seconds')
+
+    def calls(self):
+        return len(self.calls_file.read_text()) if self.calls_file.exists() else 0
+
+    def test_a_fetch_that_hits_a_network_error_is_retried(self):
+        result, _ = self.run_git('fetch', 'origin', CALLS_FILE=str(self.calls_file), FAIL_TIMES='2',
+                                 FAIL_TEXT=self.CURL_28)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(self.calls(), 3)
+        self.assertEqual(result.stdout, 'out:-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 fetch origin')
+        # git's own error still reaches the caller's log, followed by the retry notice.
+        self.assertIn('curl 28', result.stderr)
+        self.assertIn('attempt 2 of 4', result.stderr)
+
+    def test_retries_stop_after_the_configured_attempts(self):
+        result, _ = self.run_git('ls-remote', 'origin', CALLS_FILE=str(self.calls_file), FAIL_TIMES='9',
+                                 FAIL_TEXT='fatal: early EOF', HMLAB_GIT_FETCH_ATTEMPTS='2')
+        self.assertEqual(result.returncode, 128)
+        self.assertEqual(self.calls(), 2)
+
+    def test_other_fetch_errors_are_not_retried(self):
+        result, _ = self.run_git('fetch', 'origin', 'nope', CALLS_FILE=str(self.calls_file), FAIL_TIMES='9',
+                                 FAIL_TEXT="fatal: couldn't find remote ref nope")
+        self.assertEqual(result.returncode, 128)
+        self.assertEqual(self.calls(), 1)
+        self.assertIn("couldn't find remote ref", result.stderr)
+
+    def test_clone_is_not_retried(self):
+        result, _ = self.run_git('clone', 'https://example.invalid/x', CALLS_FILE=str(self.calls_file),
+                                 FAIL_TIMES='9', FAIL_TEXT=self.CURL_28)
+        self.assertEqual(result.returncode, 128)
+        self.assertEqual(self.calls(), 1)
+
+    def test_a_stopped_fetch_is_retried(self):
+        result, _ = self.run_git('fetch', 'origin', FAKE_MODE='stall', HMLAB_GIT_FETCH_ATTEMPTS='2')
+        self.assertEqual(result.returncode, 128)
+        self.assertEqual(result.stderr.count('hmlab git watchdog'), 2)
+        self.assertIn('attempt 1 of 2', result.stderr)
 
     def test_the_watchdog_can_be_turned_off(self):
         result, _ = self.run_git('fetch', 'origin', HMLAB_GIT_WATCHDOG='0')
