@@ -3,6 +3,20 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: CI runner git fetch retries, VM 210 runner image (2026-12-10, owner approved)
+
+- **Cause:** about 15 jobs from 2026-12-03 to 2026-12-09 failed in `actions/checkout` with curl 28 ("Less than
+  100000 bytes/sec transferred the last 30 seconds"). A test on 2026-12-09 from VM 210, hmlab3 and the WIN11 PC at
+  the same time showed each new connection to GitHub either runs at 2–7 MB/s or crawls at 30–150 KB/s for its
+  whole life, about half crawling (ISP path, AS8452, not the VM). checkout gave up after three crawling tries.
+- **Fix (PR 781):** `vm/git-watchdog` retries `fetch` and `ls-remote` on a new connection after a network error,
+  up to `HMLAB_GIT_FETCH_ATTEMPTS` (default 4). See [PROXMOX-CI-RUNNERS.md](PROXMOX-CI-RUNNERS.md).
+- **Deployed 2026-12-10 03:15 UTC** on VM 210: the live `/etc/hmlab-ci/runner/git-watchdog` matched main's previous
+  version (backup `/root/git-watchdog.bak-20261210`); `hmlab-ci-refresh` rebuilt `hmlab-ci-runner:current`
+  (created 03:16:26 UTC, wrapper sha256 `e608b025…`). Six real fetches in the new image passed. Runners started
+  before the rebuild keep the old image until used. VM 211 (publish) was not changed.
+- **Rollback:** copy the backup back to `/etc/hmlab-ci/runner/git-watchdog` and run `hmlab-ci-refresh`.
+
 ## Live: phone layout Design C, `platform-ui-preview` 183; CI mirror empty-layer fix (2026-12-09, owner approved)
 
 - **CI runner (VM 210):** PR 777's five "Build and scan image" jobs failed in `setup-buildx-action` with "short read:
