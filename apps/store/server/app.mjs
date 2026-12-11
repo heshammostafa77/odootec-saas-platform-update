@@ -348,7 +348,7 @@ export function storeApp({ db, provider, env = process.env, billing = billingCli
     }
     await db.query('UPDATE accounts SET failed_logins=0,login_locked_until=NULL WHERE id=$1 AND (failed_logins>0 OR login_locked_until IS NOT NULL)', [user.id]);
     // Only the right password learns that an administrator blocked the account.
-    if (user.blocked) return error(res, 403, 'This account is blocked. Contact OdooTec support.', { status:'blocked' });
+    if (user.blocked) return error(res, 403, 'This account is blocked. Contact OdooTec support.');
     await signIn(req, res, user.id);
     const { password_hash, locked, blocked, ...profile } = user;
     // With an authenticator on (always for administrators), the session must verify a code next.
