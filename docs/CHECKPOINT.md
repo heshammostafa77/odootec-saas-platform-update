@@ -18,6 +18,21 @@ note and that action preserve deployment and verification history.
   `/root/git-watchdog.bak-20261210`, image rebuilt 03:55:30 UTC with the same wrapper, four real fetches passed.
 - **Rollback:** copy the backup back to `/etc/hmlab-ci/runner/git-watchdog` and run `hmlab-ci-refresh`.
 
+## Live: phone fixes, `platform-ui-preview` 185 (2026-12-11, owner approved)
+
+- **PR 780 (`1483790`):** Backups list as cards on phones; deployed 183 → **184** on 2026-12-09 ~21:01 UTC.
+- **PR 784 (`ae0bf61`, CSS only):** at 640px and below the Infrastructure tables keep words whole and scroll sideways
+  in their frame (the shared `.infra-section th, td { overflow-wrap: anywhere }` broke words letter by letter on every
+  view); the PRD/STG/DEV row chips from PR 777 are hidden on wide screens (they showed as unstyled italic text).
+- **Deploy (2026-12-11 ~18:55 UTC):** `platform-ui-preview` 184 → **185** (`VITE_UI_DESIGN=sh npm run package` on
+  k8s-cp01 from `git archive ae0bf61` in `~/deploy-784-ae0bf61`, 248 tests, 339,158 bytes; `--reuse-values`). Render
+  diff: JS entry, `sd` and `sh-mobile` CSS, `index.html`. Live pod serves `index-CE5SohVZ.js`. Rollback:
+  `helm rollback platform-ui-preview 184`.
+- **Live check:** the preview's address is `https://portal.dev.odootec.com/ui-preview/` (not `portal.cloud`). Checked
+  in the owner's Chrome on WIN11-HMLAB at 390px: cards with chips, tap opens the project, Connect ▾ bottom sheet,
+  Backups cards; chips hidden at desktop width. That Chrome account is not a platform administrator, so the
+  Infrastructure views were checked with sample data.
+
 ## Live: phone layout Design C, `platform-ui-preview` 183; CI mirror empty-layer fix (2026-12-09, owner approved)
 
 - **CI runner (VM 210):** PR 777's five "Build and scan image" jobs failed in `setup-buildx-action` with "short read:
