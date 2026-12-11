@@ -1556,7 +1556,7 @@ function CustomerAccess({customer,reload}) {
       <span>{blocked
         ? <>Allow <bdi>{customer.email}</bdi> to sign in to the Store again?</>
         : <>Block sign-in for <bdi>{customer.email}</bdi>? They are signed out everywhere and cannot sign in or reset their password. Their subscriptions and Odoo instances keep running.</>}</span>
-      <button type="button" className={'button small '+(blocked?'primary':'danger')} disabled={busy} onClick={change}>{blocked?'Allow sign-in':'Block sign-in'}</button>
+      <button type="button" className={'button small '+(blocked?'primary':'danger')} disabled={busy} onClick={()=>{void change();}}>{blocked?'Allow sign-in':'Block sign-in'}</button>
       <button type="button" className="button outline small" disabled={busy} onClick={()=>{setError('');setConfirming(false);}}>Cancel</button>
     </div> : <button type="button" className="button small" onClick={()=>setConfirming(true)}>{blocked?'Allow sign-in':'Block sign-in'}</button>}
     <ErrorNotice message={error}/>
