@@ -3,6 +3,23 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
+
+- **PR 786 (`5c730e6`):** brings the Store up to the Demos portal: at most 3 password reset mails per account per hour
+  (Forgot password and the admin Reset password button together), at most 3 sign-up confirmation mails per address per
+  hour, admin **Block sign-in / Allow sign-in** for customers (`accounts.blocked_at`, `blocked_by`; signs them out and
+  voids reset links, subscriptions keep running), and sessions stored as HMAC under `STORE_SESSION_KEY`.
+- **Deploy (2026-12-11 19:38:58 UTC, from WIN11-HMLAB):** Secret `odootec-store/odootec-store-session` (key `key`,
+  48 random bytes) created; `odootec-store` 90 → **91** with `--reset-then-reuse-values --set image=... --set
+  sessionSecret=odootec-store-session`. Image `registry.dev.odootec.com/odootec-store@sha256:3b1f6400d5fc4a85ad9eae9423a555549326f4569caeae8f8febc982b9a929f7`
+  (publish run 48859621085). Dry-run diff: only the image and the new web env. Schema job added `accounts.blocked_at`,
+  `accounts.blocked_by` and `password_resets.created_at`. Health and `/api/session` OK; every Store user was signed
+  out once (expected).
+- **WIN11 note:** that checkout uses `core.autocrlf=true`; convert a chart copy to LF before `helm upgrade` or every
+  manifest differs by whitespace.
+- **Rollback:** `helm rollback odootec-store 90 -n odootec-store` (users sign in again; the new columns are unused by
+  revision 90).
+
 ## Live: CI runner git fetch retries, VM 210 and VM 211 runner images (2026-12-10, owner approved)
 
 - **Cause:** about 15 jobs from 2026-12-03 to 2026-12-09 failed in `actions/checkout` with curl 28 ("Less than
