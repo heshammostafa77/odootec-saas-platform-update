@@ -95,3 +95,16 @@
     .backup-catalog td.backup-actions-cell a { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
   }
 }
+
+/* Infrastructure tables: keep words whole and let the table scroll sideways inside its frame.
+   The shared rule `.infra-section th, td { overflow-wrap: anywhere }` let every table shrink to the
+   screen, so on a phone the Proxmox Nodes table broke words letter by letter ("ADDRES S", VM names
+   split across lines). Headers stay on one line; cells wrap only between words. */
+@media (max-width: 640px) {
+  :root[data-ui="shadcn"][data-design="sd"] body.console {
+    .infra-section th, .infra-section td { overflow-wrap: normal; word-break: normal; }
+    .infra-section th { white-space: nowrap; }
+    .infra-section td { min-width: 4.5rem; }
+    .infra-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  }
+}

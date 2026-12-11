@@ -30,6 +30,8 @@
 :root[data-design="sd"] body.console .sd-row:hover { background: var(--surface-2); }
 :root[data-design="sd"] body.console .sd-row[aria-pressed="true"] { background: var(--sd-teal-soft); border-color: var(--sd-teal-line); }
 :root[data-design="sd"] body.console .sd-row .pb-avatar { width: 34px; height: 34px; }
+/* Environment chips are for the phone cards only (sh/sh-mobile.css shows them at 640px and below). */
+:root[data-design="sd"] body.console .sd-row-chips { display: none; }
 :root[data-design="sd"] body.console .sd-row-text { display: grid; min-width: 0; }
 :root[data-design="sd"] body.console .sd-row-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-design="sd"] body.console .sd-row-text small { color: var(--fg-3); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
