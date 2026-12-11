@@ -9,6 +9,7 @@ smtpSecret: odootec-store-smtp
 hmlabSecret: odootec-store-live-pilot
 reportingSecret: saas-store-report
 mfaSecret: odootec-store-mfa
+sessionSecret: odootec-store-session
 trustProxy: 1
 managedHmlabSecret: hmlab-managed-saas-provider
 csp: enforce

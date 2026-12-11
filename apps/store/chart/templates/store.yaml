@@ -54,6 +54,14 @@ spec:
                   name: {{ $values.mfaSecret | quote }}
                   key: key
 {{- end }}
+{{- if and (eq $component "web") $values.sessionSecret }}
+            # HMAC key for stored session tokens: a database copy alone cannot be matched to a cookie.
+            - name: STORE_SESSION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $values.sessionSecret | quote }}
+                  key: key
+{{- end }}
 {{- if and (eq $component "web") $values.reportingSecret }}
             - name: STORE_REPORT_TOKEN
               valueFrom:
