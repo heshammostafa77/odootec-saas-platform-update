@@ -1,6 +1,6 @@
 import express from 'express';
 import { markRetiredTargets } from './rollout-history.mjs';
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { enqueue, transaction } from './db.mjs';
 import { mailKinds } from './jobs.mjs';
@@ -31,6 +31,11 @@ const validSubdomain = value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]
 const error = (res, status, message) => res.status(status).json({ error: message });
 export const LOGIN_FAILURE_LIMIT = 10;
 export const LOGIN_LOCK_MINUTES = 15;
+// Password reset mails per account per hour, whoever asks (Forgot password or an administrator), so nobody can
+// flood a customer's inbox (same cap as the Demos portal, QA report D-03). Extra requests get the same answer.
+export const RESET_MAILS_PER_HOUR = 3;
+// Sign-up confirmation mails per address per hour (same cap as the Demos portal, security audit run 7).
+export const SIGNUP_MAILS_PER_HOUR = 3;
 
 // STORE_TRUST_PROXY tells Express which proxies may set X-Forwarded-For, so req.ip (and the
 // sign-in rate limit) uses the real client. A whole number is a hop count: HMLAB uses 1, the
@@ -110,6 +115,11 @@ export function storeApp({ db, provider, env = process.env, billing = billingCli
   // Only the managed HMLAB API provisions (the construction pilot was retired, L4).
   const canApprove = row => managed && (!env.STORE_MANAGED_TEST_EMAIL || row.email === env.STORE_MANAGED_TEST_EMAIL);
   if (env.NODE_ENV === 'production' && origin.protocol !== 'https:') throw new Error('Set an HTTPS STORE_ORIGIN in production.');
+  // STORE_SESSION_KEY (Secret odootec-store-session): sessions are stored as HMACs of their token, so a copy of
+  // the database alone cannot be matched to a cookie. Without it they are stored as plain SHA-256 (older setups).
+  const sessionKey = env.STORE_SESSION_KEY;
+  if (sessionKey !== undefined && sessionKey !== '' && sessionKey.length < 32) throw new Error('STORE_SESSION_KEY must have 32 or more characters.');
+  const sessionHash = token => sessionKey ? createHmac('sha256', sessionKey).update('session:' + token).digest('hex') : digest(token);
   const cookie = origin.protocol === 'https:' ? '__Host-odootec-store' : 'odootec-store';
   const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: origin.protocol === 'https:', path: '/' };
   const app = express();
@@ -153,7 +163,7 @@ export function storeApp({ db, provider, env = process.env, billing = billingCli
   }
   function sessionToken(req) {
     const value = req.get('cookie')?.split(';').map(part => part.trim()).find(part => part.startsWith(cookie+'='))?.slice(cookie.length+1);
-    return /^[\w-]{43}$/.test(value || '') ? digest(value) : null;
+    return /^[\w-]{43}$/.test(value || '') ? sessionHash(value) : null;
   }
   async function account(req, res, next) {
     const key = sessionToken(req);
@@ -161,7 +171,7 @@ export function storeApp({ db, provider, env = process.env, billing = billingCli
       const { rows:[row] } = await db.query(
         `SELECT a.id,a.email,a.company,a.full_name,a.role,a.odoo_subdomain,s.mfa_verified_at IS NOT NULL AS mfa_verified,
            EXISTS (SELECT 1 FROM admin_mfa m WHERE m.account_id=a.id AND m.enabled_at IS NOT NULL) AS mfa_enabled
-         FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now()`, [key]);
+         FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now() AND a.blocked_at IS NULL`, [key]);
       if (row) {
         const { mfa_verified, mfa_enabled, ...profile } = row;
         req.account = profile;
@@ -194,7 +204,8 @@ export function storeApp({ db, provider, env = process.env, billing = billingCli
     await transaction(db, async client => {
       const existing = sessionToken(req);
       if (existing) await client.query('DELETE FROM sessions WHERE token_hash=$1', [existing]);
-      await client.query('INSERT INTO sessions(token_hash,account_id) VALUES ($1,$2)', [digest(token),id]);
+      await client.query('DELETE FROM sessions WHERE account_id=$1 AND expires_at<=now()', [id]);
+      await client.query('INSERT INTO sessions(token_hash,account_id) VALUES ($1,$2)', [sessionHash(token),id]);
       await client.query('UPDATE accounts SET previous_sign_in_at=last_sign_in_at,last_sign_in_at=now() WHERE id=$1', [id]);
     });
     res.cookie(cookie, token, { ...cookieOptions, maxAge: 12 * 3600000 });
@@ -267,16 +278,26 @@ export function storeApp({ db, provider, env = process.env, billing = billingCli
     const passwordHash = await hashPassword(password);
     const token = newToken(), key = digest(token);
     await transaction(db, async client => {
+      // One request per address at a time, so concurrent requests cannot pass the cap together.
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('odootec_store.signup:' || $1))", [email]);
       await client.query('DELETE FROM pending_signups WHERE expires_at<=now()');
       const existing = await client.query('SELECT 1 FROM accounts WHERE email=$1', [email]);
       if (existing.rowCount) {
         // At most one notice per address per hour.
         await enqueue(client,'exists','exists:'+digest(email+':'+new Date().toISOString().slice(0,13)),{ email });
-      } else {
+      } else if ((await client.query("SELECT count(*)::int AS n FROM pending_signups WHERE email=$1 AND expires_at>now()+interval '23 hours'",
+          [email])).rows[0].n < SIGNUP_MAILS_PER_HOUR) {
+        // Links last 24 hours, so a link expiring after now+23h was sent within the last hour.
         await client.query(
           'INSERT INTO pending_signups(token_hash,email,company,full_name,odoo_subdomain,password_hash) VALUES ($1,$2,$3,$4,$5,$6)',
           [key,email,company,fullName || null,subdomain,passwordHash]);
         await enqueue(client,'verify','verify:'+key,{ email, token });
+      } else {
+        // Capped: no new mail, but the latest request's details replace the waiting ones, so three requests from
+        // someone else cannot lock the address owner out for the hour. Each link still needs its mailbox and the
+        // newest requester's password (as in the Demos portal, security audit run 8).
+        await client.query('UPDATE pending_signups SET company=$2,full_name=$3,odoo_subdomain=$4,password_hash=$5 WHERE email=$1 AND expires_at>now()',
+          [email,company,fullName || null,subdomain,passwordHash]);
       }
     });
     res.status(202).json({ status:'verify' });
@@ -312,7 +333,7 @@ export function storeApp({ db, provider, env = process.env, billing = billingCli
   app.post('/api/session', limitAuth, async (req, res) => {
     const email = normalizeEmail(req.body?.email);
     const { rows } = await db.query(
-      'SELECT id,email,company,role,password_hash,login_locked_until>now() AS locked FROM accounts WHERE email=$1', [email]);
+      'SELECT id,email,company,role,blocked_at IS NOT NULL AS blocked,password_hash,login_locked_until>now() AS locked FROM accounts WHERE email=$1', [email]);
     const user = rows[0];
     // Always hash, so timing does not reveal whether the email exists.
     const valid = await checkPassword(req.body?.password, user?.password_hash);
@@ -326,8 +347,10 @@ export function storeApp({ db, provider, env = process.env, billing = billingCli
       return error(res, 401, 'Email or password is incorrect.');
     }
     await db.query('UPDATE accounts SET failed_logins=0,login_locked_until=NULL WHERE id=$1 AND (failed_logins>0 OR login_locked_until IS NOT NULL)', [user.id]);
+    // Only the right password learns that an administrator blocked the account.
+    if (user.blocked) return error(res, 403, 'This account is blocked. Contact OdooTec support.');
     await signIn(req, res, user.id);
-    const { password_hash, locked, ...profile } = user;
+    const { password_hash, locked, blocked, ...profile } = user;
     // With an authenticator on (always for administrators), the session must verify a code next.
     const { rowCount:enrolled } = await db.query('SELECT 1 FROM admin_mfa WHERE account_id=$1 AND enabled_at IS NOT NULL', [user.id]);
     res.json({ account:profile, ...((user.role === 'admin' || enrolled) && { mfa:'required' }) });
@@ -339,17 +362,25 @@ export function storeApp({ db, provider, env = process.env, billing = billingCli
   });
   app.post('/api/password/request', openForRequests, limitAuth, async (req, res) => {
     const email = normalizeEmail(req.body?.email);
-    const { rows } = await db.query('SELECT id FROM accounts WHERE email=$1', [email]);
+    const { rows } = await db.query('SELECT id FROM accounts WHERE email=$1 AND blocked_at IS NULL', [email]);
     if (rows.length) await sendPasswordReset(rows[0].id, email);
     res.sendStatus(202);
   });
   // The customer chooses the new password from the emailed link; nobody else ever sees it.
+  // Returns false when the account already had RESET_MAILS_PER_HOUR reset mails in the last hour (no mail sent).
   async function sendPasswordReset(accountId, email) {
     const token = newToken();
     const key = digest(token);
-    await transaction(db, async client => {
+    return transaction(db, async client => {
+      // One request per account at a time, so concurrent requests cannot pass the cap together.
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('odootec_store.password_reset:' || $1))", [accountId]);
+      await client.query("DELETE FROM password_resets WHERE created_at<=now()-interval '1 day'");
+      const { rows:[sent] } = await client.query(
+        "SELECT count(*)::int AS n FROM password_resets WHERE account_id=$1 AND created_at>now()-interval '1 hour'", [accountId]);
+      if (sent.n >= RESET_MAILS_PER_HOUR) return false;
       await client.query('INSERT INTO password_resets(token_hash,account_id) VALUES ($1,$2)', [key,accountId]);
       await enqueue(client,'reset','reset:'+key,{ email, token });
+      return true;
     });
   }
   app.post('/api/password/reset', limitAuth, async (req, res) => {
@@ -543,7 +574,7 @@ export function storeApp({ db, provider, env = process.env, billing = billingCli
     if (!['all','ready','review','provisioning','failed','declined','retired','deleted','licence'].includes(status))
       return error(res,422,'Choose a valid subscription status.');
     const {rows} = await db.query(`
-      SELECT a.id,a.company,a.email,a.full_name,linked.subscriptions,linked.companies,linked.instances
+      SELECT a.id,a.company,a.email,a.full_name,a.blocked_at,linked.subscriptions,linked.companies,linked.instances
       FROM accounts a
       CROSS JOIN LATERAL (
         SELECT count(*)::int AS subscriptions,
@@ -574,7 +605,7 @@ export function storeApp({ db, provider, env = process.env, billing = billingCli
   });
   app.get('/api/admin/customers/:id', account, admin, async (req,res) => {
     if (!uuid.test(req.params.id)) return error(res,404,'Customer unavailable.');
-    const {rows:[customer]} = await db.query("SELECT id,company,email,full_name FROM accounts WHERE id=$1 AND role='customer'",[req.params.id]);
+    const {rows:[customer]} = await db.query("SELECT id,company,email,full_name,blocked_at FROM accounts WHERE id=$1 AND role='customer'",[req.params.id]);
     if (!customer) return error(res,404,'Customer unavailable.');
     // Deleted subscriptions appear only when opened from the Deleted filter (?deleted=1).
     const {rows} = await db.query('SELECT '+projection+', '+licenceColumns+' FROM subscriptions s LEFT JOIN licence_checks lc ON lc.subscription_id=s.id'+
@@ -594,10 +625,32 @@ export function storeApp({ db, provider, env = process.env, billing = billingCli
   // Administrators send the customer the same reset link as Forgot password.
   app.post('/api/admin/customers/:id/password-reset', account, admin, async (req,res) => {
     if (!uuid.test(req.params.id)) return error(res,404,'Customer unavailable.');
-    const {rows:[customer]} = await db.query("SELECT id,email FROM accounts WHERE id=$1 AND role='customer'",[req.params.id]);
+    const {rows:[customer]} = await db.query("SELECT id,email,blocked_at FROM accounts WHERE id=$1 AND role='customer'",[req.params.id]);
     if (!customer) return error(res,404,'Customer unavailable.');
-    await sendPasswordReset(customer.id, customer.email);
+    if (customer.blocked_at) return error(res,409,'This customer is blocked. Allow sign-in first.');
+    if (!await sendPasswordReset(customer.id, customer.email))
+      return error(res,429,'This customer already got '+RESET_MAILS_PER_HOUR+' reset links in the last hour. Try again later.');
     res.json({email:customer.email});
+  });
+  // Block or allow sign-in for a customer account. Blocking signs the customer out everywhere and voids their
+  // reset links; their subscriptions and Odoo instances are not touched.
+  app.post('/api/admin/customers/:id/access', account, admin, async (req,res) => {
+    if (!uuid.test(req.params.id)) return error(res,404,'Customer unavailable.');
+    const blocked = req.body?.blocked;
+    if (typeof blocked !== 'boolean') return error(res,422,'Choose whether to block this customer.');
+    const customer = await transaction(db, async client => {
+      const {rows:[row]} = await client.query(
+        `UPDATE accounts SET blocked_at=CASE WHEN $2 THEN coalesce(blocked_at,now()) END,blocked_by=CASE WHEN $2 THEN coalesce(blocked_by,$3::uuid) END
+         WHERE id=$1 AND role='customer' RETURNING id,email,blocked_at`, [req.params.id, blocked, req.account.id]);
+      if (row && blocked) {
+        await client.query('DELETE FROM sessions WHERE account_id=$1', [row.id]);
+        await client.query('DELETE FROM password_resets WHERE account_id=$1', [row.id]);
+      }
+      return row;
+    });
+    if (!customer) return error(res,404,'Customer unavailable.');
+    console.log(JSON.stringify({ event:'store.customer.'+(blocked ? 'blocked' : 'allowed'), customer:customer.id, by:req.account.id }));
+    res.json({customer});
   });
   for (const method of ['get','post']) {
     app[method]('/api/admin/sizing-defaults',account,admin,async(req,res)=>{

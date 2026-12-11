@@ -229,3 +229,11 @@ BEGIN
   END IF;
 END;
 $$;
+-- Sign-in review 2026-12-11: reset mails are capped per account per hour (RESET_MAILS_PER_HOUR in server/app.mjs),
+-- so each reset link records when it was sent.
+ALTER TABLE password_resets ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+CREATE INDEX IF NOT EXISTS password_resets_account ON password_resets (account_id, created_at);
+-- Administrators can block a customer's sign-in (Admin > Customers): blocked while blocked_at is set.
+-- Blocked accounts keep their subscriptions. (No "status" column: many queries join accounts to subscriptions.)
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS blocked_at timestamptz;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS blocked_by uuid REFERENCES accounts ON DELETE SET NULL;

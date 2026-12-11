@@ -118,6 +118,20 @@ root to create the first administrator through hidden local prompts. For an
 existing administrator, append `--reset-password` to rotate the password and
 invalidate their existing sessions.
 
+### Sign-in protections
+
+- **Session key.** Create the Secret once before deploying,
+  `kubectl -n odootec-store create secret generic odootec-store-session --from-literal=key="$(openssl rand -base64 48)"`,
+  and set `sessionSecret`. Sessions are then stored as HMACs of their token, so a
+  database copy alone cannot be matched to a cookie. Turning it on (or changing the
+  key) signs everyone out once.
+- **Mail caps.** At most 3 password reset mails per account per hour (Forgot password
+  and the admin Reset password button together) and 3 sign-up confirmation mails per
+  address per hour. Extra requests get the same answer but no mail.
+- **Blocking a customer.** Admin > Customers > a customer > Block sign-in signs them
+  out everywhere, voids their reset links and refuses sign-in and Forgot password.
+  Their subscriptions and Odoo instances keep running. Allow sign-in undoes it.
+
 ### Administrator sign-in codes
 
 Every admin page and API needs a session verified with a TOTP code (Google

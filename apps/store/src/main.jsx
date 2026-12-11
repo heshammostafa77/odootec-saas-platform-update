@@ -1532,6 +1532,37 @@ function CustomerPasswordReset({customer}) {
   </div>;
 }
 
+// Block or allow the customer's sign-in. Subscriptions and Odoo instances keep running either way.
+function CustomerAccess({customer,reload}) {
+  const [confirming,setConfirming]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const blocked=Boolean(customer.blocked_at);
+  async function change() {
+    setBusy(true);
+    setError('');
+    try {
+      await api('/admin/customers/'+customer.id+'/access',{method:'POST',body:JSON.stringify({blocked:!blocked})});
+      setConfirming(false);
+      reload();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <div className="customer-password-reset">
+    {confirming ? <div className="actions">
+      <span>{blocked
+        ? <>Allow <bdi>{customer.email}</bdi> to sign in to the Store again?</>
+        : <>Block sign-in for <bdi>{customer.email}</bdi>? They are signed out everywhere and cannot sign in or reset their password. Their subscriptions and Odoo instances keep running.</>}</span>
+      <button type="button" className={'button small '+(blocked?'primary':'danger')} disabled={busy} onClick={()=>{void change();}}>{blocked?'Allow sign-in':'Block sign-in'}</button>
+      <button type="button" className="button outline small" disabled={busy} onClick={()=>{setError('');setConfirming(false);}}>Cancel</button>
+    </div> : <button type="button" className="button small" onClick={()=>setConfirming(true)}>{blocked?'Allow sign-in':'Block sign-in'}</button>}
+    <ErrorNotice message={error}/>
+  </div>;
+}
+
 const retirementNotices={
   delete:host=>host+' is being deleted. The verified final backup is kept in private storage.',
   purge:host=>'Deleting '+host+' from the customer\'s view. The kept backups expire after 12 months.',
@@ -1590,6 +1621,7 @@ function Customers({account}) {
             <a className="row-link" href={customerHref}><bdi>{item.full_name || item.email}</bdi></a>
             {item.full_name && <small dir="ltr">{item.email}</small>}
             <small>{plural(item.subscriptions,'subscription')}</small>
+            {item.blocked_at ? <span className="badge" data-tone="bad">Sign-in blocked</span> : null}
             {issues>0 && <span className="badge" data-tone="bad">{issues===1?'Licence issue':issues+' licence issues'}</span>}</div></div></th>;
           return <tbody key={item.id} className="customer-group" data-attention={issues>0}>
             {instances.length ? instances.map((instance,index)=>{
@@ -1617,10 +1649,12 @@ function Customers({account}) {
       <div className="panel"><div className="detail-head">
         <div className="cell-person"><Avatar name={name}/><div className="cell-main">
           <h1 style={{fontSize:'var(--text-2xl)'}}><bdi>{name}</bdi></h1>
-          <small dir="ltr">{customer.email} · {subscriptions.length} {subscriptions.length===1?'subscription':'subscriptions'}</small></div></div>
+          <small dir="ltr">{customer.email} · {subscriptions.length} {subscriptions.length===1?'subscription':'subscriptions'}</small>
+          {customer.blocked_at ? <span className="badge" data-tone="bad">Sign-in blocked since {date(customer.blocked_at)}</span> : null}</div></div>
         <div className="customer-actions">
           <CustomerNameForm key={customer.id} customer={customer} reload={result.reload}/>
-          <CustomerPasswordReset key={'reset-'+customer.id} customer={customer}/>
+          {!customer.blocked_at && <CustomerPasswordReset key={'reset-'+customer.id} customer={customer}/>}
+          <CustomerAccess key={'access-'+customer.id} customer={customer} reload={result.reload}/>
         </div>
       </div></div>
       {subscriptions.length ? <div className="sub-list" role="group" aria-label="Customer subscriptions">
