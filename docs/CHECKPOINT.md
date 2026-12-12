@@ -110,6 +110,11 @@ activation needs an ERPUnity SMTP sender. New consultant demo provisioning
 needs capacity separate from the two fixed slots. See the
 [registration runbook](../experiments/demos-dotnet/kubernetes/consultant/README.md#consultant-registration-and-approval-candidate).
 
+ERPUnity Postfix and Dovecot run on isolated worker VM 131. Private delivery,
+IMAPS and the public FortiGate SMTP route passed verification. Cloudflare
+has the lab MX. Brevo account setup and authenticated outbound delivery
+are pending. See the [mail server runbook](../experiments/demos-dotnet/kubernetes/consultant/mailserver/README.md).
+
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 
 - **PR 786 (`5c730e6`):** brings the Store up to the Demos portal: at most 3 password reset mails per account per hour

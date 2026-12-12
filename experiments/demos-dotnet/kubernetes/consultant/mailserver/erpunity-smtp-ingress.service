@@ -1,0 +1,21 @@
+[Unit]
+Description=ERPUnity inbound SMTP proxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/erpunity-smtp-ingress.py
+DynamicUser=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+TasksMax=32
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

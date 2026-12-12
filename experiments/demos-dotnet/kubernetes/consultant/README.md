@@ -232,8 +232,8 @@ A newly approved account can sign in and see its own list. Fresh demo
 requests for those accounts need separate provisioning capacity and a
 gateway route before the request button can appear.
 
-For real external delivery, the [ERPUnity Postfix candidate](mail-relay/README.md)
-provides a private STARTTLS submission endpoint and an authenticated
-upstream delivery path. Its Linux image is staged on VM 131, and the
-deployment defaults to zero replicas until the upstream and credentials
-are configured.
+The [ERPUnity lab mail server](mailserver/README.md) hosts the notification
+mailbox and provides private STARTTLS submission. The inbound SMTP path
+and MX are ready. Brevo account setup and outbound validation are pending.
+The [relay-only candidate](mail-relay/README.md) documents the earlier
+submission-only deployment.
