@@ -99,3 +99,9 @@ dd { margin: 0 }
   #logout { margin-left: auto }
   .detail { padding: 18px }
 }
+
+.admin-panel { padding: 24px }
+.admin-table { overflow-x: auto; margin-top: 16px }
+.admin-table table { border-collapse: collapse; width: 100%; text-align: left }
+.admin-table th, .admin-table td { border-bottom: 1px solid var(--line); padding: 12px }
+.admin-status { text-transform: capitalize }

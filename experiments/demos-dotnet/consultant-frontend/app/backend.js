@@ -9,8 +9,9 @@ export const validId = id => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test
 
 export function callApi(action, cookies, method = 'GET', body) {
   const headers = new Headers()
-  const token = cookies.get('demos_consultant')?.value
-  if (token) headers.set('cookie', 'demos_consultant=' + encodeURIComponent(token))
+  const cookie = action.startsWith('admin/') ? '__Host-demos_admin' : 'demos_consultant'
+  const token = cookies.get(cookie)?.value
+  if (token) headers.set('cookie', cookie + '=' + encodeURIComponent(token))
   if (method === 'POST') headers.set('origin', origin)
   if (body) headers.set('content-type', 'application/json')
   return fetch(backend + '/api/' + action, {

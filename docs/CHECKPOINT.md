@@ -96,6 +96,12 @@ The Let's Encrypt certificate expires March 12, 2027.
 See the
 [direct publication runbook](../experiments/demos-dotnet/kubernetes/consultant/README.md#direct-fortigate-publication).
 
+The ERPUnity port has a local administrator preview with mandatory
+authenticator sign-in and a read-only demo overview. Role isolation,
+authenticator replay denial and sign-out passed testing. The public
+deployment remains on the consultant profile. See the
+[parity status](../experiments/demos-dotnet/README.md#erpunity-parity-with-the-current-demos-portal).
+
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 
 - **PR 786 (`5c730e6`):** brings the Store up to the Demos portal: at most 3 password reset mails per account per hour

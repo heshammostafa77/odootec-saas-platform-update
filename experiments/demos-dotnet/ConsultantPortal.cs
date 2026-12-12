@@ -13,7 +13,7 @@ internal static class ConsultantPortal
     private static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
 
     internal static void Map(WebApplication app, Func<string, Guid, CancellationToken, Task<DemoState?>> find,
-        Func<string, PilotOrder, CancellationToken, Task<bool>> enqueue)
+        Func<string, PilotOrder, CancellationToken, Task<bool>> enqueue, AdministratorPortal? administrator = null)
     {
         var publicHost = Environment.GetEnvironmentVariable("CONSULTANT_PUBLIC_HOST");
         if (publicHost is not (null or "demos-lab.erpunity.com" or "portal.demos.dev.erpunity.com"))
@@ -88,6 +88,23 @@ internal static class ConsultantPortal
             }
             await next();
         });
+
+        if (administrator is not null)
+        {
+            app.UseRateLimiter();
+            app.UseAuthentication();
+            app.UseAuthorization();
+            administrator.Map(app, async ct =>
+            {
+                var demos = new List<AdministratorDemo>();
+                foreach (var account in accounts)
+                {
+                    if (await Owned(account, account.Order.Id, ct) is { } demo)
+                        demos.Add(new(demo.Id, account.Email, demo.Status));
+                }
+                return demos.ToArray();
+            });
+        }
 
         app.MapPost("/api/login", IResult (Login login, HttpResponse response) =>
         {

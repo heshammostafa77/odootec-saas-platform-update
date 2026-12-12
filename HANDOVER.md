@@ -53,6 +53,12 @@ The Let's Encrypt certificate expires March 12, 2027, and renewal is manual.
 See the
 [direct publication runbook](experiments/demos-dotnet/kubernetes/consultant/README.md#direct-fortigate-publication).
 
+The ERPUnity port has a local administrator preview with mandatory
+authenticator sign-in and a read-only demo overview. Role isolation,
+authenticator replay denial and sign-out passed testing. The public
+deployment remains on the consultant profile. See the
+[parity status](experiments/demos-dotnet/README.md#erpunity-parity-with-the-current-demos-portal).
+
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Pull `codex/proxmox-monitoring` and start with

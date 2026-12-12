@@ -79,6 +79,7 @@ builder.WebHost.ConfigureKestrel(server =>
     else server.ListenLocalhost(5080);
 });
 builder.Services.AddHealthChecks();
+var administrator = AdministratorPortal.Configure(builder, consultant);
 
 var app = builder.Build();
 app.MapHealthChecks("/healthz");
@@ -91,7 +92,7 @@ if (odooEngine)
 }
 if (consultant)
 {
-    ConsultantPortal.Map(app, queue!.FindOwnedAsync, queue!.EnqueueOwnedAsync);
+    ConsultantPortal.Map(app, queue!.FindOwnedAsync, queue!.EnqueueOwnedAsync, administrator);
     await app.RunAsync();
     return;
 }

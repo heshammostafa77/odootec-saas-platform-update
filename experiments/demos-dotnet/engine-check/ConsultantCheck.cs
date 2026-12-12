@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json;
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.Identity;
 using Demos.Pilot;
 
 internal static class ConsultantCheck
@@ -28,6 +30,18 @@ internal static class ConsultantCheck
         var builder = WebApplication.CreateBuilder(["--hostBuilder:reloadConfigOnChange=false"]);
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        const string adminEmail = "pilot-admin@example.test";
+        var adminPassword = Guid.NewGuid().ToString("N");
+        var authenticatorKey = RandomNumberGenerator.GetBytes(20);
+        if (lab == AdministratorPortal.PublicHost)
+        {
+            builder.Configuration["DemosAdministrator:Enabled"] = "true";
+            builder.Configuration["DemosAdministrator:Email"] = adminEmail;
+            builder.Configuration["DemosAdministrator:AuthenticatorKey"] = Convert.ToBase64String(authenticatorKey);
+            builder.Configuration["DemosAdministrator:PasswordHash"] = new PasswordHasher<string>()
+                .HashPassword(adminEmail, adminPassword);
+        }
+        var administrator = AdministratorPortal.Configure(builder, consultant: true);
         await using var app = builder.Build();
         var states = new Dictionary<string, DemoState>();
         ConsultantPortal.Map(app,
@@ -36,7 +50,7 @@ internal static class ConsultantCheck
             {
                 states.TryAdd(owner, new(order.Id, "queued", 0, null));
                 return Task.FromResult(states[owner].Id == order.Id && order.Template == template && order.Label == "odoo-test");
-            });
+            }, administrator);
         await app.StartAsync();
         using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false })
             { BaseAddress = new Uri(app.Urls.Single()) };
@@ -44,7 +58,7 @@ internal static class ConsultantCheck
 
         async Task<string> Send(string? cookie, string path, int status, object? body = null, string? origin = null)
         {
-            var post = path is "login" or "logout" or "request";
+            var post = path is "login" or "logout" or "request" or "admin/sign-in" or "admin/sign-out";
             using var request = new HttpRequestMessage(post ? HttpMethod.Post : HttpMethod.Get, "/api/" + path);
             if (post) request.Headers.Add("Origin", origin ?? portalOrigin);
             if (cookie != null) request.Headers.Add("Cookie", cookie);
@@ -61,6 +75,16 @@ internal static class ConsultantCheck
                 if (attributes.Contains("secure") != (lab != null) ||
                     attributes.SingleOrDefault(a => a.StartsWith("domain=")) != (lab == null ? null : $"domain={lab}"))
                     throw new Exception("Unexpected consultant cookie scope.");
+                return header.Split(';')[0];
+            }
+            if (path is "admin/sign-in" or "admin/sign-out" && status == 204)
+            {
+                var header = response.Headers.GetValues("Set-Cookie").Single();
+                var lower = header.ToLowerInvariant();
+                if (!header.StartsWith(AdministratorPortal.Cookie + "=") || !lower.Contains("; secure") ||
+                    !lower.Contains("; httponly") || !lower.Contains("; samesite=strict") ||
+                    !lower.Contains("; path=/") || lower.Contains("; domain="))
+                    throw new Exception("Incorrect administrator cookie scope.");
                 return header.Split(';')[0];
             }
             return response.Headers.Location?.AbsoluteUri ?? await response.Content.ReadAsStringAsync();
@@ -114,6 +138,42 @@ internal static class ConsultantCheck
             await Send(token, $"orders/{other}", 404);
             await Send(token, $"orders/{other}/launch", 404);
         }
+        if (administrator is null)
+        {
+            await Send(null, "admin/overview", 404);
+        }
+        else
+        {
+            await Send(null, "admin/overview", 401);
+            await Send(a, "admin/overview", 401);
+            await Send(b, "admin/overview", 401);
+            if (AdministratorPortal.AuthenticatorCode("12345678901234567890"u8, 1) != "287082")
+                throw new Exception("Incorrect RFC 6238 test vector.");
+            var code = AdministratorPortal.AuthenticatorCode(authenticatorKey,
+                TimeProvider.System.GetUtcNow().ToUnixTimeSeconds() / 30);
+            var adminLogin = new { email = adminEmail, password = adminPassword, code };
+            await Send(null, "admin/sign-in", 403, adminLogin, $"https://a.{lab}");
+            await Send(null, "admin/sign-in", 401, loginA);
+            await Send(null, "admin/sign-in", 401, adminLogin with { password = passwordA });
+            await Send(null, "admin/sign-in", 401, new { email = adminEmail, password = adminPassword });
+            var admin = await Send(null, "admin/sign-in", 204, adminLogin);
+            await Send(null, "admin/sign-in", 401, adminLogin);
+            var overview = JsonSerializer.Deserialize<JsonElement>(await Send(admin, "admin/overview", 200));
+            if (overview.GetProperty("email").GetString() != adminEmail ||
+                !overview.GetProperty("demos").EnumerateArray().Select(demo => demo.GetProperty("id").GetGuid())
+                    .ToHashSet().SetEquals([idA, idB]))
+                throw new Exception("Administrator overview did not contain both eligible demos.");
+            await Send(admin, "access/a", 401);
+            await Send(admin, "request", 401);
+            await Send(a, "admin/sign-out", 401);
+            await Send(admin, "admin/sign-out", 204);
+            await Send(admin, "admin/overview", 401);
+            for (var count = 0; count < 3; count++)
+                await Send(null, "admin/sign-in", 401, loginA);
+            await Send(null, "admin/sign-in", 429, adminLogin);
+            Console.WriteLine("PASS  Administrator isolation, overview, MFA replay denial, logout revocation and sign-in throttling");
+        }
+
         var freshA = await Send(null, "login", 204, loginA);
         await Send(a, "access/a", 401);
         await Send(freshA, "access/a", 204);

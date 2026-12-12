@@ -258,6 +258,37 @@ The [consultant runbook](kubernetes/consultant/README.md) covers the
 profiles each requested and signed in to an Odoo demo. The portal and
 gateway rejected access to the other consultant's details and Odoo URL.
 
+## ERPUnity parity with the current Demos portal
+
+Use [the existing Demos application](../../apps/demos) as the behavior and
+design reference. The port runs on ASP.NET Core, Next.js and the dedicated
+ERPUnity K3s cluster. Keep customer accounts, templates and data in the
+existing environment during parity testing. Use dedicated lab fixtures for
+the port.
+
+| Workflow | ERPUnity progress |
+| --- | --- |
+| Consultant demo request, status and Odoo launch | Two fixed lab accounts and one slot per account are deployed and verified. Dynamic demo requests, template choice, address availability and consultant quotas still need to be ported. |
+| Accounts | The administrator preview implements password and authenticator sign-in. Consultant registration, email verification, approval, recovery, profile, invitations and administrator team management remain. |
+| Administration | The preview shows existing lab demos and their owners in a read-only overview. The current portal's consultant management, demo actions, logs, templates, settings and activity remain. |
+| Lifecycle | Suspend, resume and expiry exist in separate pilot flows. The consultant and admin flows still need extension, stop, retry, credential handling, grace-period cleanup and deletion. |
+
+The administrator preview requires the exact ERPUnity HTTPS profile and
+`DemosAdministrator__Enabled=true`. Configure
+`DemosAdministrator__Email`, `DemosAdministrator__PasswordHash` (ASP.NET
+Core Identity V3) and `DemosAdministrator__AuthenticatorKey` (base64 of
+the authenticator seed bytes) only in a private test configuration. The
+preview is disabled by default and the public deployment continues to use
+the consultant profile. The administrator session and authenticator
+replay tracking are scoped to one process. Durable account, session and
+MFA enrollment and recovery are part of the account migration.
+
+Check the preview with the engine contract project and a production
+Next.js build. Acceptance for public parity includes newly provisioned
+lab demos, consultant and administrator role checks, account management,
+and lifecycle checks with disposable data. See the
+[consultant runbook](kubernetes/consultant/README.md) for the deployed profile.
+
 ## Demos migration sequence
 
 1. Establish the Node.js baseline in the same disconnected lab with a synthetic
