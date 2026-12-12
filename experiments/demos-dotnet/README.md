@@ -211,6 +211,21 @@ grace-period sweeps and exactly one removal after grace. The baseline uses
 synthetic timestamps, so the results establish behavior rather than runtime
 performance. Automatic expiry and real cleanup remain outside this .NET slice.
 
+## Automatic expiry for disposable fixtures
+
+The expiry worker is enabled only in fixture mode with a dedicated
+`demos_expiry` database and an allow-listed fake engine. Eligible fixtures
+get an immutable expiry and grace schedule. The worker suspends at expiry,
+waits for confirmed suspension, then starts grace. It retries removal when the
+same suspended fixture reappears and requires two separated 404 responses
+before recording deletion.
+
+The [disposable expiry runbook](kubernetes/expiry/README.md) covers the local
+PostgreSQL integration test and the separate K3s namespace. The local test
+passed, including worker restart during grace and lost responses. VM 100
+deployment is pending a guest administration session. The running Odoo demo
+remains available.
+
 ## Demos migration sequence
 
 1. Establish the Node.js baseline in the same disconnected lab with a synthetic

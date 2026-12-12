@@ -1,0 +1,146 @@
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: demos-expiry
+  name: postgres
+spec:
+  clusterIP: None
+  selector:
+    app: postgres
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  namespace: demos-expiry
+  name: postgres
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: localhost/demos-pilot-postgres:17.12-v1
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: POSTGRES_DB
+              value: demos_expiry
+            - name: POSTGRES_USER
+              value: demos_expiry
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: expiry-runtime
+                  key: database-password
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, demos_expiry, -d, demos_expiry]
+            periodSeconds: 3
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        storageClassName: local-path
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: demos-expiry
+  name: expiry-engine
+spec:
+  selector:
+    app: expiry-engine
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: demos-expiry
+  name: expiry-engine
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: expiry-engine
+  template:
+    metadata:
+      labels:
+        app: expiry-engine
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: artifacts
+          emptyDir: {sizeLimit: 32Mi}
+      containers:
+        - name: expiry-engine
+          volumeMounts:
+            - name: artifacts
+              mountPath: /tmp
+          image: localhost/demos-pilot-expiry-engine:v1
+          imagePullPolicy: Never
+          command: [node, /pilot/expiry-fixture.mjs]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: DEMOS_PILOT_CLUSTER
+              value: "1"
+            - name: DEMOS_PILOT_EXPIRY_FIXTURE
+              value: "1"
+            - name: DemosEngine__Token
+              valueFrom:
+                secretKeyRef:
+                  name: expiry-runtime
+                  key: engine-token
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            periodSeconds: 3
+          resources:
+            requests: {cpu: 50m, memory: 48Mi}
+            limits: {cpu: 500m, memory: 192Mi}

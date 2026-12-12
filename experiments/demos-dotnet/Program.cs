@@ -13,10 +13,26 @@ if (args is not [] && !(cluster && args is ["--worker" or "--migrate" or "--odoo
     throw new ArgumentException("Worker, migration and Odoo engine modes require DEMOS_PILOT_CLUSTER=1.");
 
 var odooEngine = args is ["--odoo-engine"];
-await using var database = cluster && !odooEngine ? NpgsqlDataSource.Create(
-    Environment.GetEnvironmentVariable("ConnectionStrings__Demos")
-        ?? throw new InvalidOperationException("Missing pilot database connection.")) : null;
-var queue = database is null ? null : new DemoQueue(database);
+var expiryFixture = Environment.GetEnvironmentVariable("DEMOS_PILOT_EXPIRY_FIXTURE") == "1";
+var localFixture = Environment.GetEnvironmentVariable("DEMOS_PILOT_FIXTURE_LOCAL") == "1";
+if (expiryFixture && (!cluster || odooEngine) || localFixture && !expiryFixture)
+    throw new InvalidOperationException("Expiry fixtures require the isolated cluster API, worker or migration mode.");
+
+var connectionString = cluster && !odooEngine
+    ? Environment.GetEnvironmentVariable("ConnectionStrings__Demos")
+        ?? throw new InvalidOperationException("Missing pilot database connection.")
+    : null;
+if (connectionString is not null &&
+    (new NpgsqlConnectionStringBuilder(connectionString).Database == "demos_expiry") != expiryFixture)
+    throw new InvalidOperationException("Expiry fixture mode and the demos_expiry database must be used together.");
+await using var database = connectionString is null ? null : NpgsqlDataSource.Create(connectionString);
+if (expiryFixture)
+{
+    await using var check = database!.CreateCommand("SELECT current_database()");
+    if (await check.ExecuteScalarAsync() is not "demos_expiry")
+        throw new InvalidOperationException("Unexpected expiry database.");
+}
+var queue = database is null ? null : new DemoQueue(database, expiryFixture);
 
 if (args is ["--migrate"])
 {
@@ -29,6 +45,7 @@ if (args is ["--worker"])
     var host = Host.CreateApplicationBuilder();
     host.Services.AddSingleton(queue!);
     host.Services.AddHostedService<DemoWorker>();
+    if (expiryFixture) host.Services.AddHostedService<ExpiryWorker>();
     await host.Build().RunAsync();
     return;
 }
@@ -38,7 +55,7 @@ builder.WebHost.ConfigureKestrel(server =>
 {
     if (cluster)
     {
-        server.Listen(System.Net.IPAddress.Any, 8080);
+        server.Listen(localFixture ? System.Net.IPAddress.Loopback : System.Net.IPAddress.Any, 8080);
         server.Limits.MaxRequestBodySize = 16 * 1024;
     }
     else server.ListenLocalhost(5080);
@@ -58,13 +75,29 @@ if (queue is not null)
 {
     app.MapPost("/api/pilot/demos", async Task<IResult> (PilotOrder order, CancellationToken ct) =>
     {
-        if (!order.Valid()) return Results.BadRequest();
+        if (!order.Valid() || expiryFixture && !order.Template.StartsWith("demo:expiry-pilot@", StringComparison.Ordinal)) return Results.BadRequest();
         if (!await queue.EnqueueAsync(order, ct)) return Results.Conflict();
         return Results.Accepted($"/api/pilot/demos/{order.Id}", new { order.Id });
     });
+    if (expiryFixture)
+    {
+        const string expiry = "/api/pilot/demos/{id:guid}/expiry";
+        app.MapPost(expiry, async Task<IResult> (Guid id, ExpiryRequest request, CancellationToken ct) =>
+        {
+            if (request.ExpiresAfterSeconds is < 1 or > 86400 || request.GraceSeconds is < 1 or > 86400)
+                return Results.BadRequest();
+            var (found, state) = await queue.ScheduleExpiryAsync(id, request, ct);
+            if (!found) return Results.NotFound();
+            if (state is null) return Results.Conflict();
+            return Results.Accepted($"/api/pilot/demos/{id}/expiry", state);
+        });
+        app.MapGet(expiry, async Task<IResult> (Guid id, CancellationToken ct) =>
+            await queue.FindExpiryAsync(id, ct) is { } state ? Results.Ok(state) : Results.NotFound());
+    }
     const string lifecycle = "/api/pilot/demos/{id:guid}/lifecycle";
     app.MapPost(lifecycle, async Task<IResult> (Guid id, LifecycleRequest request, CancellationToken ct) =>
     {
+        if (expiryFixture) return Results.Conflict();
         if (request.RequestId == Guid.Empty || request.Action is not ("suspend" or "resume"))
             return Results.BadRequest();
         var (found, operation) = await queue.EnqueueLifecycleAsync(id, request, ct);

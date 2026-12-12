@@ -14,7 +14,7 @@ internal sealed record PilotOrder(Guid Id, string Template, string Label)
 internal sealed record DemoState(Guid Id, string Status, int Attempts, string? Host);
 internal sealed record Claim(DemoOrder Order, string Status, int Attempt);
 
-internal sealed partial class DemoQueue(NpgsqlDataSource db)
+internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture = false)
 {
     public async Task MigrateAsync()
     {
@@ -35,7 +35,7 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db)
             );
             CREATE INDEX IF NOT EXISTS pilot_due ON pilot_demos (due_at, id)
                 WHERE status IN ('queued','provisioning');
-            """ + "\n" + LifecycleSchema, connection, transaction);
+            """ + "\n" + LifecycleSchema + (expiryFixture ? "\n" + ExpirySchema : ""), connection, transaction);
         await cmd.ExecuteNonQueryAsync();
         await transaction.CommitAsync();
     }
@@ -55,7 +55,13 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db)
 
     public async Task<DemoState?> FindAsync(Guid id, CancellationToken ct)
     {
-        await using var cmd = db.CreateCommand("""
+        await using var cmd = db.CreateCommand(expiryFixture ? """
+            SELECT CASE WHEN e.phase IS NULL OR e.phase = 'waiting' THEN d.status
+                        WHEN e.phase IN ('verifying-removal','confirming-removal') THEN 'removing'
+                        ELSE e.phase END, d.attempts, CASE WHEN e.phase <> 'deleted' OR e.phase IS NULL THEN d.host END
+            FROM pilot_demos d LEFT JOIN pilot_expiry e ON e.demo_id = d.id
+            WHERE d.id = $1
+            """ : """
             SELECT CASE WHEN l.status IN ('queued','verifying')
                         THEN CASE l.action WHEN 'suspend' THEN 'suspending' ELSE 'resuming' END
                         ELSE coalesce(l.status, d.status) END, d.attempts, d.host

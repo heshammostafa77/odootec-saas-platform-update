@@ -39,6 +39,13 @@ suspend replay preserved the ready state. The lab verification finished with
 the Odoo test still available. The Node expiry and cleanup checks used an
 offline fake engine and disposable PostgreSQL.
 
+The .NET disposable expiry worker now verifies suspension, grace, restart
+recovery, and idempotent cleanup against an isolated PostgreSQL instance and
+fake engine with synthetic files. The separate `demos-expiry` Kubernetes
+manifests and offline build scripts are in the pilot branch. VM 100 deployment
+is pending a guest administration session. The Odoo demo stayed available
+throughout the work.
+
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 
 - **PR 786 (`5c730e6`):** brings the Store up to the Demos portal: at most 3 password reset mails per account per hour

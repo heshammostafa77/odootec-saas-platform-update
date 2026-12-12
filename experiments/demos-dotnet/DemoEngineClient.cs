@@ -37,6 +37,10 @@ internal sealed class DemoEngineClient(HttpClient http, string token)
     public Task RemoveAsync(Guid id, string host, CancellationToken cancellationToken) =>
         PostAsync(DemoPath(id) + "/remove", new { confirmation = host }, TimeSpan.FromMinutes(2), cancellationToken);
 
+    // One fixture request per 15-second claim. The existing engine contract has a longer deadline.
+    public Task RemoveFixtureAsync(Guid id, string host, CancellationToken cancellationToken) =>
+        PostAsync(DemoPath(id) + "/remove", new { confirmation = host }, TimeSpan.FromSeconds(10), cancellationToken);
+
     private async Task PostAsync(string path, object body, TimeSpan timeout, CancellationToken cancellationToken)
     {
         using var request = CreateRequest(HttpMethod.Post, path, body);
