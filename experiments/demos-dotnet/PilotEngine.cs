@@ -4,6 +4,7 @@ internal sealed record PilotEngine(Uri Address, string Token)
 {
     private const string FakeEngine = "http://fake-engine.demos-pilot.svc.cluster.local:8080/";
     private const string OdooEngine = "http://odoo-engine.demos-pilot.svc.cluster.local:8080/";
+    private const string BrowserEngine = "http://odoo-engine.demos-browser.svc.cluster.local:8080/";
     private const string ExpiryEngine = "http://expiry-engine.demos-expiry.svc.cluster.local:8080/";
 
     public static PilotEngine ReadConfig(bool requireFixture = false)
@@ -11,7 +12,9 @@ internal sealed record PilotEngine(Uri Address, string Token)
         var token = Environment.GetEnvironmentVariable("DemosEngine__Token");
         var address = Environment.GetEnvironmentVariable("DemosEngine__BaseUrl");
         var fixture = Environment.GetEnvironmentVariable("DEMOS_PILOT_EXPIRY_FIXTURE") == "1";
-        var allowed = fixture
+        var browser = Environment.GetEnvironmentVariable("DEMOS_PILOT_BROWSER") == "1";
+        var allowed = browser ? !requireFixture && !fixture && address == BrowserEngine
+            : fixture
             ? address == ExpiryEngine || IsLocalFixture(address)
             : !requireFixture && address is FakeEngine or OdooEngine;
         if (!allowed || string.IsNullOrWhiteSpace(token))

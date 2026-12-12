@@ -1,5 +1,6 @@
 """Forward Odoo over authenticated VSOCK while the guest stays off IP networks."""
 
+import argparse
 import contextlib
 import hmac
 import os
@@ -7,7 +8,6 @@ from pathlib import Path
 import signal
 import socket
 import socketserver
-import sys
 import threading
 
 GUEST_CID = 180100
@@ -53,7 +53,7 @@ class GuestRequest(socketserver.BaseRequestHandler):
         try:
             self.request.settimeout(5)
             if hmac.compare_digest(read_key(self.request), self.server.key):
-                forward(self.request, socket.create_connection(("127.0.0.1", PORT), timeout=10))
+                forward(self.request, socket.create_connection(("127.0.0.1", self.server.port), timeout=10))
         except OSError:
             pass
 
@@ -63,7 +63,7 @@ class HostRequest(socketserver.BaseRequestHandler):
         with socket.socket(socket.AF_VSOCK, socket.SOCK_STREAM) as guest:
             try:
                 guest.settimeout(10)
-                guest.connect((GUEST_CID, PORT))
+                guest.connect((GUEST_CID, self.server.port))
                 guest.sendall(self.server.key)
                 forward(self.request, guest)
             except OSError:
@@ -84,27 +84,31 @@ def terminate(_signum, _frame):
 
 
 def main():
-    mode, key_path = sys.argv[1:]
-    key = bytes.fromhex(Path(key_path).read_text().strip()).hex().encode() + b"\n"
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=("guest", "host"))
+    parser.add_argument("key_path", type=Path)
+    parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--socket", default=UNIX_SOCKET, dest="unix_socket")
+    args = parser.parse_args()
+    key = bytes.fromhex(args.key_path.read_text().strip()).hex().encode() + b"\n"
     if len(key) != 65:
         raise ValueError("The browser relay key must contain 32 bytes.")
     signal.signal(signal.SIGTERM, terminate)
-    if mode == "guest":
-        server = GuestServer((socket.VMADDR_CID_ANY, PORT), GuestRequest)
-    elif mode == "host":
-        os.umask(0o177)
-        server = HostServer(UNIX_SOCKET, HostRequest)
+    if args.mode == "guest":
+        server = GuestServer((socket.VMADDR_CID_ANY, args.port), GuestRequest)
     else:
-        raise ValueError("Expected host or guest.")
+        os.umask(0o177)
+        server = HostServer(args.unix_socket, HostRequest)
     try:
         with server:
             server.key = key
+            server.port = args.port
             server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        if mode == "host":
-            Path(UNIX_SOCKET).unlink(missing_ok=True)
+        if args.mode == "host":
+            Path(args.unix_socket).unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

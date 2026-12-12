@@ -19,6 +19,12 @@ matched after the VM restart and expiry run. The QEMU guest agent now provides
 offline Proxmox administration. See the
 [expiry runbook](experiments/demos-dotnet/kubernetes/expiry/README.md).
 
+The new end-to-end browser pilot in `demos-browser` provisioned a separate
+Odoo 19 Community demo through a Chrome portal session. Chrome followed the
+launch link and signed in to `odoo_browser`. The original demo passed the
+record and attachment check, and VM 100 needed no restart. See the
+[browser runbook](experiments/demos-dotnet/kubernetes/browser/README.md).
+
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Pull `codex/proxmox-monitoring` and start with

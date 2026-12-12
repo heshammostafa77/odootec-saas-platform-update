@@ -49,6 +49,15 @@ offline guest agent responds from Proxmox. Live HMLAB release revisions matched
 the baseline. See the
 [expiry runbook](../experiments/demos-dotnet/kubernetes/expiry/README.md).
 
+Chrome verified the end-to-end Demos browser flow on VM 100 in the separate
+`demos-browser` namespace. The browser signed in, requested Odoo 19 Community,
+waited for the ready status, followed the launch link, signed in to
+`odoo_browser` and signed out of the portal. The new slot uses its own
+PostgreSQL and filestore. The original Odoo record and attachment checksum
+matched the baseline, and live HMLAB release revisions matched. No VM restart
+was needed. See the
+[browser runbook](../experiments/demos-dotnet/kubernetes/browser/README.md).
+
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 
 - **PR 786 (`5c730e6`):** brings the Store up to the Demos portal: at most 3 password reset mails per account per hour

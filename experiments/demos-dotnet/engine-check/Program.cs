@@ -55,7 +55,8 @@ async Task Expect(string name, Task<IResult> call, int status, string? phase = n
         throw new InvalidOperationException($"{name} expected HTTP {status}, received {actual}.");
     if (phase != null)
     {
-        var expected = new EngineDemo($"managed-{order.Id}", phase, "odoo-test.demos-odoo.svc.cluster.local");
+        var expected = new EngineDemo($"managed-{order.Id}", phase, cluster.Browser
+            ? "odoo-test.demos-browser.svc.cluster.local" : "odoo-test.demos-odoo.svc.cluster.local");
         if (response is not Ok<EngineDemo> ok || ok.Value != expected)
             throw new InvalidOperationException($"{name} expected the original demo in state {phase}.");
     }
@@ -156,11 +157,26 @@ cluster.Reset(Outcome.Success);
 await Expect("A new claim starts provisioning", Create(order), 200, "provisioning");
 cluster.ExpectPatches(1);
 
+// Browser mode must address only the second StatefulSet, including after a replay.
+cluster.Reset(Outcome.Success);
+cluster.Browser = true;
+engine = new OdooEngine(http, () => cluster.Token, order.Template, bearer, browser: true);
+await Expect("Browser slot is isolated", Create(order), 200, "provisioning");
+cluster.ReadyReplicas = 1;
+cluster.ActualReplicas = 1;
+cluster.ObservedGeneration = cluster.Generation;
+await Expect("Browser replay returns the browser host", Create(order), 200, "ready");
+cluster.ExpectPatches(1);
+await BrowserCheck.RunAsync(order.Template);
+
 enum Outcome { Success, LostReply, SameOrderWon, OtherOrderWon, OwnerChanged }
 
 sealed class FakeKubernetes : HttpMessageHandler
 {
-    private const string Resource = "https://kubernetes.default.svc/apis/apps/v1/namespaces/demos-odoo/statefulsets/odoo-test";
+    public bool Browser { get; set; }
+    private string Resource => Browser
+        ? "https://kubernetes.default.svc/apis/apps/v1/namespaces/demos-browser/statefulsets/odoo-test"
+        : "https://kubernetes.default.svc/apis/apps/v1/namespaces/demos-odoo/statefulsets/odoo-test";
     private const string Owner = "demos.odootec.com/order-id";
     private const string Digest = "demos.odootec.com/payload-sha256";
     private Dictionary<string, string>? annotations;

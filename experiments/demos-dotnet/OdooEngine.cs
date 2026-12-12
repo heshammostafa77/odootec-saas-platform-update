@@ -9,14 +9,17 @@ using System.Text.Json.Serialization;
 namespace Demos.Pilot;
 
 // A single preconfigured StatefulSet is both the capacity limit and the durable order record.
-internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, string template, string bearer)
+internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, string template, string bearer, bool browser = false)
 {
     private const string ServiceAccount = "/var/run/secrets/kubernetes.io/serviceaccount/";
-    private const string Resource = "/apis/apps/v1/namespaces/demos-odoo/statefulsets/odoo-test";
+    private readonly string resource = browser
+        ? "/apis/apps/v1/namespaces/demos-browser/statefulsets/odoo-test"
+        : "/apis/apps/v1/namespaces/demos-odoo/statefulsets/odoo-test";
     private const string Managed = "/api/internal/managed-saas";
     private const string Owner = "demos.odootec.com/order-id";
     private const string Digest = "demos.odootec.com/payload-sha256";
-    private const string Host = "odoo-test.demos-odoo.svc.cluster.local";
+    internal const string BrowserHost = "odoo-test.demos-browser.svc.cluster.local";
+    private readonly string host = browser ? BrowserHost : "odoo-test.demos-odoo.svc.cluster.local";
     private readonly byte[] expected = Hash("Bearer " + bearer);
     private static readonly JsonSerializerOptions Input = new(JsonSerializerDefaults.Web)
     {
@@ -55,7 +58,8 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
             throw new InvalidOperationException("Missing or invalid pilot engine settings.");
 
         // Projected service account tokens rotate during the lifetime of the process.
-        return new(client, () => File.ReadAllText(ServiceAccount + "token").Trim(), template, token);
+        return new(client, () => File.ReadAllText(ServiceAccount + "token").Trim(), template, token,
+            Environment.GetEnvironmentVariable("DEMOS_PILOT_BROWSER") == "1");
     }
 
     public void MapEndpoints(WebApplication app)
@@ -173,7 +177,7 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
 
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, HttpContent? content, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(method, Resource) { Content = content };
+        using var request = new HttpRequestMessage(method, resource) { Content = content };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", readToken());
         return await kubernetes.SendAsync(request, ct);
     }
@@ -188,7 +192,7 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
         return state;
     }
 
-    private static IResult Describe(Guid id, StatefulSet state)
+    private IResult Describe(Guid id, StatefulSet state)
     {
         var observed = state.Status?.ObservedGeneration == state.Metadata.Generation;
         var status = state.Spec.Replicas switch
@@ -197,7 +201,7 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
             1 => observed && state.Status is { ReadyReplicas: 1 } ? "ready" : "provisioning",
             _ => "failed"
         };
-        return Results.Ok(new EngineDemo($"managed-{id}", status, Host));
+        return Results.Ok(new EngineDemo($"managed-{id}", status, host));
     }
 
     private sealed record Lifecycle(string Action);

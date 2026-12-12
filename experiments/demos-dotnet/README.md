@@ -228,6 +228,15 @@ control fixture that stayed ready. The original Odoo instance passed login
 and data checks after the VM restart and expiry test. The offline guest
 agent now provides Proxmox administration while VM 100 stays without a NIC.
 
+## End-to-end browser pilot
+
+The [browser runbook](kubernetes/browser/README.md) covers the separate
+`demos-browser` namespace and browser tunnel. Chrome verified sign-in,
+submission of a new Odoo 19 Community request, the ready status, launch,
+and login to that demo on VM 100 without a reboot. The pilot has one account,
+one template and one durable order. The original Odoo demo kept its own
+storage and passed its login and attachment checks.
+
 ## Demos migration sequence
 
 1. Establish the Node.js baseline in the same disconnected lab with a synthetic
