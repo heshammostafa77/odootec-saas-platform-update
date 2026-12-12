@@ -1,0 +1,13 @@
+{
+  "name": "odootec-demos",
+  "private": true,
+  "scripts": {
+    "build": "next build && cp -R .next/static .next/standalone/.next/",
+    "start": "HOSTNAME=127.0.0.1 PORT=18480 node .next/standalone/server.js"
+  },
+  "dependencies": {
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

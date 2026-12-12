@@ -32,6 +32,13 @@ forwards. VM 100's original demo and live HMLAB passed their baseline
 checks. See the
 [two-node runbook](experiments/demos-dotnet/kubernetes/browser/README.md#deploy-on-the-isolated-hmlab-dotnet-dev-cluster).
 
+The Next.js App Router milestone passed on `hmlab-dotnet-dev` in
+`demos-next`. Chrome requested a fresh demo from a zero-replica slot,
+verified the ready status in server-rendered HTML, and signed in to
+`odoo_next`. The ASP.NET Core API and separate worker use a dedicated
+PostgreSQL queue. See the
+[Next.js runbook](experiments/demos-dotnet/kubernetes/next/README.md).
+
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Pull `codex/proxmox-monitoring` and start with

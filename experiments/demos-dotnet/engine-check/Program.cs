@@ -55,7 +55,8 @@ async Task Expect(string name, Task<IResult> call, int status, string? phase = n
         throw new InvalidOperationException($"{name} expected HTTP {status}, received {actual}.");
     if (phase != null)
     {
-        var expected = new EngineDemo($"managed-{order.Id}", phase, cluster.Browser
+        var expected = new EngineDemo($"managed-{order.Id}", phase, cluster.NextPortal
+            ? "odoo-test.demos-next.svc.cluster.local" : cluster.Browser
             ? "odoo-test.demos-browser.svc.cluster.local" : "odoo-test.demos-odoo.svc.cluster.local");
         if (response is not Ok<EngineDemo> ok || ok.Value != expected)
             throw new InvalidOperationException($"{name} expected the original demo in state {phase}.");
@@ -169,12 +170,27 @@ await Expect("Browser replay returns the browser host", Create(order), 200, "rea
 cluster.ExpectPatches(1);
 await BrowserCheck.RunAsync(order.Template);
 
+cluster.Reset(Outcome.Success);
+cluster.Browser = false;
+cluster.NextPortal = true;
+engine = new OdooEngine(http, () => cluster.Token, order.Template, bearer, nextPortal: true);
+await Expect("Next slot is isolated", Create(order), 200, "provisioning");
+cluster.ReadyReplicas = 1;
+cluster.ActualReplicas = 1;
+cluster.ObservedGeneration = cluster.Generation;
+await Expect("Next replay returns the Next host", Create(order), 200, "ready");
+cluster.ExpectPatches(1);
+await NextCheck.RunAsync(order.Template);
+
 enum Outcome { Success, LostReply, SameOrderWon, OtherOrderWon, OwnerChanged }
 
 sealed class FakeKubernetes : HttpMessageHandler
 {
     public bool Browser { get; set; }
-    private string Resource => Browser
+    public bool NextPortal { get; set; }
+    private string Resource => NextPortal
+        ? "https://kubernetes.default.svc/apis/apps/v1/namespaces/demos-next/statefulsets/odoo-test"
+        : Browser
         ? "https://kubernetes.default.svc/apis/apps/v1/namespaces/demos-browser/statefulsets/odoo-test"
         : "https://kubernetes.default.svc/apis/apps/v1/namespaces/demos-odoo/statefulsets/odoo-test";
     private const string Owner = "demos.odootec.com/order-id";

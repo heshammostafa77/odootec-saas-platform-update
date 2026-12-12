@@ -9,17 +9,20 @@ using System.Text.Json.Serialization;
 namespace Demos.Pilot;
 
 // A single preconfigured StatefulSet is both the capacity limit and the durable order record.
-internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, string template, string bearer, bool browser = false)
+internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, string template, string bearer, bool browser = false, bool nextPortal = false)
 {
     private const string ServiceAccount = "/var/run/secrets/kubernetes.io/serviceaccount/";
-    private readonly string resource = browser
+    private readonly string resource = nextPortal
+        ? "/apis/apps/v1/namespaces/demos-next/statefulsets/odoo-test"
+        : browser
         ? "/apis/apps/v1/namespaces/demos-browser/statefulsets/odoo-test"
         : "/apis/apps/v1/namespaces/demos-odoo/statefulsets/odoo-test";
     private const string Managed = "/api/internal/managed-saas";
     private const string Owner = "demos.odootec.com/order-id";
     private const string Digest = "demos.odootec.com/payload-sha256";
     internal const string BrowserHost = "odoo-test.demos-browser.svc.cluster.local";
-    private readonly string host = browser ? BrowserHost : "odoo-test.demos-odoo.svc.cluster.local";
+    internal const string NextHost = "odoo-test.demos-next.svc.cluster.local";
+    private readonly string host = nextPortal ? NextHost : browser ? BrowserHost : "odoo-test.demos-odoo.svc.cluster.local";
     private readonly byte[] expected = Hash("Bearer " + bearer);
     private static readonly JsonSerializerOptions Input = new(JsonSerializerDefaults.Web)
     {
@@ -59,7 +62,8 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
 
         // Projected service account tokens rotate during the lifetime of the process.
         return new(client, () => File.ReadAllText(ServiceAccount + "token").Trim(), template, token,
-            Environment.GetEnvironmentVariable("DEMOS_PILOT_BROWSER") == "1");
+            Environment.GetEnvironmentVariable("DEMOS_PILOT_BROWSER") == "1",
+            Environment.GetEnvironmentVariable("DEMOS_PILOT_NEXT") == "1");
     }
 
     public void MapEndpoints(WebApplication app)

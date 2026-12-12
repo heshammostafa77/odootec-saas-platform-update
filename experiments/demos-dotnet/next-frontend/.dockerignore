@@ -1,0 +1,5 @@
+*
+!package*.json
+!next.config.mjs
+!app/
+!app/**

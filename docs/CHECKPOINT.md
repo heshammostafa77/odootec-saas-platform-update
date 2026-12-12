@@ -68,6 +68,15 @@ checksum matched the baseline. Live HMLAB release revisions matched.
 See the
 [two-node runbook](../experiments/demos-dotnet/kubernetes/browser/README.md#deploy-on-the-isolated-hmlab-dotnet-dev-cluster).
 
+The `demos-next` namespace on `hmlab-dotnet-dev` runs the Next.js App
+Router frontend, ASP.NET Core API and .NET worker on VM 131. Chrome
+requested an Odoo demo from an empty slot, verified server-rendered status,
+and signed in to `odoo_next` through the laptop forwards. The database
+held one ready order. The earlier development-cluster demo, VM 100's
+configuration and original Odoo data, and live HMLAB release revisions
+matched their baselines. See the
+[Next.js runbook](../experiments/demos-dotnet/kubernetes/next/README.md).
+
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 
 - **PR 786 (`5c730e6`):** brings the Store up to the Demos portal: at most 3 password reset mails per account per hour

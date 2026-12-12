@@ -243,6 +243,14 @@ Kubernetes API is on VM 130. Chrome used laptop-local port forwards to
 provision and sign in to a fresh Odoo database. See the
 [two-node lab runbook](kubernetes/browser/README.md#deploy-on-the-isolated-hmlab-dotnet-dev-cluster).
 
+## Next.js Demos milestone
+
+The [Next.js runbook](kubernetes/next/README.md) covers the separate
+`demos-next` installation on `hmlab-dotnet-dev`. Chrome verified server
+rendering, a fresh request through the ASP.NET Core API, and sign-in to
+the provisioned `odoo_next` database from the laptop. The API and worker
+share durable order state through PostgreSQL.
+
 ## Demos migration sequence
 
 1. Establish the Node.js baseline in the same disconnected lab with a synthetic
