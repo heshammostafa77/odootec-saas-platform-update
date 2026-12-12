@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+test -s /relay/main.cf
+test -s /relay/senders
+test -s /tls/tls.crt
+test -s /tls/tls.key
+test -s /upstream/sasl_passwd
+install -m 0644 /relay/main.cf /etc/postfix/main.cf
+sed -i 's/^smtp[[:space:]]\+inet[[:space:]]\+/2525      inet  /' /etc/postfix/master.cf
+if [ ! -d /var/spool/postfix/private ]; then
+    cp -a /opt/postfix-spool/. /var/spool/postfix/
+fi
+exec /usr/sbin/postfix start-fg

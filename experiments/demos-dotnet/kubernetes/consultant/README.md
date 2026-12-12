@@ -231,3 +231,9 @@ the sender and signup domain have been confirmed and delivery tested.
 A newly approved account can sign in and see its own list. Fresh demo
 requests for those accounts need separate provisioning capacity and a
 gateway route before the request button can appear.
+
+For real external delivery, the [ERPUnity Postfix candidate](mail-relay/README.md)
+provides a private STARTTLS submission endpoint and an authenticated
+upstream delivery path. Its Linux image is staged on VM 131, and the
+deployment defaults to zero replicas until the upstream and credentials
+are configured.
