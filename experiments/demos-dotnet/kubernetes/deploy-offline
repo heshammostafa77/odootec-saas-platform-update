@@ -1,0 +1,71 @@
+#!/bin/sh
+set -eu
+
+test "$(hostname -s)" = demos-dotnet-pilot
+kube() {
+  /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"
+}
+server=$(kube config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+case "$server" in
+  https://127.0.0.1:6443|https://localhost:6443|https://192.0.2.100:6443) ;;
+  *) printf 'Unexpected Kubernetes endpoint\n' >&2; exit 1 ;;
+esac
+report() { printf '%s\n' "$1" >/dev/ttyS0; }
+report DEMOS_PILOT_K8S=STARTING
+attempt=0
+until kube get --raw=/readyz >/dev/null 2>&1; do
+  attempt=$((attempt + 1))
+  test "$attempt" -lt 45
+  sleep 2
+done
+kube wait --for=condition=Ready node/demos-dotnet-pilot --timeout=120s
+kube -n kube-system rollout status deployment/coredns --timeout=120s
+kube -n kube-system rollout status deployment/local-path-provisioner --timeout=120s
+
+seed=$(blkid -L cidata)
+mkdir -p /mnt/demos-k8s-seed
+mount -o ro "$seed" /mnt/demos-k8s-seed
+trap 'cd / && umount /mnt/demos-k8s-seed' EXIT
+cd /mnt/demos-k8s-seed
+sha256sum --check workload.sha256
+for image in postgres.tar fake-engine.tar dotnet.tar; do
+  /usr/local/bin/k3s ctr -n k8s.io images import "$image"
+done
+report DEMOS_PILOT_IMAGES=IMPORTED
+
+kube apply -f namespace.yaml
+pilot() { kube -n demos-pilot "$@"; }
+if ! pilot get secret pilot-runtime >/dev/null 2>&1; then
+  umask 077
+  credentials=$(mktemp)
+  password=$(openssl rand -hex 32)
+  token=$(openssl rand -hex 32)
+  {
+    printf 'database-password=%s\n' "$password"
+    printf 'database-connection=Host=postgres.demos-pilot.svc.cluster.local;Port=5432;Database=demos;Username=demos;Password=%s;SSL Mode=Disable;Timeout=5\n' "$password"
+    printf 'engine-token=%s\n' "$token"
+  } >"$credentials"
+  if ! pilot create secret generic pilot-runtime --from-env-file="$credentials"; then
+    rm -f "$credentials"
+    exit 1
+  fi
+  rm -f "$credentials"
+  unset token password
+fi
+pilot apply -f infrastructure.yaml
+pilot rollout status statefulset/postgres --timeout=180s
+pilot rollout status deployment/fake-engine --timeout=120s
+pilot apply -f migration.yaml
+pilot wait --for=condition=Complete job/demos-schema-v1 --timeout=140s
+report DEMOS_PILOT_DATABASE=MIGRATED
+ready_orders=$(pilot exec postgres-0 -- psql -U demos -d demos -Atqc   "select count(*) from pilot_demos where status = 'ready'")
+report "DEMOS_PILOT_EXISTING_READY=$ready_orders"
+pilot apply -f dotnet.yaml
+pilot rollout status deployment/demos-api --timeout=120s
+pilot rollout status deployment/demos-worker --timeout=120s
+pilot get pods -o custom-columns='NAME:.metadata.name,PHASE:.status.phase,NODE:.spec.nodeName'
+report DEMOS_PILOT_WORKLOADS=READY
+PYTHONUNBUFFERED=1 python3 verify-pilot.py
+if systemctl is-enabled --quiet demos-dotnet-pilot.service; then
+  systemctl disable --now demos-dotnet-pilot.service
+fi

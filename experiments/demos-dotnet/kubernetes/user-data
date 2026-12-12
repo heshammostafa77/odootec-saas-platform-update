@@ -1,0 +1,24 @@
+#cloud-config
+preserve_hostname: true
+ssh_pwauth: false
+disable_root: true
+ssh_deletekeys: false
+package_update: false
+package_upgrade: false
+output: {all: '| tee -a /var/log/cloud-init-output.log'}
+runcmd:
+  - |
+    set -eu
+    seed=$(blkid -L cidata)
+    mkdir -p /mnt/demos-k8s-seed
+    mount -o ro "$seed" /mnt/demos-k8s-seed
+    install -m 0755 /mnt/demos-k8s-seed/deploy-offline /usr/local/sbin/deploy-demos-k8s-pilot
+    umount /mnt/demos-k8s-seed
+    /usr/local/sbin/deploy-demos-k8s-pilot >/var/log/demos-k8s-pilot.log 2>&1 && result=0 || result=$?
+    grep -E 'DEMOS_PILOT_|Error from server|error:|Error |timed out|failed|^NAME ' /var/log/demos-k8s-pilot.log | tail -20 >/dev/ttyS0 || true
+    if [ "$result" -eq 0 ]; then
+      echo DEMOS_PILOT_K8S=VERIFIED >/dev/ttyS0
+    else
+      echo DEMOS_PILOT_K8S=FAILED >/dev/ttyS0
+    fi
+    exit "$result"

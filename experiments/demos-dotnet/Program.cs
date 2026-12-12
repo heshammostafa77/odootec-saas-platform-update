@@ -1,4 +1,5 @@
 using Demos.Pilot;
+using Npgsql;
 
 if (args is ["--verify-engine-contract", var address])
 {
@@ -7,10 +8,53 @@ if (args is ["--verify-engine-contract", var address])
     return;
 }
 
-var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.ConfigureKestrel(server => server.ListenLocalhost(5080));
+var cluster = Environment.GetEnvironmentVariable("DEMOS_PILOT_CLUSTER") == "1";
+if (args is not [] && !(cluster && args is ["--worker" or "--migrate"]))
+    throw new ArgumentException("Worker and migration modes require DEMOS_PILOT_CLUSTER=1.");
+
+await using var database = cluster ? NpgsqlDataSource.Create(
+    Environment.GetEnvironmentVariable("ConnectionStrings__Demos")
+        ?? throw new InvalidOperationException("Missing pilot database connection.")) : null;
+var queue = database is null ? null : new DemoQueue(database);
+
+if (args is ["--migrate"])
+{
+    await queue!.MigrateAsync();
+    return;
+}
+
+if (args is ["--worker"])
+{
+    var host = Host.CreateApplicationBuilder();
+    host.Services.AddSingleton(queue!);
+    host.Services.AddHostedService<DemoWorker>();
+    await host.Build().RunAsync();
+    return;
+}
+
+var builder = WebApplication.CreateBuilder();
+builder.WebHost.ConfigureKestrel(server =>
+{
+    if (cluster)
+    {
+        server.Listen(System.Net.IPAddress.Any, 8080);
+        server.Limits.MaxRequestBodySize = 16 * 1024;
+    }
+    else server.ListenLocalhost(5080);
+});
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 app.MapHealthChecks("/healthz");
+if (queue is not null)
+{
+    app.MapPost("/api/pilot/demos", async Task<IResult> (PilotOrder order, CancellationToken ct) =>
+    {
+        if (!order.Valid()) return Results.BadRequest();
+        if (!await queue.EnqueueAsync(order, ct)) return Results.Conflict();
+        return Results.Accepted($"/api/pilot/demos/{order.Id}", new { order.Id });
+    });
+    app.MapGet("/api/pilot/demos/{id:guid}", async Task<IResult> (Guid id, CancellationToken ct) =>
+        await queue.FindAsync(id, ct) is { } demo ? Results.Ok(demo) : Results.NotFound());
+}
 await app.RunAsync();

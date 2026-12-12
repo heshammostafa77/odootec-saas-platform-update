@@ -5,7 +5,8 @@
 The `codex/demos-dotnet` branch starts the .NET migration in
 [`experiments/demos-dotnet`](experiments/demos-dotnet/README.md). The pilot VM
 100 runs on `hmlab2` with no Proxmox NIC. The build and synthetic engine
-contract check are independent of the serving portal releases.
+contract check are independent of the serving portal releases. The API, worker,
+PostgreSQL and synthetic engine now run inside its own K3s cluster.
 
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of

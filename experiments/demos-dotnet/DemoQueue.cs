@@ -1,0 +1,98 @@
+using System.Text.RegularExpressions;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace Demos.Pilot;
+
+internal sealed record PilotOrder(Guid Id, string Template, string Label)
+{
+    public bool Valid() => Id != Guid.Empty &&
+        Template is not null && Regex.IsMatch(Template, @"\Ademo:[a-z][a-z0-9-]{1,30}@[a-f0-9]{40}\z") &&
+        Label is not null && Regex.IsMatch(Label, @"\A[a-z0-9][a-z0-9-]{1,28}[a-z0-9]\z");
+}
+
+internal sealed record DemoState(Guid Id, string Status, int Attempts, string? Host);
+internal sealed record Claim(DemoOrder Order, string Status, int Attempt);
+
+internal sealed class DemoQueue(NpgsqlDataSource db)
+{
+    public async Task MigrateAsync()
+    {
+        await using var connection = await db.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using var cmd = new NpgsqlCommand("""
+            SELECT pg_advisory_xact_lock(64148012);
+            CREATE TABLE IF NOT EXISTS pilot_demos (
+                id uuid PRIMARY KEY,
+                template text NOT NULL,
+                label text NOT NULL,
+                status text NOT NULL DEFAULT 'queued'
+                    CHECK (status IN ('queued','provisioning','ready','failed')),
+                host text,
+                attempts integer NOT NULL DEFAULT 0,
+                due_at timestamptz NOT NULL DEFAULT now(),
+                CHECK (status <> 'ready' OR host IS NOT NULL)
+            );
+            CREATE INDEX IF NOT EXISTS pilot_due ON pilot_demos (due_at, id)
+                WHERE status IN ('queued','provisioning');
+            """, connection, transaction);
+        await cmd.ExecuteNonQueryAsync();
+        await transaction.CommitAsync();
+    }
+
+    public async Task<bool> EnqueueAsync(PilotOrder order, CancellationToken ct)
+    {
+        await using var cmd = db.CreateCommand("""
+            INSERT INTO pilot_demos (id, template, label) VALUES ($1, $2, $3)
+            ON CONFLICT (id) DO UPDATE SET id = EXCLUDED.id
+            WHERE pilot_demos.template = EXCLUDED.template AND pilot_demos.label = EXCLUDED.label
+            """);
+        cmd.Parameters.AddWithValue(order.Id);
+        cmd.Parameters.AddWithValue(order.Template);
+        cmd.Parameters.AddWithValue(order.Label);
+        return await cmd.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    public async Task<DemoState?> FindAsync(Guid id, CancellationToken ct)
+    {
+        await using var cmd = db.CreateCommand("SELECT status, attempts, host FROM pilot_demos WHERE id = $1");
+        cmd.Parameters.AddWithValue(id);
+        await using var row = await cmd.ExecuteReaderAsync(ct);
+        return await row.ReadAsync(ct)
+            ? new(id, row.GetString(0), row.GetInt32(1), row.IsDBNull(2) ? null : row.GetString(2))
+            : null;
+    }
+
+    // due_at is the lease deadline during a claim. A crash leaves the order reclaimable.
+    public async Task<Claim?> ClaimAsync(CancellationToken ct)
+    {
+        await using var cmd = db.CreateCommand("""
+            UPDATE pilot_demos SET attempts = attempts + 1, due_at = now() + interval '15 seconds'
+            WHERE id = (
+                SELECT id FROM pilot_demos WHERE status IN ('queued','provisioning') AND due_at <= now()
+                ORDER BY due_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+            )
+            RETURNING id, template, label, status, attempts
+            """);
+        await using var row = await cmd.ExecuteReaderAsync(ct);
+        if (!await row.ReadAsync(ct)) return null;
+        var order = new DemoOrder(row.GetGuid(0), row.GetString(1), "Synthetic Demo", "pilot@example.test", row.GetString(2));
+        return new(order, row.GetString(3), row.GetInt32(4));
+    }
+
+    // Each claim increments attempts atomically. Late replies cannot overwrite a newer claim.
+    public async Task FinishAsync(Claim claim, string status, string? host, int delaySeconds, CancellationToken ct)
+    {
+        await using var cmd = db.CreateCommand("""
+            UPDATE pilot_demos SET status = $3, host = $4, due_at = now() + make_interval(secs => $5)
+            WHERE id = $1 AND attempts = $2 AND due_at > clock_timestamp() AND status = $6
+            """);
+        cmd.Parameters.AddWithValue(claim.Order.Id);
+        cmd.Parameters.AddWithValue(claim.Attempt);
+        cmd.Parameters.AddWithValue(status);
+        cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)host ?? DBNull.Value);
+        cmd.Parameters.AddWithValue(delaySeconds);
+        cmd.Parameters.AddWithValue(claim.Status);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+}

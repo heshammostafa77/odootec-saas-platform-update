@@ -14,6 +14,12 @@ the response. After a reboot, the pilot returned HTTP 200 and the K3s node
 and CoreDNS reported ready. Proxmox confirmed the VM has no NIC. Existing
 HMLAB Helm release revisions were verified separately.
 
+The next isolated slice deployed the .NET API, separate worker, PostgreSQL
+and a synthetic engine inside the VM 100 K3s namespace `demos-pilot`. Verified
+a previous ready order after VM reboot, a lost-response worker restart
+with two create requests and one synthetic instance, and a terminal 422
+without retry. No actual Odoo workload was provisioned.
+
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 
 - **PR 786 (`5c730e6`):** brings the Store up to the Demos portal: at most 3 password reset mails per account per hour

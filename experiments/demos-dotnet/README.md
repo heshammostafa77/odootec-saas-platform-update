@@ -46,6 +46,45 @@ default route terminates at a dummy
 interface inside the guest. The API bootstrap service is loopback-only and
 runs under systemd.
 
+## Kubernetes provisioning slice
+
+The `demos-pilot` namespace contains the ASP.NET API, separate .NET worker,
+PostgreSQL with a local persistent volume, and the existing Node fake engine
+wrapped for fault injection. Pilot workloads use internal services and default-deny
+network policies. Their base image digests are recorded in
+[`kubernetes/images.lock`](kubernetes/images.lock). There is no ingress or
+external image pull. The deployment script checks the guest hostname and the
+K3s API endpoint before creating resources.
+
+Build Linux amd64 image archives using the .NET 10 SDK and Crane 0.22.1:
+
+```sh
+sh experiments/demos-dotnet/kubernetes/build-images.sh /tmp/demos-pilot-images
+```
+
+For an offline install, put the archives, `deploy-offline`, `verify-pilot.py`,
+the four Kubernetes manifests, and the workload `user-data` and `meta-data`
+from `kubernetes/` on a new NoCloud ISO labeled `cidata`. Include
+`vm/network-config` and a SHA-256 manifest named `workload.sha256` covering
+those files and archives. Attach the ISO to VM 100 alone. Record a fresh
+instance ID for a later deployment to rerun cloud-init. See the serial console
+for stage markers and `/var/log/demos-k8s-pilot.log` inside VM 100 for the
+deployment log. PostgreSQL credentials are generated inside the guest.
+
+The smoke test submits the same immutable order twice, checks that a changed
+request with the same ID returns HTTP 409, and stops the original worker after
+the fake engine accepts the request and holds the response. It checks for a new
+worker pod, the original order reaching `ready`, two engine create requests,
+one synthetic instance, and a terminal HTTP 422 that does not retry. This
+slice exercises in-cluster DNS, PostgreSQL, and restart recovery. The fake
+engine does not create an actual Odoo workload.
+
+Verified on VM 100 on 2026-12-12. PostgreSQL retained one ready order across
+a VM reboot. In the fresh run, the replacement worker reached ready after
+three claims, two create requests and one synthetic instance. The terminal
+422 failed after one claim. Verification completed with the VM still running
+and no Proxmox network adapter.
+
 ## Demos migration sequence
 
 1. Establish the Node.js baseline in the same disconnected lab with a synthetic
