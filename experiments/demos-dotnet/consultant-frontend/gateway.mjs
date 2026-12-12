@@ -1,4 +1,4 @@
-import { publicHost as lab } from './public-host.mjs'
+import { publicHost as lab, slotPorts } from './public-host.mjs'
 import { createServer, request } from 'node:http'
 import { pathToFileURL } from 'node:url'
 
@@ -87,9 +87,9 @@ export function gateway(slot, port, api, upstream) {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const api = process.env.API_INTERNAL_URL || 'http://127.0.0.1:18581'
-  for (const [slot, port] of [['a', 18569], ['b', 18570]]) {
+  for (const [slot, port] of slotPorts) {
     gateway(slot, port, api, {
-      hostname: 'odoo-' + slot + '.demos-consultant.svc.cluster.local', port: 8069
+      hostname: 'odoo-' + slot + '.' + (process.env.CONSULTANT_NAMESPACE || 'demos-consultant') + '.svc.cluster.local', port: 8069
     }).listen(port, process.env.GATEWAY_BIND || '127.0.0.1')
   }
 }

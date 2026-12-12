@@ -115,7 +115,7 @@ if (odooEngine)
 }
 if (consultant)
 {
-    ConsultantPortal.Map(app, queue!.FindOwnedAsync, queue!.EnqueueOwnedAsync, administrator, registration);
+    ConsultantPortal.Map(app, queue!.FindOwnedAsync, queue!.EnqueueOwnedAsync, administrator, registration, queue);
     await app.RunAsync();
     return;
 }

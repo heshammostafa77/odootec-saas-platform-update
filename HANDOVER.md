@@ -67,6 +67,11 @@ activation needs an ERPUnity SMTP sender. New consultant demo provisioning
 needs capacity separate from the two fixed slots. See the
 [registration runbook](experiments/demos-dotnet/kubernetes/consultant/README.md#consultant-registration-and-approval-candidate).
 
+The private ERPUnity capacity preview provisioned two real Odoo instances
+for newly approved consultants on VM 131. Chrome verified sign-in to each
+separate database, reciprocal access denial, repeat-request reuse and a
+full-pool rejection. See the [capacity preview](experiments/demos-dotnet/kubernetes/consultant/README.md#private-capacity-preview).
+
 ERPUnity Postfix and Dovecot run on isolated worker VM 131. Private delivery,
 IMAPS and the public FortiGate SMTP route passed verification. Cloudflare
 has the lab MX. Brevo TLS and SMTP authentication passed from the mail pod.

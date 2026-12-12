@@ -35,13 +35,14 @@ export default function Portal({ session, order, registrationEnabled }) {
         headers: { 'content-type': 'application/json' },
         body: data && JSON.stringify(data)
       })
-      if (response.ok || (response.status === 401 && action !== 'login') || response.status === 409)
+      if (response.ok || (response.status === 401 && action !== 'login'))
         return location.replace('/')
-      const result = response.status === 403 ? await response.json().catch(() => null) : null
-      setError(result?.status === 'pending' ? 'Your account is waiting for administrator approval.' :
+      const result = [403, 409].includes(response.status) ? await response.json().catch(() => null) : null
+      if (response.status === 409 && !result?.error) return location.replace('/')
+      setError(result?.error ?? (result?.status === 'pending' ? 'Your account is waiting for administrator approval.' :
         result?.status === 'unverified' ? 'Verify your work email before signing in.' :
         result?.status === 'declined' ? 'Your access request was declined.' :
-        response.status === 401 ? 'Check your email and password.' : 'Could not complete your request. Try again.')
+        response.status === 401 ? 'Check your email and password.' : 'Could not complete your request. Try again.'))
     } catch {
       setError('Connection lost. Please try again.')
     }

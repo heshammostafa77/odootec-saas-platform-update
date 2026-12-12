@@ -5,6 +5,8 @@ import runpy
 import shutil
 import tempfile
 
+from render_https import CAPACITY_DOTNET_VERSION, CAPACITY_NAMESPACE
+
 HERE = Path(__file__).resolve().parent
 NEXT = runpy.run_path(str(HERE.parent / "next" / "render.py"))
 replace_once = NEXT["replace_once"]
@@ -75,7 +77,52 @@ def render(directory):
         shutil.copytree(stage, directory)
 
 
+def render_capacity(directory):
+    """Render the isolated queue, worker, engine and two additional slots."""
+    def scope(text):
+        return text.replace("demos-consultant", CAPACITY_NAMESPACE)
+
+    def capacity_slots(text):
+        for previous, added in zip(SLOTS, ("c", "d")):
+            for prefix in ("odoo-", "odoo_consultant_", "consultant-"):
+                text = text.replace(prefix + previous, prefix + added)
+        return text
+
+    def dotnet_image(text):
+        return text.replace("localhost/demos-pilot-dotnet:consultant-v1",
+                            f"localhost/demos-pilot-dotnet:{CAPACITY_DOTNET_VERSION}")
+
+    with tempfile.TemporaryDirectory() as temp:
+        stage = Path(temp) / "stage"
+        render(stage)
+        directory.mkdir()
+        for filename in ("namespace.yaml", "queue.yaml", "db-init.sh", "odoo-template.txt"):
+            (directory / filename).write_text(scope((stage / filename).read_text()))
+        (directory / "odoo.yaml").write_text(capacity_slots(scope((stage / "odoo.yaml").read_text())))
+        for previous, added in zip(SLOTS, ("c", "d")):
+            (directory / f"odoo-{added}.py").write_text(
+                capacity_slots(scope((stage / f"odoo-{previous}.py").read_text())))
+        source_policies = (stage / "policies.yaml").read_text()
+        cutoff = "\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n" \
+                 "  namespace: demos-consultant\n  name: next-to-api-and-dns"
+        (directory / "policies.yaml").write_text(capacity_slots(scope(source_policies.split(cutoff, 1)[0])) + "\n")
+        engine = dotnet_image(capacity_slots(scope((stage / "engine.yaml").read_text())))
+        engine = replace_once(engine, '            - {name: DEMOS_PILOT_CONSULTANT, value: "1"}',
+                              '            - {name: DEMOS_PILOT_CONSULTANT, value: "1"}\n'
+                              '            - {name: DemosEngine__RegisteredCapacity, value: "1"}\n'
+                              f'            - {{name: DemosEngine__ConsultantNamespace, value: {CAPACITY_NAMESPACE}}}')
+        (directory / "engine.yaml").write_text(engine)
+        worker = dotnet_image(scope((stage / "dotnet.yaml").read_text().rsplit("\n---\n", 1)[-1]))
+        worker = replace_once(worker, '            - name: DemosEngine__BaseUrl',
+                              f'            - {{name: DemosEngine__ConsultantNamespace, value: {CAPACITY_NAMESPACE}}}\n'
+                              '            - name: DemosEngine__BaseUrl')
+        (directory / "worker.yaml").write_text(worker)
+        (directory / "migration.yaml").write_text(dotnet_image(scope((stage / "migration.yaml").read_text())))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="new directory outside the repository")
-    render(parser.parse_args().directory)
+    parser.add_argument("--capacity-preview", action="store_true", help="render the private capacity fixture")
+    args = parser.parse_args()
+    (render_capacity if args.capacity_preview else render)(args.directory)

@@ -6,7 +6,8 @@ import tempfile
 import unittest
 
 from render import HERE, render
-from render_https import API, EDGE, GATEWAY, PORTAL, PORTAL_DOMAIN, administrator_migration, objects
+from render_https import (API, CAPACITY_NAMESPACE, EDGE, GATEWAY, PORTAL, PORTAL_DOMAIN,
+                          administrator_migration, capacity_preview, objects)
 
 
 class ConsultantRenderTest(unittest.TestCase):
@@ -56,6 +57,18 @@ class ConsultantRenderTest(unittest.TestCase):
         self.assertEqual(migration["metadata"]["name"], "erpunity-registration-schema-v1")
         with self.assertRaises(ValueError):
             objects(registration=True)
+
+    def test_capacity_preview_stays_private_and_only_routes_new_slots(self):
+        items = capacity_preview()
+        self.assertEqual({item["metadata"]["namespace"] for item in items}, {CAPACITY_NAMESPACE})
+        self.assertTrue(all(item["spec"].get("type", "ClusterIP") == "ClusterIP"
+                            for item in items if item["kind"] == "Service"))
+        policies = {item["metadata"]["name"]: item["spec"] for item in items if item["kind"] == "NetworkPolicy"}
+        self.assertEqual({port["port"] for port in policies["https-gateway-ingress"]["ingress"][0]["ports"]},
+                         {18571, 18572})
+        self.assertEqual({peer["podSelector"]["matchLabels"]["app"]
+                          for peer in policies["https-gateway-egress"]["egress"][1]["to"]}, {"odoo-c", "odoo-d"})
+        self.assertNotIn("https-edge-hmlab2-ingress", policies)
 
     def test_administrator_schema_job_has_only_database_credentials(self):
         job = administrator_migration()

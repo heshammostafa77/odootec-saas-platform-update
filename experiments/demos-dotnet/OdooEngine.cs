@@ -9,14 +9,14 @@ using System.Text.Json.Serialization;
 namespace Demos.Pilot;
 
 // Each preconfigured StatefulSet is both the capacity limit and the durable order record.
-internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, string template, string bearer, bool browser = false, bool nextPortal = false, bool consultant = false)
+internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, string template, string bearer, bool browser = false, bool nextPortal = false, bool consultant = false,
+    string consultantNamespace = "demos-consultant", bool registeredCapacity = false)
 {
     private const string ServiceAccount = "/var/run/secrets/kubernetes.io/serviceaccount/";
     internal static readonly Guid ConsultantAId = new("81fa07d0-1cd0-49ec-a008-b93d4b5d1b90");
     internal static readonly Guid ConsultantBId = new("96c55032-c305-4807-a6b2-ca739a2904eb");
     internal const string ConsultantAHost = "odoo-a.demos-consultant.svc.cluster.local";
     internal const string ConsultantBHost = "odoo-b.demos-consultant.svc.cluster.local";
-    private const string ConsultantResources = "/apis/apps/v1/namespaces/demos-consultant/statefulsets/";
     private readonly string defaultResource = nextPortal
         ? "/apis/apps/v1/namespaces/demos-next/statefulsets/odoo-test"
         : browser
@@ -69,7 +69,8 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
         return new(client, () => File.ReadAllText(ServiceAccount + "token").Trim(), template, token,
             Environment.GetEnvironmentVariable("DEMOS_PILOT_BROWSER") == "1",
             Environment.GetEnvironmentVariable("DEMOS_PILOT_NEXT") == "1",
-            Environment.GetEnvironmentVariable("DEMOS_PILOT_CONSULTANT") == "1");
+            Environment.GetEnvironmentVariable("DEMOS_PILOT_CONSULTANT") == "1",
+            ConsultantCapacity.Namespace(), ConsultantCapacity.Enabled);
     }
 
     public void MapEndpoints(WebApplication app)
@@ -100,7 +101,9 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
             return Results.UnprocessableEntity();
 
         if (consultant && !((order.Id == ConsultantAId && order.CustomerEmail == "consultant-a@example.test") ||
-                            (order.Id == ConsultantBId && order.CustomerEmail == "consultant-b@example.test")))
+                            (order.Id == ConsultantBId && order.CustomerEmail == "consultant-b@example.test") ||
+                            (registeredCapacity && ConsultantCapacity.RegisteredSlot(order.Id) is not null &&
+                             order.CustomerEmail is not ("consultant-a@example.test" or "consultant-b@example.test"))))
             return Results.UnprocessableEntity();
 
         var digest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(order, Input)));
@@ -138,9 +141,11 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
         var host = defaultHost;
         if (consultant)
         {
-            if (id == ConsultantAId) (resource, host) = (ConsultantResources + "odoo-a", ConsultantAHost);
-            else if (id == ConsultantBId) (resource, host) = (ConsultantResources + "odoo-b", ConsultantBHost);
-            else return Results.NotFound();
+            var slot = id == ConsultantAId ? "a" : id == ConsultantBId ? "b" :
+                registeredCapacity ? ConsultantCapacity.RegisteredSlot(id)?.Name : null;
+            if (slot is null) return Results.NotFound();
+            resource = $"/apis/apps/v1/namespaces/{consultantNamespace}/statefulsets/odoo-{slot}";
+            host = $"odoo-{slot}.{consultantNamespace}.svc.cluster.local";
         }
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(7));

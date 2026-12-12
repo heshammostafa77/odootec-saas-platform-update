@@ -1,13 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { createServer } from 'node:https'
-import { publicHost } from './public-host.mjs'
+import { publicHost, slotPorts } from './public-host.mjs'
 
 const host = publicHost ?? 'demos-lab.erpunity.com'
 const routes = new Map([
   [host, {hostname: 'demos-consultant-https', port: 3000}],
-  ['a.' + host, {hostname: 'demos-gateway-https', port: 18569}],
-  ['b.' + host, {hostname: 'demos-gateway-https', port: 18570}],
+  ...slotPorts.map(([slot, port]) => [slot + '.' + host, {hostname: 'demos-gateway-https', port}]),
 ])
 const hopHeaders = ['connection', 'keep-alive', 'proxy-connection', 'proxy-authorization',
   'proxy-authenticate', 'te', 'trailer', 'transfer-encoding', 'upgrade']

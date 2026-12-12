@@ -16,11 +16,14 @@ internal sealed record Claim(DemoOrder Order, string Status, int Attempt);
 
 internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture = false, bool consultant = false)
 {
-    // Only the dedicated consultant database accepts these two preassigned orders.
     private static string ConsultantSchema => $"""
-        ALTER TABLE pilot_demos ADD COLUMN IF NOT EXISTS owner_email text NOT NULL
+        ALTER TABLE pilot_demos ADD COLUMN IF NOT EXISTS owner_email text NOT NULL;
+        ALTER TABLE pilot_demos DROP CONSTRAINT IF EXISTS pilot_demos_owner_email_check;
+        ALTER TABLE pilot_demos ADD CONSTRAINT pilot_demos_owner_email_check
             CHECK ((owner_email = 'consultant-a@example.test' AND id = '{OdooEngine.ConsultantAId}')
-                OR (owner_email = 'consultant-b@example.test' AND id = '{OdooEngine.ConsultantBId}'));
+                OR (owner_email = 'consultant-b@example.test' AND id = '{OdooEngine.ConsultantBId}')
+                OR (owner_email NOT IN ('consultant-a@example.test', 'consultant-b@example.test')
+                    AND id IN ('{ConsultantCapacity.Registered[0].OrderId}', '{ConsultantCapacity.Registered[1].OrderId}')));
         CREATE UNIQUE INDEX IF NOT EXISTS consultant_owner ON pilot_demos(owner_email);
         """ + "\n" + AdministratorSessionStore.Schema + "\n" + ConsultantAccounts.Schema;
 
@@ -61,6 +64,52 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
         cmd.Parameters.AddWithValue(order.Label);
         cmd.Parameters.AddWithValue(owner);
         return await cmd.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    public async Task<bool> EnqueueRegisteredAsync(string owner, string template, CancellationToken ct)
+    {
+        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        // Keep slot selection and insertion in the same transaction. The next
+        // statement reads fresh state after a concurrent requester commits.
+        await using (var guard = new NpgsqlCommand("SELECT pg_advisory_xact_lock(64148013)", connection, transaction))
+            await guard.ExecuteNonQueryAsync(ct);
+        await using var cmd = new NpgsqlCommand("""
+            WITH existing AS (SELECT 1 FROM pilot_demos WHERE owner_email = $1),
+            allocation AS (
+                INSERT INTO pilot_demos (id, template, label, owner_email)
+                SELECT slot.id, $2, 'odoo-test', $1
+                FROM (VALUES ($3::uuid, 1), ($4::uuid, 2)) AS slot(id, priority)
+                WHERE NOT EXISTS (SELECT 1 FROM pilot_demos d WHERE d.id = slot.id)
+                  AND NOT EXISTS (SELECT 1 FROM existing)
+                  AND EXISTS (SELECT 1 FROM pilot_consultants WHERE email = $1 AND status = 'active')
+                ORDER BY slot.priority LIMIT 1
+                RETURNING id
+            )
+            SELECT EXISTS (SELECT 1 FROM existing UNION ALL SELECT 1 FROM allocation)
+            """, connection, transaction);
+        cmd.Parameters.AddWithValue(owner);
+        cmd.Parameters.AddWithValue(template);
+        cmd.Parameters.AddWithValue(ConsultantCapacity.Registered[0].OrderId);
+        cmd.Parameters.AddWithValue(ConsultantCapacity.Registered[1].OrderId);
+        var allocated = (bool)(await cmd.ExecuteScalarAsync(ct))!;
+        await transaction.CommitAsync(ct);
+        return allocated;
+    }
+
+    public async Task<DemoState?> FindRegisteredAsync(string owner, CancellationToken ct)
+    {
+        await using var cmd = db.CreateCommand("""
+            SELECT id, status, attempts, host FROM pilot_demos
+            WHERE owner_email = $1 AND id IN ($2, $3)
+            """);
+        cmd.Parameters.AddWithValue(owner);
+        cmd.Parameters.AddWithValue(ConsultantCapacity.Registered[0].OrderId);
+        cmd.Parameters.AddWithValue(ConsultantCapacity.Registered[1].OrderId);
+        await using var row = await cmd.ExecuteReaderAsync(ct);
+        return await row.ReadAsync(ct)
+            ? new(row.GetGuid(0), row.GetString(1), row.GetInt32(2), row.IsDBNull(3) ? null : row.GetString(3))
+            : null;
     }
 
     public async Task<DemoState?> FindOwnedAsync(string owner, Guid id, CancellationToken ct)

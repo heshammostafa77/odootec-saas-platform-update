@@ -1,9 +1,9 @@
-import { publicHost as lab } from '../public-host.mjs'
+import { publicHost as lab, slotPorts } from '../public-host.mjs'
 const backend = process.env.API_INTERNAL_URL || 'http://127.0.0.1:18581'
 export const authority = lab ?? '127.0.0.1:18580'
 export const origin = (lab ? 'https://' : 'http://') + authority
 export const launchUrls = lab
-  ? ['https://a.' + lab + '/web/login', 'https://b.' + lab + '/web/login']
+  ? slotPorts.map(([slot]) => 'https://' + slot + '.' + lab + '/web/login')
   : ['http://127.0.0.1:18569/web/login', 'http://127.0.0.1:18570/web/login']
 export const validId = id => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
 

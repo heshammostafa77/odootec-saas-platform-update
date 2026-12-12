@@ -14,11 +14,15 @@ internal static class ConsultantPortal
 
     internal static void Map(WebApplication app, Func<string, Guid, CancellationToken, Task<DemoState?>> find,
         Func<string, PilotOrder, CancellationToken, Task<bool>> enqueue, AdministratorPortal? administrator = null,
-        ConsultantRegistration? registration = null)
+        ConsultantRegistration? registration = null, DemoQueue? queue = null)
     {
         var publicHost = Environment.GetEnvironmentVariable("CONSULTANT_PUBLIC_HOST");
         if (publicHost is not (null or "demos-lab.erpunity.com" or "portal.demos.dev.erpunity.com"))
             throw new InvalidOperationException("Unsupported consultant public host.");
+        var capacity = ConsultantCapacity.Enabled;
+        if (capacity && (registration is null || queue is null || publicHost != AdministratorPortal.PublicHost))
+            throw new InvalidOperationException("Registered capacity requires the ERPUnity registration profile.");
+        var clusterNamespace = ConsultantCapacity.Namespace();
         var origin = publicHost == null ? "http://127.0.0.1:18580" : $"https://{publicHost}";
         CookieOptions SessionCookie() => new()
         {
@@ -37,8 +41,8 @@ internal static class ConsultantPortal
         }
 
         Account[] accounts = [
-            Create("a", OdooEngine.ConsultantAId, OdooEngine.ConsultantAHost, 18569),
-            Create("b", OdooEngine.ConsultantBId, OdooEngine.ConsultantBHost, 18570)
+            Create("a", OdooEngine.ConsultantAId, $"odoo-a.{clusterNamespace}.svc.cluster.local", 18569),
+            Create("b", OdooEngine.ConsultantBId, $"odoo-b.{clusterNamespace}.svc.cluster.local", 18570)
         ];
         if (CryptographicOperations.FixedTimeEquals(accounts[0].PasswordHash, accounts[1].PasswordHash))
             throw new InvalidOperationException("Consultants require separate passwords.");
@@ -65,12 +69,22 @@ internal static class ConsultantPortal
         {
             if (id != account.Order.Id || await find(account.Email, id, ct) is not { } state || state.Id != id)
                 return null;
-            return new(id, state.Status switch
-            {
-                "queued" or "provisioning" => state.Status,
-                "ready" when state.Host == account.Host => "ready",
-                _ => "unavailable"
-            });
+            return View(state, account.Host);
+        }
+
+        static OrderView View(DemoState state, string expectedHost) => new(state.Id, state.Status switch
+        {
+            "queued" or "provisioning" => state.Status,
+            "ready" when state.Host == expectedHost => "ready",
+            _ => "unavailable"
+        });
+
+        async Task<(OrderView? Order, string? Slot)> RegisteredOrder(string email, CancellationToken ct)
+        {
+            if (capacity && await queue!.FindRegisteredAsync(email, ct) is { } state &&
+                ConsultantCapacity.RegisteredSlot(state.Id) is { } slot)
+                return (View(state, slot.Host(clusterNamespace)), slot.Name);
+            return (null, null);
         }
 
         app.Use(async (context, next) =>
@@ -151,54 +165,63 @@ internal static class ConsultantPortal
 
         app.MapPost("/api/request", async Task<IResult> (HttpRequest request, CancellationToken ct) =>
         {
-            if (Authenticate(request) is not { } account)
-                return await Registered(request, ct) is null
-                    ? Results.Unauthorized() : Results.Conflict(new { error = "New demo provisioning is unavailable." });
-            return await enqueue(account.Email, account.Order, ct) ? Results.NoContent() : Results.Conflict();
+            if (Authenticate(request) is { } account)
+                return await enqueue(account.Email, account.Order, ct) ? Results.NoContent() : Results.Conflict();
+            if (await Registered(request, ct) is not { } email) return Results.Unauthorized();
+            if (!capacity) return Results.Conflict(new { error = "New demo provisioning is unavailable." });
+            return await queue!.EnqueueRegisteredAsync(email, template, ct)
+                ? Results.NoContent() : Results.Conflict(new { error = "All demo slots are in use." });
         });
 
-        async Task<OrderView[]> Orders(Account account, CancellationToken ct) =>
-            await Owned(account, account.Order.Id, ct) is { } order ? [order] : [];
+        async Task<(string? Email, OrderView? Order, string? Slot, int? Port, bool CanRequest)> Session(
+            HttpRequest request, CancellationToken ct)
+        {
+            if (Authenticate(request) is { } account)
+                return (account.Email, await Owned(account, account.Order.Id, ct), account.Slot, account.Port, true);
+            if (await Registered(request, ct) is not { } email)
+                return (null, null, null, null, false);
+            var (order, slot) = await RegisteredOrder(email, ct);
+            return (email, order, slot, null, capacity);
+        }
 
         app.MapGet("/api/session", async Task<IResult> (HttpRequest request, CancellationToken ct) =>
         {
-            if (Authenticate(request) is not { } account)
-                return await Registered(request, ct) is { } email
-                    ? Results.Ok(new { email, status = "new", orders = Array.Empty<OrderView>(), canRequest = false })
-                    : Results.Unauthorized();
-            var orders = await Orders(account, ct);
-            return Results.Ok(new { account.Email, status = orders.SingleOrDefault()?.Status ?? "new", orders });
+            var session = await Session(request, ct);
+            if (session.Email is null) return Results.Unauthorized();
+            OrderView[] orders = session.Order is { } order ? [order] : [];
+            return Results.Ok(new { email = session.Email, status = session.Order?.Status ?? "new",
+                orders, canRequest = session.CanRequest });
         });
 
         app.MapGet("/api/orders", async Task<IResult> (HttpRequest request, CancellationToken ct) =>
         {
-            if (Authenticate(request) is not { } account)
-                return await Registered(request, ct) is null ? Results.Unauthorized() : Results.Ok(Array.Empty<OrderView>());
-            return Results.Ok(await Orders(account, ct));
+            var session = await Session(request, ct);
+            OrderView[] orders = session.Order is { } order ? [order] : [];
+            return session.Email is null ? Results.Unauthorized() : Results.Ok(orders);
         });
 
         const string detail = "/api/orders/{id:guid}";
         app.MapGet(detail, async Task<IResult> (Guid id, HttpRequest request, CancellationToken ct) =>
         {
-            if (Authenticate(request) is not { } account)
-                return await Registered(request, ct) is null ? Results.Unauthorized() : Results.NotFound();
-            return await Owned(account, id, ct) is { } order ? Results.Ok(order) : Results.NotFound();
+            var session = await Session(request, ct);
+            if (session.Email is null) return Results.Unauthorized();
+            return session.Order is { } order && order.Id == id ? Results.Ok(order) : Results.NotFound();
         });
         app.MapGet(detail + "/launch", async Task<IResult> (Guid id, HttpRequest request, CancellationToken ct) =>
         {
-            if (Authenticate(request) is not { } account)
-                return await Registered(request, ct) is null ? Results.Unauthorized() : Results.NotFound();
-            if (await Owned(account, id, ct) is not { } order) return Results.NotFound();
+            var session = await Session(request, ct);
+            if (session.Email is null) return Results.Unauthorized();
+            if (session.Order is not { } order || order.Id != id) return Results.NotFound();
             if (order.Status != "ready") return Results.Conflict();
             return Results.Redirect(publicHost == null
-                ? $"http://127.0.0.1:{account.Port}/web/login"
-                : $"https://{account.Slot}.{publicHost}/web/login");
+                ? $"http://127.0.0.1:{session.Port}/web/login"
+                : $"https://{session.Slot}.{publicHost}/web/login");
         });
         app.MapGet("/api/access/{slot}", async Task<IResult> (string slot, HttpRequest request, CancellationToken ct) =>
         {
-            if (Authenticate(request) is not { } account)
-                return await Registered(request, ct) is null ? Results.Unauthorized() : Results.NotFound();
-            return slot == account.Slot && await Owned(account, account.Order.Id, ct) is { Status: "ready" }
+            var session = await Session(request, ct);
+            if (session.Email is null) return Results.Unauthorized();
+            return slot == session.Slot && session.Order is { Status: "ready" }
                 ? Results.NoContent() : Results.NotFound();
         });
     }

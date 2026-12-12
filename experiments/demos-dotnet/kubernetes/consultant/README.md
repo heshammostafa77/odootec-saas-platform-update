@@ -237,9 +237,8 @@ Configure a dedicated SMTP sender that supports STARTTLS and scope
 the API pod's egress to that endpoint. Leave registration disabled until
 the sender and signup domain have been confirmed and delivery tested.
 
-A newly approved account can sign in and see its own list. Fresh demo
-requests for those accounts need separate provisioning capacity and a
-gateway route before the request button can appear.
+The [private capacity preview](#private-capacity-preview) adds two slots
+for newly approved consultants and verifies both launch and isolation.
 
 The [ERPUnity lab mail server](mailserver/README.md) hosts the notification
 mailbox and provides private STARTTLS submission. The inbound SMTP path
@@ -247,3 +246,44 @@ and MX are ready. Brevo TLS and SMTP authentication passed from the mail
 pod. External delivery and portal integration require separate verification.
 The [relay-only candidate](mail-relay/README.md) documents the earlier
 submission-only deployment.
+
+
+## Private capacity preview
+
+The capacity profile reserves slots C and D for approved registrations. The
+database serializes allocation, preserves the legacy owner/order constraints,
+and returns the same order on a repeat request. The engine role in the
+preview can read or patch only the two preview StatefulSets. Each runs its own
+Odoo database and filestore. The two fixture URLs are served through a
+laptop-local port forward with a certificate for the fixture and a fresh browser
+profile. This profile has no public ingress.
+
+Generate the private infrastructure and HTTPS app manifests with the existing
+renderers. Run these from the repository root.
+
+```sh
+python3 -B experiments/demos-dotnet/kubernetes/consultant/render.py \
+  --capacity-preview /tmp/erpunity-capacity-manifests
+python3 -B experiments/demos-dotnet/kubernetes/consultant/render_https.py \
+  --hostname portal.demos.dev.erpunity.com --capacity-preview > /tmp/erpunity-capacity-https.json
+```
+
+Use only `erpunity-consultant-capacity` on `hmlab-dotnet-dev`. Stage the
+capacity image tags rendered in the manifests on VM 131. Create the isolated
+namespace and policies, the fixture credentials using the Secret keys referenced
+in the manifests, and the fixed-template ConfigMap from the rendered template.
+For slots C and D, create the database-init and runtime ConfigMaps using the
+rendered `db-init.sh` and slot-specific Python files. Start the queue database,
+run the migration, then start the engine, worker, browser services and the two
+slot databases. Keep both Odoo StatefulSets at zero replicas until a request.
+The private edge uses a certificate covering the portal and its C and D hosts.
+
+On VM 131, two accounts were approved through the private administrator UI
+after MFA and requested demos concurrently from separate Chrome sessions.
+Both Odoo instances started from zero replicas. Each consultant opened and
+signed in to their assigned database. Requests for the other consultant's
+detail, launch link, and direct Odoo host all returned HTTP 404. A repeat
+request reused the first consultant's order, and a third approved account
+received the full-capacity message and no order. The existing fixed-slot
+workloads stayed ready. The preview does not publish routes or enable public
+registration.

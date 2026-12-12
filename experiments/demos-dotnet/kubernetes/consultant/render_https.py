@@ -15,6 +15,9 @@ ADMIN_VERSION = "consultant-admin-v1"
 ADMIN_SECRET = "erpunity-administrator"
 REGISTRATION_VERSION = "consultant-registration-v1"
 REGISTRATION_SECRET = "erpunity-consultant-registration"
+CAPACITY_NAMESPACE = "erpunity-consultant-capacity"
+CAPACITY_VERSION = "consultant-capacity-v1"
+CAPACITY_DOTNET_VERSION = "consultant-capacity-v2"
 
 
 def resource(kind, name, spec):
@@ -179,6 +182,47 @@ def objects(domain=LAB, node_port=False, administrator=False, registration=False
     return items
 
 
+
+def capacity_preview():
+    """Render the private browser services for the two-slot capacity fixture."""
+    items = objects(PORTAL_DOMAIN, registration=True)
+    for item in items:
+        metadata = item["metadata"]
+        metadata["namespace"] = CAPACITY_NAMESPACE
+        name = metadata["name"]
+        spec = item["spec"]
+        if item["kind"] == "Deployment":
+            container, = spec["template"]["spec"]["containers"]
+            family = "dotnet" if name == API else "next"
+            version = CAPACITY_DOTNET_VERSION if name == API else CAPACITY_VERSION
+            container["image"] = f"localhost/demos-pilot-{family}:{version}"
+            if name == API:
+                container["env"].extend([
+                    env("DemosEngine__RegisteredCapacity", "1"),
+                    env("DemosEngine__ConsultantNamespace", CAPACITY_NAMESPACE),
+                ])
+            else:
+                container["env"].extend([
+                    env("CONSULTANT_REGISTERED_CAPACITY", "1"),
+                    env("CONSULTANT_NAMESPACE", CAPACITY_NAMESPACE),
+                ])
+            if name == GATEWAY:
+                container["ports"].extend({"containerPort": port} for port in (18571, 18572))
+        elif item["kind"] == "Service" and name == GATEWAY:
+            spec["ports"].extend({"name": f"tcp-{port}", "port": port} for port in (18571, 18572))
+        elif name == "https-gateway-ingress":
+            spec["ingress"] = [allow("from", [EDGE], 18571, 18572)]
+        elif name == "https-gateway-egress":
+            spec["egress"][1] = allow("to", ["odoo-c", "odoo-d"], 8069)
+        elif name == "https-edge-egress":
+            spec["egress"][1] = allow("to", [GATEWAY], 18571, 18572)
+        elif name in ("https-odoo-a-ingress", "https-odoo-b-ingress"):
+            slot = "c" if name == "https-odoo-a-ingress" else "d"
+            metadata["name"] = f"https-odoo-{slot}-ingress"
+            spec["podSelector"]["matchLabels"]["app"] = f"odoo-{slot}"
+    return items
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hostname", choices=(LAB, PORTAL_DOMAIN), default=LAB)
@@ -188,13 +232,17 @@ if __name__ == "__main__":
     profiles.add_argument("--administrator-migration", action="store_true", help="print only the schema Job")
     profiles.add_argument("--registration", action="store_true", help="use the consultant registration images")
     profiles.add_argument("--registration-migration", action="store_true", help="print only the registration schema Job")
+    profiles.add_argument("--capacity-preview", action="store_true", help="render private capacity fixture services")
     args = parser.parse_args()
-    if any((args.administrator, args.administrator_migration, args.registration, args.registration_migration)) and args.hostname != PORTAL_DOMAIN:
+    if args.capacity_preview and args.node_port:
+        parser.error("the capacity preview is private")
+    if any((args.capacity_preview, args.administrator, args.administrator_migration, args.registration, args.registration_migration)) and args.hostname != PORTAL_DOMAIN:
         parser.error("the selected profile requires --hostname " + PORTAL_DOMAIN)
     manifest = administrator_migration(registration=args.registration_migration) if (
         args.administrator_migration or args.registration_migration
     ) else {
         "apiVersion": "v1", "kind": "List",
-        "items": objects(args.hostname, args.node_port, administrator=args.administrator, registration=args.registration),
+        "items": capacity_preview() if args.capacity_preview else objects(
+            args.hostname, args.node_port, administrator=args.administrator, registration=args.registration),
     }
     print(json.dumps(manifest, indent=2))

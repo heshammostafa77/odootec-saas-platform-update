@@ -51,7 +51,7 @@ async function proxy(request, { params }) {
         return new Response(null, { status: 502, headers })
       headers.set('location', location)
     }
-    const returnBody = !post && response.ok || action.startsWith('registration') || action === 'login' && response.status === 403
+    const returnBody = !post && response.ok || action.startsWith('registration') || action === 'login' && response.status === 403 || action === 'request' && response.status === 409
     if (returnBody && response.headers.get('content-type')?.startsWith('application/json'))
       return Response.json(await response.json(), { headers, status: response.status })
     return new Response(null, { status: response.status, headers })
