@@ -251,6 +251,13 @@ rendering, a fresh request through the ASP.NET Core API, and sign-in to
 the provisioned `odoo_next` database from the laptop. The API and worker
 share durable order state through PostgreSQL.
 
+## Next.js consultant ownership
+
+The [consultant runbook](kubernetes/consultant/README.md) covers the
+`demos-consultant` deployment on `hmlab-dotnet-dev`. Two separate Chrome
+profiles each requested and signed in to an Odoo demo. The portal and
+gateway rejected access to the other consultant's details and Odoo URL.
+
 ## Demos migration sequence
 
 1. Establish the Node.js baseline in the same disconnected lab with a synthetic

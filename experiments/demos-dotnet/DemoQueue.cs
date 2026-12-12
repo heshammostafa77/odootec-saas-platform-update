@@ -14,8 +14,16 @@ internal sealed record PilotOrder(Guid Id, string Template, string Label)
 internal sealed record DemoState(Guid Id, string Status, int Attempts, string? Host);
 internal sealed record Claim(DemoOrder Order, string Status, int Attempt);
 
-internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture = false)
+internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture = false, bool consultant = false)
 {
+    // Only the dedicated consultant database accepts these two preassigned orders.
+    private static string ConsultantSchema => $"""
+        ALTER TABLE pilot_demos ADD COLUMN IF NOT EXISTS owner_email text NOT NULL
+            CHECK ((owner_email = 'consultant-a@example.test' AND id = '{OdooEngine.ConsultantAId}')
+                OR (owner_email = 'consultant-b@example.test' AND id = '{OdooEngine.ConsultantBId}'));
+        CREATE UNIQUE INDEX IF NOT EXISTS consultant_owner ON pilot_demos(owner_email);
+        """;
+
     public async Task MigrateAsync()
     {
         await using var connection = await db.OpenConnectionAsync();
@@ -35,9 +43,37 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
             );
             CREATE INDEX IF NOT EXISTS pilot_due ON pilot_demos (due_at, id)
                 WHERE status IN ('queued','provisioning');
-            """ + "\n" + LifecycleSchema + (expiryFixture ? "\n" + ExpirySchema : ""), connection, transaction);
+            """ + "\n" + LifecycleSchema + (consultant ? "\n" + ConsultantSchema : "") + (expiryFixture ? "\n" + ExpirySchema : ""), connection, transaction);
         await cmd.ExecuteNonQueryAsync();
         await transaction.CommitAsync();
+    }
+
+    public async Task<bool> EnqueueOwnedAsync(string owner, PilotOrder order, CancellationToken ct)
+    {
+        await using var cmd = db.CreateCommand("""
+            INSERT INTO pilot_demos (id, template, label, owner_email) VALUES ($1, $2, $3, $4)
+            ON CONFLICT (id) DO UPDATE SET id = EXCLUDED.id
+            WHERE pilot_demos.owner_email = EXCLUDED.owner_email
+              AND pilot_demos.template = EXCLUDED.template AND pilot_demos.label = EXCLUDED.label
+            """);
+        cmd.Parameters.AddWithValue(order.Id);
+        cmd.Parameters.AddWithValue(order.Template);
+        cmd.Parameters.AddWithValue(order.Label);
+        cmd.Parameters.AddWithValue(owner);
+        return await cmd.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    public async Task<DemoState?> FindOwnedAsync(string owner, Guid id, CancellationToken ct)
+    {
+        await using var cmd = db.CreateCommand("""
+            SELECT status, attempts, host FROM pilot_demos WHERE owner_email = $1 AND id = $2
+            """);
+        cmd.Parameters.AddWithValue(owner);
+        cmd.Parameters.AddWithValue(id);
+        await using var row = await cmd.ExecuteReaderAsync(ct);
+        return await row.ReadAsync(ct)
+            ? new(id, row.GetString(0), row.GetInt32(1), row.IsDBNull(2) ? null : row.GetString(2))
+            : null;
     }
 
     public async Task<bool> EnqueueAsync(PilotOrder order, CancellationToken ct)
@@ -89,10 +125,11 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
                 ORDER BY due_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
             )
             RETURNING id, template, label, status, attempts
-            """);
+            """ + (consultant ? ", owner_email" : ""));
         await using var row = await cmd.ExecuteReaderAsync(ct);
         if (!await row.ReadAsync(ct)) return null;
-        var order = new DemoOrder(row.GetGuid(0), row.GetString(1), "Synthetic Demo", "pilot@example.test", row.GetString(2));
+        var order = new DemoOrder(row.GetGuid(0), row.GetString(1), "Synthetic Demo",
+            consultant ? row.GetString(5) : "pilot@example.test", row.GetString(2));
         return new(order, row.GetString(3), row.GetInt32(4));
     }
 

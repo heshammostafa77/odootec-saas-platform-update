@@ -77,6 +77,15 @@ configuration and original Odoo data, and live HMLAB release revisions
 matched their baselines. See the
 [Next.js runbook](../experiments/demos-dotnet/kubernetes/next/README.md).
 
+The consultant milestone ran in `demos-consultant` on `hmlab-dotnet-dev`.
+Separate Chrome profiles requested and opened their own Odoo instances.
+Each profile saw one order, received HTTP 404 for the other consultant's
+details, launch and direct gateway, and received HTTP 401 on its own
+gateway after portal logout. Both Odoo instances have separate credentials,
+database PVCs and filestore PVCs. Earlier lab demos, VM 100 and live HMLAB
+matched their baselines. See the
+[consultant runbook](../experiments/demos-dotnet/kubernetes/consultant/README.md).
+
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 
 - **PR 786 (`5c730e6`):** brings the Store up to the Demos portal: at most 3 password reset mails per account per hour

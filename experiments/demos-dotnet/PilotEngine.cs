@@ -4,6 +4,7 @@ internal sealed record PilotEngine(Uri Address, string Token)
 {
     private const string FakeEngine = "http://fake-engine.demos-pilot.svc.cluster.local:8080/";
     private const string OdooEngine = "http://odoo-engine.demos-pilot.svc.cluster.local:8080/";
+    private const string ConsultantEngine = "http://odoo-engine.demos-consultant.svc.cluster.local:8080/";
     private const string NextEngine = "http://odoo-engine.demos-next.svc.cluster.local:8080/";
     private const string BrowserEngine = "http://odoo-engine.demos-browser.svc.cluster.local:8080/";
     private const string ExpiryEngine = "http://expiry-engine.demos-expiry.svc.cluster.local:8080/";
@@ -15,7 +16,9 @@ internal sealed record PilotEngine(Uri Address, string Token)
         var fixture = Environment.GetEnvironmentVariable("DEMOS_PILOT_EXPIRY_FIXTURE") == "1";
         var browser = Environment.GetEnvironmentVariable("DEMOS_PILOT_BROWSER") == "1";
         var nextPortal = Environment.GetEnvironmentVariable("DEMOS_PILOT_NEXT") == "1";
-        var allowed = nextPortal ? !requireFixture && !fixture && !browser && address == NextEngine
+        var consultant = Environment.GetEnvironmentVariable("DEMOS_PILOT_CONSULTANT") == "1";
+        var allowed = consultant ? !requireFixture && !fixture && !browser && !nextPortal && address == ConsultantEngine
+            : nextPortal ? !requireFixture && !fixture && !browser && address == NextEngine
             : browser ? !requireFixture && !fixture && address == BrowserEngine
             : fixture
             ? address == ExpiryEngine || IsLocalFixture(address)

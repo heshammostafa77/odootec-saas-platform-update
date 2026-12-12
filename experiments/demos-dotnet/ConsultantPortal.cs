@@ -1,0 +1,141 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Demos.Pilot;
+
+// One active session and one durable demo per consultant in this single-replica pilot.
+internal static class ConsultantPortal
+{
+    private const string Cookie = "demos_consultant";
+    private sealed record Login(string? Email, string? Password);
+    private sealed record Account(string Email, byte[] PasswordHash, PilotOrder Order, string Slot, string Host, int Port);
+    private sealed record OrderView(Guid Id, string Status);
+    private static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
+
+    internal static void Map(WebApplication app, Func<string, Guid, CancellationToken, Task<DemoState?>> find,
+        Func<string, PilotOrder, CancellationToken, Task<bool>> enqueue)
+    {
+        var template = Environment.GetEnvironmentVariable("DemosEngine__Template") ?? "";
+        Account Create(string slot, Guid id, string host, int port)
+        {
+            var password = Environment.GetEnvironmentVariable("DemosConsultant__Password" + slot.ToUpperInvariant());
+            var order = new PilotOrder(id, template, "odoo-test");
+            if (password is not { Length: >= 16 } || string.IsNullOrWhiteSpace(password) || !order.Valid())
+                throw new InvalidOperationException("Missing consultant credentials or template.");
+            return new($"consultant-{slot}@example.test", Hash(password), order, slot, host, port);
+        }
+
+        Account[] accounts = [
+            Create("a", OdooEngine.ConsultantAId, OdooEngine.ConsultantAHost, 18569),
+            Create("b", OdooEngine.ConsultantBId, OdooEngine.ConsultantBHost, 18570)
+        ];
+        if (CryptographicOperations.FixedTimeEquals(accounts[0].PasswordHash, accounts[1].PasswordHash))
+            throw new InvalidOperationException("Consultants require separate passwords.");
+
+        var sessions = new Dictionary<Account, (byte[] Hash, DateTimeOffset Expires)>();
+        var lifetime = TimeSpan.FromHours(1);
+        Account? Authenticate(HttpRequest request, bool logout = false)
+        {
+            var hash = Hash(request.Cookies[Cookie] ?? "");
+            lock (sessions)
+            {
+                foreach (var account in accounts)
+                {
+                    if (!sessions.TryGetValue(account, out var session) || session.Expires <= DateTimeOffset.UtcNow ||
+                        !CryptographicOperations.FixedTimeEquals(session.Hash, hash)) continue;
+                    if (logout) sessions.Remove(account);
+                    return account;
+                }
+                return null;
+            }
+        }
+
+        async Task<OrderView?> Owned(Account account, Guid id, CancellationToken ct)
+        {
+            if (id != account.Order.Id || await find(account.Email, id, ct) is not { } state || state.Id != id)
+                return null;
+            return new(id, state.Status switch
+            {
+                "queued" or "provisioning" => state.Status,
+                "ready" when state.Host == account.Host => "ready",
+                _ => "unavailable"
+            });
+        }
+
+        app.Use(async (context, next) =>
+        {
+            var request = context.Request;
+            if (request.Path == "/healthz") { await next(); return; }
+            context.Response.Headers.CacheControl = "no-store";
+            if (request.Host.Value is not ("demos-api:8080" or "127.0.0.1:18581") ||
+                HttpMethods.IsPost(request.Method) && request.Headers.Origin != "http://127.0.0.1:18580")
+            {
+                context.Response.StatusCode = 403;
+                return;
+            }
+            await next();
+        });
+
+        app.MapPost("/api/login", IResult (Login login, HttpResponse response) =>
+        {
+            var account = accounts.SingleOrDefault(a => a.Email == login.Email);
+            if (account == null || !CryptographicOperations.FixedTimeEquals(account.PasswordHash, Hash(login.Password ?? "")))
+                return Results.Unauthorized();
+            var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            lock (sessions) sessions[account] = (Hash(token), DateTimeOffset.UtcNow + lifetime);
+            response.Cookies.Append(Cookie, token, new CookieOptions
+            {
+                HttpOnly = true, SameSite = SameSiteMode.Strict, Path = "/", MaxAge = lifetime
+            });
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/logout", IResult (HttpContext context) =>
+        {
+            if (Authenticate(context.Request, logout: true) == null) return Results.Unauthorized();
+            context.Response.Cookies.Delete(Cookie, new CookieOptions { Path = "/" });
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/request", async Task<IResult> (HttpRequest request, CancellationToken ct) =>
+        {
+            if (Authenticate(request) is not { } account) return Results.Unauthorized();
+            return await enqueue(account.Email, account.Order, ct) ? Results.NoContent() : Results.Conflict();
+        });
+
+        async Task<OrderView[]> Orders(Account account, CancellationToken ct) =>
+            await Owned(account, account.Order.Id, ct) is { } order ? [order] : [];
+
+        app.MapGet("/api/session", async Task<IResult> (HttpRequest request, CancellationToken ct) =>
+        {
+            if (Authenticate(request) is not { } account) return Results.Unauthorized();
+            var orders = await Orders(account, ct);
+            return Results.Ok(new { account.Email, status = orders.SingleOrDefault()?.Status ?? "new", orders });
+        });
+
+        app.MapGet("/api/orders", async Task<IResult> (HttpRequest request, CancellationToken ct) =>
+        {
+            if (Authenticate(request) is not { } account) return Results.Unauthorized();
+            return Results.Ok(await Orders(account, ct));
+        });
+
+        const string detail = "/api/orders/{id:guid}";
+        app.MapGet(detail, async Task<IResult> (Guid id, HttpRequest request, CancellationToken ct) =>
+        {
+            if (Authenticate(request) is not { } account) return Results.Unauthorized();
+            return await Owned(account, id, ct) is { } order ? Results.Ok(order) : Results.NotFound();
+        });
+        app.MapGet(detail + "/launch", async Task<IResult> (Guid id, HttpRequest request, CancellationToken ct) =>
+        {
+            if (Authenticate(request) is not { } account) return Results.Unauthorized();
+            if (await Owned(account, id, ct) is not { } order) return Results.NotFound();
+            return order.Status == "ready" ? Results.Redirect($"http://127.0.0.1:{account.Port}/web/login") : Results.Conflict();
+        });
+        app.MapGet("/api/access/{slot}", async Task<IResult> (string slot, HttpRequest request, CancellationToken ct) =>
+        {
+            if (Authenticate(request) is not { } account) return Results.Unauthorized();
+            return slot == account.Slot && await Owned(account, account.Order.Id, ct) is { Status: "ready" }
+                ? Results.NoContent() : Results.NotFound();
+        });
+    }
+}

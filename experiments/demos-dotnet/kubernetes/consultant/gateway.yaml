@@ -1,0 +1,53 @@
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: demos-consultant
+  name: demos-gateway
+spec:
+  selector: {app: demos-gateway}
+  ports:
+    - {name: slot-a, port: 18569, protocol: TCP}
+    - {name: slot-b, port: 18570, protocol: TCP}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: demos-consultant
+  name: demos-gateway
+spec:
+  replicas: 1
+  minReadySeconds: 5
+  selector:
+    matchLabels: {app: demos-gateway}
+  template:
+    metadata:
+      labels: {app: demos-gateway}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: hmlab-dotnet-w01}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: gateway
+          command: [node, /app/gateway.mjs]
+          image: localhost/demos-pilot-next:consultant-v1
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          env:
+            - {name: DEMOS_PILOT_CONSULTANT, value: "1"}
+            - {name: GATEWAY_BIND, value: "0.0.0.0"}
+            - {name: API_INTERNAL_URL, value: "http://demos-api:8080"}
+          ports:
+            - {containerPort: 18569}
+            - {containerPort: 18570}
+          readinessProbe:
+            httpGet: {path: /healthz, port: 18569}
+            periodSeconds: 3
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 384Mi}

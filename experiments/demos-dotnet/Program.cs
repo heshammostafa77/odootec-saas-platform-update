@@ -16,6 +16,9 @@ var odooEngine = args is ["--odoo-engine"];
 var expiryFixture = Environment.GetEnvironmentVariable("DEMOS_PILOT_EXPIRY_FIXTURE") == "1";
 var browser = Environment.GetEnvironmentVariable("DEMOS_PILOT_BROWSER") == "1";
 var nextPortal = Environment.GetEnvironmentVariable("DEMOS_PILOT_NEXT") == "1";
+var consultant = Environment.GetEnvironmentVariable("DEMOS_PILOT_CONSULTANT") == "1";
+if (consultant && (!cluster || expiryFixture || browser || nextPortal))
+    throw new InvalidOperationException("Consultant mode requires its own cluster deployment.");
 if (nextPortal && (!cluster || expiryFixture || browser))
     throw new InvalidOperationException("Next mode requires its own cluster deployment.");
 if (browser && (!cluster || expiryFixture))
@@ -29,6 +32,9 @@ var connectionString = cluster && !odooEngine
         ?? throw new InvalidOperationException("Missing pilot database connection.")
     : null;
 if (connectionString is not null &&
+    (new NpgsqlConnectionStringBuilder(connectionString).Database == "demos_consultant") != consultant)
+    throw new InvalidOperationException("Consultant mode requires a dedicated demos_consultant database.");
+if (connectionString is not null &&
     (new NpgsqlConnectionStringBuilder(connectionString).Database == "demos_next") != nextPortal)
     throw new InvalidOperationException("Next mode requires a dedicated demos_next database.");
 if (connectionString is not null &&
@@ -38,13 +44,13 @@ if (connectionString is not null &&
     (new NpgsqlConnectionStringBuilder(connectionString).Database == "demos_expiry") != expiryFixture)
     throw new InvalidOperationException("Expiry fixture mode and the demos_expiry database must be used together.");
 await using var database = connectionString is null ? null : NpgsqlDataSource.Create(connectionString);
-if (database is not null && (expiryFixture || browser || nextPortal))
+if (database is not null && (expiryFixture || browser || nextPortal || consultant))
 {
     await using var check = database.CreateCommand("SELECT current_database()");
-    if (!Equals(await check.ExecuteScalarAsync(), nextPortal ? "demos_next" : browser ? "demos_browser" : "demos_expiry"))
+    if (!Equals(await check.ExecuteScalarAsync(), consultant ? "demos_consultant" : nextPortal ? "demos_next" : browser ? "demos_browser" : "demos_expiry"))
         throw new InvalidOperationException("Unexpected pilot database.");
 }
-var queue = database is null ? null : new DemoQueue(database, expiryFixture);
+var queue = database is null ? null : new DemoQueue(database, expiryFixture, consultant);
 
 if (args is ["--migrate"])
 {
@@ -80,6 +86,12 @@ if (odooEngine)
 {
     using var kubernetes = OdooEngine.CreateKubernetesClient();
     OdooEngine.FromEnvironment(kubernetes).MapEndpoints(app);
+    await app.RunAsync();
+    return;
+}
+if (consultant)
+{
+    ConsultantPortal.Map(app, queue!.FindOwnedAsync, queue!.EnqueueOwnedAsync);
     await app.RunAsync();
     return;
 }

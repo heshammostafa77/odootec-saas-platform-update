@@ -39,6 +39,12 @@ verified the ready status in server-rendered HTML, and signed in to
 PostgreSQL queue. See the
 [Next.js runbook](experiments/demos-dotnet/kubernetes/next/README.md).
 
+The `demos-consultant` namespace on `hmlab-dotnet-dev` passed the
+two-account Chrome test. Each consultant created and opened one fresh Odoo
+demo and received HTTP 404 for foreign detail, launch and direct gateway
+requests. Both earlier lab demos stayed ready. See the
+[consultant runbook](experiments/demos-dotnet/kubernetes/consultant/README.md).
+
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Pull `codex/proxmox-monitoring` and start with

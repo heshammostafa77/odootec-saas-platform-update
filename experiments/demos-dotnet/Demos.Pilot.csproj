@@ -3,7 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <DefaultItemExcludes>$(DefaultItemExcludes);engine-check/**;next-frontend/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);engine-check/**;next-frontend/**;consultant-frontend/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Npgsql" Version="[10.0.4]" />

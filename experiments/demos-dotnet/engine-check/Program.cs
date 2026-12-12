@@ -55,7 +55,8 @@ async Task Expect(string name, Task<IResult> call, int status, string? phase = n
         throw new InvalidOperationException($"{name} expected HTTP {status}, received {actual}.");
     if (phase != null)
     {
-        var expected = new EngineDemo($"managed-{order.Id}", phase, cluster.NextPortal
+        var expected = new EngineDemo($"managed-{order.Id}", phase, cluster.ConsultantSlot != null
+            ? $"odoo-{cluster.ConsultantSlot}.demos-consultant.svc.cluster.local" : cluster.NextPortal
             ? "odoo-test.demos-next.svc.cluster.local" : cluster.Browser
             ? "odoo-test.demos-browser.svc.cluster.local" : "odoo-test.demos-odoo.svc.cluster.local");
         if (response is not Ok<EngineDemo> ok || ok.Value != expected)
@@ -181,6 +182,29 @@ cluster.ObservedGeneration = cluster.Generation;
 await Expect("Next replay returns the Next host", Create(order), 200, "ready");
 cluster.ExpectPatches(1);
 await NextCheck.RunAsync(order.Template);
+await ConsultantCheck.RunAsync(order.Template);
+
+cluster.NextPortal = false;
+engine = new OdooEngine(http, () => cluster.Token, order.Template, bearer, consultant: true);
+var originalCalls = cluster.Calls;
+await Expect("Unknown consultant cannot create", Create(order), 422);
+await Expect("Unknown consultant cannot read", Lookup(order.Id), 404);
+await Expect("Unknown consultant cannot scale", Lifecycle(order.Id, "suspend"), 404);
+await Expect("B cannot provision A", Create(order with {
+    Id = OdooEngine.ConsultantAId, CustomerEmail = "consultant-b@example.test" }), 422);
+if (cluster.Calls != originalCalls) throw new InvalidOperationException("Unknown owner reached Kubernetes.");
+foreach (var (slot, id) in new[] { ("a", OdooEngine.ConsultantAId), ("b", OdooEngine.ConsultantBId) })
+{
+    cluster.Reset(Outcome.Success);
+    cluster.ConsultantSlot = slot;
+    order = order with { Id = id, CustomerEmail = $"consultant-{slot}@example.test" };
+    await Expect($"Consultant {slot} claims only the assigned slot", Create(order), 200, "provisioning");
+    cluster.ReadyReplicas = 1;
+    cluster.ObservedGeneration = cluster.Generation;
+    await Expect($"Consultant {slot} receives own host", Lookup(id), 200, "ready");
+    await Expect($"Consultant {slot} replay preserves readiness", Create(order), 200, "ready");
+    cluster.ExpectPatches(1);
+}
 
 enum Outcome { Success, LostReply, SameOrderWon, OtherOrderWon, OwnerChanged }
 
@@ -188,7 +212,10 @@ sealed class FakeKubernetes : HttpMessageHandler
 {
     public bool Browser { get; set; }
     public bool NextPortal { get; set; }
-    private string Resource => NextPortal
+    public string? ConsultantSlot { get; set; }
+    private string Resource => ConsultantSlot != null
+        ? $"https://kubernetes.default.svc/apis/apps/v1/namespaces/demos-consultant/statefulsets/odoo-{ConsultantSlot}"
+        : NextPortal
         ? "https://kubernetes.default.svc/apis/apps/v1/namespaces/demos-next/statefulsets/odoo-test"
         : Browser
         ? "https://kubernetes.default.svc/apis/apps/v1/namespaces/demos-browser/statefulsets/odoo-test"

@@ -8,11 +8,16 @@ using System.Text.Json.Serialization;
 
 namespace Demos.Pilot;
 
-// A single preconfigured StatefulSet is both the capacity limit and the durable order record.
-internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, string template, string bearer, bool browser = false, bool nextPortal = false)
+// Each preconfigured StatefulSet is both the capacity limit and the durable order record.
+internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, string template, string bearer, bool browser = false, bool nextPortal = false, bool consultant = false)
 {
     private const string ServiceAccount = "/var/run/secrets/kubernetes.io/serviceaccount/";
-    private readonly string resource = nextPortal
+    internal static readonly Guid ConsultantAId = new("81fa07d0-1cd0-49ec-a008-b93d4b5d1b90");
+    internal static readonly Guid ConsultantBId = new("96c55032-c305-4807-a6b2-ca739a2904eb");
+    internal const string ConsultantAHost = "odoo-a.demos-consultant.svc.cluster.local";
+    internal const string ConsultantBHost = "odoo-b.demos-consultant.svc.cluster.local";
+    private const string ConsultantResources = "/apis/apps/v1/namespaces/demos-consultant/statefulsets/";
+    private readonly string defaultResource = nextPortal
         ? "/apis/apps/v1/namespaces/demos-next/statefulsets/odoo-test"
         : browser
         ? "/apis/apps/v1/namespaces/demos-browser/statefulsets/odoo-test"
@@ -22,7 +27,7 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
     private const string Digest = "demos.odootec.com/payload-sha256";
     internal const string BrowserHost = "odoo-test.demos-browser.svc.cluster.local";
     internal const string NextHost = "odoo-test.demos-next.svc.cluster.local";
-    private readonly string host = nextPortal ? NextHost : browser ? BrowserHost : "odoo-test.demos-odoo.svc.cluster.local";
+    private readonly string defaultHost = nextPortal ? NextHost : browser ? BrowserHost : "odoo-test.demos-odoo.svc.cluster.local";
     private readonly byte[] expected = Hash("Bearer " + bearer);
     private static readonly JsonSerializerOptions Input = new(JsonSerializerDefaults.Web)
     {
@@ -63,7 +68,8 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
         // Projected service account tokens rotate during the lifetime of the process.
         return new(client, () => File.ReadAllText(ServiceAccount + "token").Trim(), template, token,
             Environment.GetEnvironmentVariable("DEMOS_PILOT_BROWSER") == "1",
-            Environment.GetEnvironmentVariable("DEMOS_PILOT_NEXT") == "1");
+            Environment.GetEnvironmentVariable("DEMOS_PILOT_NEXT") == "1",
+            Environment.GetEnvironmentVariable("DEMOS_PILOT_CONSULTANT") == "1");
     }
 
     public void MapEndpoints(WebApplication app)
@@ -91,6 +97,10 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
         if (order is not { Term: 1, Seats: 1, OdooSubdomain: "odoo-test" } || order.Template != template ||
             order.Id == Guid.Empty || request.Headers["Idempotency-Key"].ToString() != order.Id.ToString() ||
             string.IsNullOrWhiteSpace(order.Company) || string.IsNullOrWhiteSpace(order.CustomerEmail))
+            return Results.UnprocessableEntity();
+
+        if (consultant && !((order.Id == ConsultantAId && order.CustomerEmail == "consultant-a@example.test") ||
+                            (order.Id == ConsultantBId && order.CustomerEmail == "consultant-b@example.test")))
             return Results.UnprocessableEntity();
 
         var digest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(order, Input)));
@@ -123,6 +133,15 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
 
     private async Task<IResult> ResolveAsync(Guid id, string? digest, CancellationToken ct, int? target = null)
     {
+        // Keep the binding request-local even when both owners provision concurrently.
+        var resource = defaultResource;
+        var host = defaultHost;
+        if (consultant)
+        {
+            if (id == ConsultantAId) (resource, host) = (ConsultantResources + "odoo-a", ConsultantAHost);
+            else if (id == ConsultantBId) (resource, host) = (ConsultantResources + "odoo-b", ConsultantBHost);
+            else return Results.NotFound();
+        }
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(7));
         try
@@ -130,7 +149,7 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
             // A stale resourceVersion may mean another worker accepted this same request.
             for (var attempt = 0; attempt < 3; attempt++)
             {
-                using var get = await SendAsync(HttpMethod.Get, null, deadline.Token);
+                using var get = await SendAsync(resource, HttpMethod.Get, null, deadline.Token);
                 var state = await ReadAsync(get, deadline.Token);
                 var annotations = state.Metadata.Annotations;
                 var owner = annotations?.GetValueOrDefault(Owner);
@@ -156,18 +175,18 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
                     if (owner != id.ToString() || string.IsNullOrEmpty(fingerprint) || (digest != null && digest != fingerprint))
                         return Results.Conflict();
                     // A create replay only describes the existing claim, even while suspended.
-                    if (target is null || target == state.Spec.Replicas) return Describe(id, state);
+                    if (target is null || target == state.Spec.Replicas) return Describe(id, host, state);
                     if (state.Spec.Replicas is not (0 or 1)) return Results.Conflict();
                     patch = new { metadata = new { resourceVersion = version }, spec = new { replicas } };
                 }
-                using var response = await SendAsync(HttpMethod.Patch, JsonContent.Create(patch,
+                using var response = await SendAsync(resource, HttpMethod.Patch, JsonContent.Create(patch,
                     new MediaTypeHeaderValue("application/merge-patch+json")), deadline.Token);
                 if (response.StatusCode == HttpStatusCode.Conflict) continue;
                 var updated = await ReadAsync(response, deadline.Token);
                 if (updated.Metadata.Annotations?.GetValueOrDefault(Owner) != id.ToString() ||
                     updated.Metadata.Annotations.GetValueOrDefault(Digest) != (digest ?? fingerprint) || updated.Spec.Replicas != replicas)
                     return Results.StatusCode(503);
-                return Describe(id, updated);
+                return Describe(id, host, updated);
             }
         }
         catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException
@@ -179,7 +198,7 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
         return Results.StatusCode(503);
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, HttpContent? content, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendAsync(string resource, HttpMethod method, HttpContent? content, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(method, resource) { Content = content };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", readToken());
@@ -196,7 +215,7 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
         return state;
     }
 
-    private IResult Describe(Guid id, StatefulSet state)
+    private static IResult Describe(Guid id, string host, StatefulSet state)
     {
         var observed = state.Status?.ObservedGeneration == state.Metadata.Generation;
         var status = state.Spec.Replicas switch

@@ -1,0 +1,66 @@
+#!/bin/sh
+set +x
+set -eu
+umask 077
+cd "$(dirname "$0")"
+. ./guard.sh
+kube -n kube-system rollout status deployment/coredns --timeout=120s
+kube -n kube-system rollout status deployment/local-path-provisioner --timeout=120s
+images=$(offline_images)
+for tag in postgres:17.12-v1 odoo:19-v1 dotnet:consultant-v1 next:consultant-v1; do
+  printf '%s\n' "$images" | grep -Fxq "localhost/demos-pilot-$tag" || {
+    echo "Missing offline image for $tag" >&2
+    exit 1
+  }
+done
+
+# Refuse to adopt, modify or delete any existing installation.
+kube create -f namespace.yaml
+lab create -f policies.yaml
+credentials=$(mktemp /run/demos-consultant.XXXXXXXX)
+trap 'rm -f "$credentials"' EXIT
+trap 'exit 1' HUP INT TERM
+password=$(openssl rand -hex 32)
+token=$(openssl rand -hex 32)
+login_a=$(openssl rand -hex 24)
+login_b=$(openssl rand -hex 24)
+{
+  printf 'database-password=%s\n' "$password"
+  printf 'database-connection=Host=postgres.demos-consultant.svc.cluster.local;Port=5432;Database=demos_consultant;Username=demos_consultant;Password=%s;SSL Mode=Disable;Timeout=5\n' "$password"
+  printf 'engine-token=%s\n' "$token"
+  printf 'consultant-a-password=%s\n' "$login_a"
+  printf 'consultant-b-password=%s\n' "$login_b"
+} >"$credentials"
+unset token password login_a login_b
+lab create secret generic consultant-runtime --from-env-file="$credentials"
+for slot in a b; do
+  for key in postgres-admin database-password master-password login-password; do
+    value=$(openssl rand -hex 32)
+    printf '%s=%s\n' "$key" "$value"
+  done >"$credentials"
+  unset value
+  lab create secret generic "odoo-$slot-runtime" --from-env-file="$credentials"
+  lab create configmap "odoo-$slot-db-init" --from-file=db-init.sh
+  lab create configmap "odoo-$slot-runtime-files" --from-file="odoo-runtime.py=odoo-$slot.py"
+done
+rm -f "$credentials"
+trap - EXIT HUP INT TERM
+
+lab create configmap fixed-odoo-template --from-literal="template=$(cat odoo-template.txt)"
+lab create -f queue.yaml
+lab create -f odoo.yaml
+lab rollout status statefulset/postgres --timeout=180s
+lab rollout status statefulset/odoo-a-postgres --timeout=180s
+lab rollout status statefulset/odoo-b-postgres --timeout=180s
+lab create -f migration.yaml
+lab wait --for=condition=Complete job/consultant-schema-v1 --timeout=140s
+lab create -f engine.yaml
+lab rollout status deployment/odoo-engine --timeout=120s
+lab create -f dotnet.yaml
+lab rollout status deployment/demos-worker --timeout=120s
+lab rollout status deployment/demos-api --timeout=120s
+lab create -f frontend.yaml
+lab rollout status deployment/demos-consultant --timeout=120s
+lab create -f gateway.yaml
+lab rollout status deployment/demos-gateway --timeout=120s
+echo 'Consultant pilot ready. Run ./restrict-role after both Odoo slots are ready.'

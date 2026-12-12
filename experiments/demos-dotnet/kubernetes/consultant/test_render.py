@@ -1,0 +1,93 @@
+"""Offline checks for the create-only consultant stage."""
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+from render import HERE, render
+
+
+class ConsultantRenderTest(unittest.TestCase):
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.stage = Path(root.name) / "consultant"
+        render(self.stage)
+
+    def read(self, name):
+        return (self.stage / name).read_text()
+
+    def test_guard_and_namespace(self):
+        with self.assertRaises(FileExistsError):
+            render(self.stage)
+        guard = (HERE.parent / "browser" / "guard-dev.sh").read_text()
+        self.assertEqual(self.read("guard.sh"), guard.replace("demos-browser", "demos-consultant"))
+        for script in ("deploy-offline", "restrict-role", "guard.sh"):
+            subprocess.run(["sh", "-n", str(self.stage / script)], check=True)
+        deploy = self.read("deploy-offline")
+        steps = [". ./guard.sh", "images=$(offline_images)", "kube create -f namespace.yaml",
+                 "lab create -f policies.yaml", "lab create secret generic consultant-runtime",
+                 "lab create -f migration.yaml", "lab create -f dotnet.yaml",
+                 "lab create -f frontend.yaml", "lab create -f gateway.yaml"]
+        positions = [deploy.index(s) for s in steps]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("Database=demos_consultant;Username=demos_consultant;", deploy)
+        yaml = "\n---\n".join(p.read_text().strip() for p in self.stage.glob("*.yaml"))
+        self.assertNotRegex(yaml, r"NodePort|LoadBalancer|hostNetwork|hostPort|demos-next|demos-browser")
+        for doc in yaml.split("\n---\n"):
+            if "kind: Namespace\n" in doc:
+                self.assertIn("  name: demos-consultant\n", doc)
+            else:
+                self.assertEqual(set(re.findall(r"^ +namespace: (.+)$", doc, re.M)), {"demos-consultant"})
+        self.assertEqual(yaml.count("nodeSelector: {kubernetes.io/hostname: hmlab-dotnet-w01}"), 11)
+        images = re.findall(r"^ +image: (.+)$", yaml, re.M)
+        self.assertEqual(len(images), yaml.count("imagePullPolicy: Never"))
+        for image in images:
+            self.assertTrue(image.startswith("localhost/demos-pilot-"))
+            self.assertIn(image.split("demos-pilot-")[1], deploy)
+        self.assertEqual(yaml.count("DEMOS_PILOT_CONSULTANT"), 6)
+
+    def test_separate_slots(self):
+        odoo = self.read("odoo.yaml")
+        self.assertEqual(odoo.count("  replicas: 0\n"), 2)
+        self.assertEqual(odoo.count("volumeClaimTemplates:"), 4)
+        self.assertIn("resourceNames: [odoo-a, odoo-b]", self.read("engine.yaml"))
+        self.assertIn("http://odoo-engine.demos-consultant.svc.cluster.local:8080/", self.read("dotnet.yaml"))
+        for letter, other in (("a", "b"), ("b", "a")):
+            self.assertIn(f"DemosConsultant__Password{letter.upper()}", self.read("dotnet.yaml"))
+            self.assertIn(f"consultant-{letter}-password", self.read("deploy-offline"))
+            script = self.read(f"odoo-{letter}.py")
+            self.assertIn(f'DATABASE = "odoo_consultant_{letter}"', script)
+            self.assertIn(f"odoo-{letter}-postgres.demos-consultant.svc.cluster.local", script)
+            self.assertIn(f'"--username", "consultant-{letter}"', script)
+            self.assertIn(f"odoo-{letter}-postgres-0", self.read("restrict-role"))
+            workloads = [d for d in odoo.split("\n---\n") if f"serviceName: odoo-{letter}" in d]
+            self.assertEqual(len(workloads), 2)
+            for workload in workloads:
+                self.assertIn(f"name: odoo-{letter}-runtime,", workload)
+                self.assertNotIn(f"odoo-{other}", workload)
+            for policy in self.read("policies.yaml").split("\n---\n"):
+                if f"app: odoo-{letter}-postgres" in policy:
+                    self.assertIn(f"app: odoo-{letter}\n", policy)
+                    self.assertNotIn(f"app: odoo-{other}", policy)
+
+    def test_gateway_only(self):
+        gateway = self.read("gateway.yaml")
+        self.assertIn("command: [node, /app/gateway.mjs]", gateway)
+        self.assertIn("containerPort: 18569", gateway)
+        self.assertIn("containerPort: 18570", gateway)
+        self.assertNotRegex(gateway + self.read("frontend.yaml"), r"pilot-client|secretKeyRef")
+        policies = self.read("policies.yaml").split("\n---\n")
+        self.assertIn("name: default-deny", policies[0])
+        allowed = [doc for doc in policies if "port: 8069" in doc]
+        self.assertEqual(len(allowed), 2)
+        for doc in allowed:
+            self.assertIn("app: demos-gateway", doc)
+            self.assertIn("odoo-a", doc)
+            self.assertIn("odoo-b", doc)
+            self.assertNotIn("app: demos-consultant", doc)
+
+
+if __name__ == "__main__":
+    unittest.main()
