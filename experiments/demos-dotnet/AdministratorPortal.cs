@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.Identity;
 
 namespace Demos.Pilot;
 
-internal sealed record AdministratorDemo(Guid Id, string Consultant, string Status);
+internal sealed record AdministratorDemo(Guid Id, string Consultant, string Status, string? LifecycleAction = null);
 
 internal sealed class AdministratorPortal(string email, string passwordHash, byte[] authenticatorKey,
     IAdministratorSessionStore sessions)
@@ -121,7 +121,7 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
     }
 
     internal void Map(WebApplication app, Func<CancellationToken, Task<AdministratorDemo[]>> listDemos,
-        ConsultantAccounts? consultants = null)
+        ConsultantAccounts? consultants = null, DemoQueue? queue = null)
     {
         var endpoints = app.MapGroup("/api/admin");
         endpoints.MapPost("/sign-in", async Task<IResult> (Login login, HttpContext context) =>
@@ -146,6 +146,19 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
         authorized.MapGet("/overview", async (CancellationToken ct) => new {
             email, demos = await listDemos(ct), registrationEnabled = consultants is not null
         });
+        if (queue is not null)
+        {
+            authorized.MapPost("/demos/{id:guid}/lifecycle", async Task<IResult> (
+                Guid id, LifecycleRequest request, CancellationToken ct) =>
+            {
+                if (ConsultantCapacity.RegisteredSlot(id) is null) return Results.NotFound();
+                if (request.RequestId == Guid.Empty || request.Action is not ("suspend" or "resume"))
+                    return Results.BadRequest();
+                var (found, operation) = await queue.EnqueueLifecycleAsync(id, request, ct);
+                if (!found) return Results.NotFound();
+                return operation is null ? Results.Conflict() : Results.Accepted(value: operation);
+            });
+        }
         if (consultants is not null)
         {
             authorized.MapGet("/consultants", async (CancellationToken ct) =>

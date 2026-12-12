@@ -72,6 +72,12 @@ for newly approved consultants on VM 131. Chrome verified sign-in to each
 separate database, reciprocal access denial, repeat-request reuse and a
 full-pool rejection. See the [capacity preview](experiments/demos-dotnet/kubernetes/consultant/README.md#private-capacity-preview).
 
+The private lifecycle slice added MFA-protected suspend and resume. Chrome
+verified the same record, attachment SHA-256 and PVC identities after
+resuming real Odoo on VM 131. A separate synthetic automatic expiry and
+cleanup regression also passed on VM 131. See the
+[parity comparison and verification](experiments/demos-dotnet/kubernetes/consultant/README.md#comparison-with-the-current-demos-portal).
+
 ERPUnity Postfix and Dovecot run on isolated worker VM 131. Private delivery,
 IMAPS and the public FortiGate SMTP route passed verification. Cloudflare
 has the lab MX. Brevo TLS and SMTP authentication passed from the mail pod.

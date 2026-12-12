@@ -287,3 +287,43 @@ request reused the first consultant's order, and a third approved account
 received the full-capacity message and no order. The existing fixed-slot
 workloads stayed ready. The preview does not publish routes or enable public
 registration.
+
+
+## Comparison with the current Demos portal
+
+The current features are defined in
+[`apps/demos/server/app.mjs`](../../../../apps/demos/server/app.mjs)
+and its [job handlers](../../../../apps/demos/server/jobs.mjs).
+The isolated .NET and Next.js work uses the following order.
+
+| Workflow | Current Demos portal | ERPUnity pilot |
+| --- | --- | --- |
+| Accounts | Verified signup, review, profile editing, password reset and MFA | Verified signup and review passed privately; administrator MFA is in place. Profile editing, reset and consultant MFA are pending. |
+| Request and access | Templates, company, language, address and per-account and global limits. Consultants can open, copy or reset Odoo credentials. | One pinned Odoo template, one demo per owner, a two-slot preview pool and owner-only browser launch. The request form, settings and credential workflows are pending. |
+| Demo lifecycle | An expiry warning, automatic suspension, a grace period before removal, and extensions that can restart a stopped demo | The private overview provides MFA-protected suspend and resume for the two additional slots. Scheduled expiry, extensions and real Odoo cleanup need a dedicated integration. |
+| Administration | Consultant management, CSV export, admin invitations, demo logs and retry, template sources and testing, settings and activity | Private approval and demo overview. Remaining tools stay with the current portal. |
+
+A suspended preview demo keeps its database and filestore. The owner sees
+the lifecycle status and the gateway only allows launch while the demo is
+ready. Only an authenticated administrator can request the preview
+transition. The existing queue orders requests, preserves operation IDs on
+replay and verifies the observed state before marking an operation complete.
+
+### Lifecycle verification
+
+On VM 131, Chrome opened the disposable target Odoo instance and wrote a
+contact record and attachment. A consultant session received HTTP 401 for
+the admin lifecycle API. The administrator signed in with MFA, suspended the
+target to zero Odoo replicas, then resumed it to one ready replica. The owner
+could not launch while it was suspended. The same StatefulSets and PVCs,
+contact record and attachment SHA-256 survived resume. Replaying the old
+suspend request left it ready. The other disposable demo stayed available
+throughout.
+
+A separate `demos-expiry` namespace on the same cluster ran the synthetic
+expiry fixture with the current .NET build. It verified timed suspension,
+file retention during grace across a worker replacement, rejection of a
+false 404 as deletion proof, one removal after grace and two absent reads.
+The unscheduled control retained its files. This fixture did not delete
+an Odoo database or filestore. The public ERPUnity deployments did not
+receive this preview.

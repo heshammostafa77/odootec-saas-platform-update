@@ -5,7 +5,11 @@ import { useEffect, useState } from 'react'
 const statuses = {
   queued: 'Request queued',
   provisioning: 'Setting up Odoo',
-  ready: 'Ready'
+  ready: 'Ready',
+  suspending: 'Suspending',
+  suspended: 'Suspended',
+  resuming: 'Resuming',
+  failed: 'Lifecycle action failed'
 }
 
 function Brand() {
@@ -19,7 +23,7 @@ function Status({ value }) {
 export default function Portal({ session, order, registrationEnabled }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const pending = ['queued', 'provisioning'].includes(order?.status ?? session?.status)
+  const pending = ['queued', 'provisioning', 'suspending', 'resuming'].includes(order?.status ?? session?.status)
   useEffect(() => {
     if (!pending || busy || error) return
     const timer = setTimeout(() => location.reload(), 4000)

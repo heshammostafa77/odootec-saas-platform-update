@@ -8,8 +8,10 @@ async function proxy(request, { params }) {
   const order = parts[0] === 'orders' && validId(parts[1]) && (parts.length === 2 || launch)
   const review = parts.length === 4 && parts[0] === 'admin' && parts[1] === 'consultants' &&
     validId(parts[2]) && parts[3] === 'decision'
+  const lifecycle = parts.length === 4 && parts[0] === 'admin' && parts[1] === 'demos' &&
+    validId(parts[2]) && parts[3] === 'lifecycle'
   const allowed = post
-    ? review || ['login', 'request', 'logout', 'registration', 'registration/verify', 'admin/sign-in', 'admin/sign-out'].includes(action)
+    ? review || lifecycle || ['login', 'request', 'logout', 'registration', 'registration/verify', 'admin/sign-in', 'admin/sign-out'].includes(action)
     : order || ['session', 'orders', 'registration', 'admin/overview', 'admin/consultants'].includes(action)
   if (!allowed) return new Response(null, { status: 404 })
   if (request.headers.get('host') !== authority ||
@@ -17,13 +19,17 @@ async function proxy(request, { params }) {
     return new Response(null, { status: 403 })
 
   let body
-  if (review || ['login', 'admin/sign-in', 'registration', 'registration/verify'].includes(action)) {
+  if (review || lifecycle || ['login', 'admin/sign-in', 'registration', 'registration/verify'].includes(action)) {
     if (request.headers.get('content-type')?.split(';')[0] !== 'application/json')
       return new Response(null, { status: 415 })
     const data = await request.json().catch(() => null)
     if (!data || typeof data !== 'object' || Array.isArray(data)) return new Response(null, { status: 400 })
     if (review) {
       body = JSON.stringify({ decision: data.decision })
+    } else if (lifecycle) {
+      if (typeof data.requestId !== 'string' || !validId(data.requestId) ||
+          !['suspend', 'resume'].includes(data.action)) return new Response(null, { status: 400 })
+      body = JSON.stringify({ requestId: data.requestId, action: data.action })
     } else {
       if (typeof data.password !== 'string' || data.password.length > 256) return new Response(null, { status: 400 })
       if (action !== 'registration/verify' && (typeof data.email !== 'string' || data.email.length > 254))

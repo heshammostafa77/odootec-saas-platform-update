@@ -1,14 +1,45 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
 
 function Brand() {
   return <strong className="brand">ERP<span>Unity</span></strong>
 }
 
 export default function Administrator({ overview, section = 'overview' }) {
+  const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+
+  const transitioning = overview?.demos?.some(demo => ['suspending', 'resuming'].includes(demo.status))
+  const showActions = overview?.demos?.some(demo => demo.lifecycleAction ||
+    ['suspending', 'resuming'].includes(demo.status))
+
+  useEffect(() => {
+    if (!transitioning) return
+    const timer = setInterval(() => router.refresh(), 3000)
+    return () => clearInterval(timer)
+  }, [transitioning, router])
+
+  async function changeLifecycle(demo) {
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/api/admin/demos/' + demo.id + '/lifecycle', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ requestId: crypto.randomUUID(), action: demo.lifecycleAction })
+      })
+      if (response.status === 401) return location.replace('/admin')
+      if (response.ok) return location.reload()
+      setError(response.status === 409 ? 'This demo already has a lifecycle action in progress.' :
+        'Could not change the demo state. Try again.')
+    } catch {
+      setError('Connection lost. Please try again.')
+    }
+    setBusy(false)
+  }
 
   async function submit(action, form) {
     setBusy(true)
@@ -93,9 +124,13 @@ export default function Administrator({ overview, section = 'overview' }) {
         <h2 id="all-demos">All demos</h2>
         {overview.demos.length ? <div className="admin-table">
           <table>
-            <thead><tr><th scope="col">Consultant</th><th scope="col">Order ID</th><th scope="col">Status</th></tr></thead>
+            <thead><tr><th scope="col">Consultant</th><th scope="col">Order ID</th><th scope="col">Status</th>
+            {showActions && <th scope="col">Actions</th>}</tr></thead>
             <tbody>{overview.demos.map(demo => <tr key={demo.id}>
               <td>{demo.consultant}</td><td className="id">{demo.id}</td><td className="admin-status">{demo.status}</td>
+              {showActions && <td>{demo.lifecycleAction && <button disabled={busy} onClick={() => changeLifecycle(demo)}>
+                {demo.lifecycleAction === 'suspend' ? 'Suspend' : 'Resume'}
+              </button>}</td>}
             </tr>)}</tbody>
           </table>
         </div> : <p>No demos have been requested.</p>}

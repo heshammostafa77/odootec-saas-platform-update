@@ -13,6 +13,7 @@ internal sealed record PilotOrder(Guid Id, string Template, string Label)
 
 internal sealed record DemoState(Guid Id, string Status, int Attempts, string? Host);
 internal sealed record Claim(DemoOrder Order, string Status, int Attempt);
+internal sealed record RegisteredDemo(string Owner, DemoState State, string? LifecycleAction);
 
 internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture = false, bool consultant = false)
 {
@@ -97,19 +98,31 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
         return allocated;
     }
 
-    public async Task<DemoState?> FindRegisteredAsync(string owner, CancellationToken ct)
+    public async Task<RegisteredDemo[]> ListRegisteredAsync(string? owner, CancellationToken ct)
     {
         await using var cmd = db.CreateCommand("""
-            SELECT id, status, attempts, host FROM pilot_demos
-            WHERE owner_email = $1 AND id IN ($2, $3)
+            SELECT d.owner_email, d.id,
+                CASE WHEN l.status IN ('queued','verifying')
+                    THEN CASE l.action WHEN 'suspend' THEN 'suspending' ELSE 'resuming' END
+                    ELSE coalesce(l.status, d.status) END,
+                d.attempts, d.host, l.action
+            FROM pilot_demos d
+            LEFT JOIN LATERAL (
+                SELECT action, status FROM pilot_lifecycle
+                WHERE demo_id = d.id ORDER BY sequence_id DESC LIMIT 1
+            ) l ON true
+            WHERE d.id IN ($1, $2) AND ($3 IS NULL OR d.owner_email = $3)
+            ORDER BY d.id
             """);
-        cmd.Parameters.AddWithValue(owner);
         cmd.Parameters.AddWithValue(ConsultantCapacity.Registered[0].OrderId);
         cmd.Parameters.AddWithValue(ConsultantCapacity.Registered[1].OrderId);
+        cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)owner ?? DBNull.Value);
+        var result = new List<RegisteredDemo>();
         await using var row = await cmd.ExecuteReaderAsync(ct);
-        return await row.ReadAsync(ct)
-            ? new(row.GetGuid(0), row.GetString(1), row.GetInt32(2), row.IsDBNull(3) ? null : row.GetString(3))
-            : null;
+        while (await row.ReadAsync(ct))
+            result.Add(new(row.GetString(0), new(row.GetGuid(1), row.GetString(2), row.GetInt32(3),
+                row.IsDBNull(4) ? null : row.GetString(4)), row.IsDBNull(5) ? null : row.GetString(5)));
+        return result.ToArray();
     }
 
     public async Task<DemoState?> FindOwnedAsync(string owner, Guid id, CancellationToken ct)

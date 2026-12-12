@@ -75,13 +75,14 @@ internal static class ConsultantPortal
         static OrderView View(DemoState state, string expectedHost) => new(state.Id, state.Status switch
         {
             "queued" or "provisioning" => state.Status,
-            "ready" when state.Host == expectedHost => "ready",
+            "ready" or "suspending" or "suspended" or "resuming" or "failed"
+                when state.Host == expectedHost => state.Status,
             _ => "unavailable"
         });
 
         async Task<(OrderView? Order, string? Slot)> RegisteredOrder(string email, CancellationToken ct)
         {
-            if (capacity && await queue!.FindRegisteredAsync(email, ct) is { } state &&
+            if (capacity && (await queue!.ListRegisteredAsync(email, ct)).SingleOrDefault() is { State: var state } &&
                 ConsultantCapacity.RegisteredSlot(state.Id) is { } slot)
                 return (View(state, slot.Host(clusterNamespace)), slot.Name);
             return (null, null);
@@ -118,8 +119,24 @@ internal static class ConsultantPortal
                     if (await Owned(account, account.Order.Id, ct) is { } demo)
                         demos.Add(new(demo.Id, account.Email, demo.Status));
                 }
+                if (capacity)
+                {
+                    foreach (var demo in await queue!.ListRegisteredAsync(null, ct))
+                    {
+                        var slot = ConsultantCapacity.RegisteredSlot(demo.State.Id)!;
+                        var view = View(demo.State, slot.Host(clusterNamespace));
+                        var action = view.Status switch
+                        {
+                            "ready" => "suspend",
+                            "suspended" => "resume",
+                            "failed" => demo.LifecycleAction,
+                            _ => null
+                        };
+                        demos.Add(new(view.Id, demo.Owner, view.Status, action));
+                    }
+                }
                 return demos.ToArray();
-            }, registration?.Accounts);
+            }, registration?.Accounts, capacity ? queue : null);
         }
         registration?.Map(app);
 
