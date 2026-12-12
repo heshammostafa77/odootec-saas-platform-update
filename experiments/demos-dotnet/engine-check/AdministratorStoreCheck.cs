@@ -54,6 +54,7 @@ internal static class AdministratorStoreCheck
         Console.WriteLine("PASS  PostgreSQL migration, concurrent MFA replay fence, restart, rotation, logout and expiry");
         await ConsultantRegistrationCheck.RunAsync(database, ct);
         await VerifyActivityAsync(database, ct);
+        await VerifyPoolSettingsAsync(database, ct);
     }
 
     private static async Task VerifyActivityAsync(NpgsqlDataSource database, CancellationToken ct)
@@ -146,6 +147,76 @@ internal static class AdministratorStoreCheck
         Require((await queue.ReadActivityAsync(null, 100, ct)).Events.Count(e => e.Subject == id.ToString()
             && e.Action == "Manual deletion requested") == 1, "Manual cleanup replay duplicated Activity");
         Console.WriteLine("PASS  Real activity, extension replay, single-use Odoo grants, and fixed-slot deletion denial");
+    }
+
+    private static async Task VerifyPoolSettingsAsync(NpgsqlDataSource database, CancellationToken ct)
+    {
+        const string owner = "settings-owner@example.test";
+        const string admin = "settings-admin@example.test";
+        const string template = "demo:odoo-fixture@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        var account = Guid.NewGuid();
+        await using (var setup = database.CreateCommand("""
+            WITH retired AS (UPDATE pilot_demos SET retired_at=statement_timestamp() WHERE capacity_slot IS NOT NULL)
+            INSERT INTO pilot_consultants(id,email,full_name,password_hash,status)
+            VALUES ($1,'settings-owner@example.test','=RISK','unused','active')
+            """))
+        {
+            setup.Parameters.AddWithValue(account);
+            await setup.ExecuteNonQueryAsync(ct);
+        }
+
+        var queue = new DemoQueue(database, consultant: true, registeredExpiry: new(3600, 900));
+        var defaults = await queue.ReadPoolSettingsAsync("example.test", 60, ct);
+        Require(defaults.Revision == Guid.Empty && defaults.PoolCap == 2 && defaults.DefaultLimit == 1,
+            "Legacy pool defaults were not preserved");
+        var policy = defaults with { PoolCap = 1, LifetimeSeconds = 7200, GraceSeconds = 180, WarningSeconds = 120,
+            ExtensionDays = 3, ExtensionsAllowed = 2, AllowedDomain = "changed.test" };
+        var saved = await queue.SavePoolSettingsAsync(policy, admin, ct) ?? throw new InvalidOperationException("Policy save failed");
+        Require(await queue.SavePoolSettingsAsync(policy, admin, ct) is null, "Stale settings revision was accepted");
+        Require(!((saved with { WarningSeconds = 9000 }).IsValid()), "A warning after expiry was accepted");
+        Require(await queue.SetConsultantLimitAsync(account, 0, admin, ct), "Zero override failed");
+        Require(!await queue.EnqueueRegisteredAsync(owner, template, ct, Guid.NewGuid()), "Zero override was bypassed");
+        Require(await queue.SetConsultantLimitAsync(account, 2, admin, ct), "Two-demo override failed");
+
+        var firstRequest = Guid.NewGuid();
+        Require(await queue.EnqueueRegisteredAsync(owner, template, ct, firstRequest), "Pool request rejected");
+        Require(await queue.EnqueueRegisteredAsync(owner, template, ct, firstRequest), "Pool replay rejected");
+        Require(!await queue.EnqueueRegisteredAsync(owner, template, ct, Guid.NewGuid()), "Pool cap was bypassed");
+        var raised = await queue.SavePoolSettingsAsync(saved with { PoolCap = 2, LifetimeSeconds = 9000,
+            WarningSeconds = 300, GraceSeconds = 240, ExtensionsAllowed = 0 }, admin, ct)
+            ?? throw new InvalidOperationException("Pool cap update failed");
+        Require(raised.AllowedDomain == "changed.test", "Updated signup domain was lost");
+        Require(await queue.EnqueueRegisteredAsync(owner, template, ct, Guid.NewGuid()), "Second slot was unavailable");
+        Require((await queue.ListRegisteredAsync(owner, ct)).Length == 2, "Expected two distinct orders");
+        var accounts = new ConsultantAccounts(database);
+        var session = new byte[] { 2, 4, 6, 8 };
+        Require(await accounts.StartSessionAsync(account, session, ct), "Disposable consultant sign-in failed");
+        var a = (await queue.ClaimAsync(ct))!;
+        await queue.FinishAsync(a, "ready", "test.local", 0, ct);
+        var b = (await queue.ClaimAsync(ct))!;
+        await queue.FinishAsync(b, "ready", "test.local", 0, ct);
+        var states = new[] { (await queue.FindExpiryAsync(a.Order.Id, ct))!, (await queue.FindExpiryAsync(b.Order.Id, ct))! };
+        var before = states.Single(state => state.ExpiresAfterSeconds == 7200);
+        var after = states.Single(state => state.ExpiresAfterSeconds == 9000);
+        Require(before.GraceSeconds == 180 && after.GraceSeconds == 240, "Settings rewrote an allocated demo");
+        Require(await queue.ExtendRegisteredExpiryAsync(owner, before.Id, 4, ct) is null, "Per-demo extension maximum bypassed");
+        Require(await queue.ExtendRegisteredExpiryAsync(owner, before.Id, 3, ct) is not null &&
+            await queue.ExtendRegisteredExpiryAsync(owner, before.Id, 1, ct) is not null &&
+            await queue.ExtendRegisteredExpiryAsync(owner, before.Id, 1, ct) is null, "Per-demo extension count was not enforced");
+        Require(await queue.ExtendRegisteredExpiryAsync(owner, after.Id, 1, ct) is null, "Disabled extensions were accepted");
+        Require(await queue.ChangeConsultantStatusAsync(account, "disabled", admin, ct), "Disable rejected");
+        Require(await accounts.GetSessionAsync(session, ct) is null, "Disabled consultant kept access");
+        Require((await queue.FindExpiryAsync(before.Id, ct))!.ExpiresAt <= DateTime.UtcNow &&
+            (await queue.FindExpiryAsync(after.Id, ct))!.ExpiresAt <= DateTime.UtcNow, "Disabled account did not enter expiry");
+        Require(!await queue.EnqueueRegisteredAsync(owner, template, ct, firstRequest), "Disabled account replay was accepted");
+        Require(await queue.ChangeConsultantStatusAsync(account, "active", admin, ct), "Enable rejected");
+        Require(await accounts.GetSessionAsync(session, ct) is null, "Enable revived the previous session");
+
+        var consultant = (await queue.ListPoolConsultantsAsync(ct)).Single(person => person.Id == account);
+        Require(consultant is { Status: "active", DemoLimit: 2, DemosInUse: 2, LastSignInAt: not null }, "Roster values missing");
+        Require(AdministratorPortal.CsvCell(" =SUM(1,2)") == "\"' =SUM(1,2)\"" &&
+            AdministratorPortal.CsvCell("Name, with \"quotes\"") == "\"Name, with \"\"quotes\"\"\"", "Unsafe CSV cell");
+        Console.WriteLine("PASS  Settings revisions, two-slot limits, expiry snapshots, disable/re-enable and spreadsheet safety");
     }
 
     private static void Require(bool condition, string error)

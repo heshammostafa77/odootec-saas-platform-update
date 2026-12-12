@@ -123,7 +123,7 @@ internal sealed class ConsultantAccounts(NpgsqlDataSource database)
     internal async Task<bool> StartSessionAsync(Guid id, byte[] session, CancellationToken ct)
     {
         await using var command = Command("""
-            UPDATE pilot_consultants SET session_hash = $2, session_until = now() + interval '1 hour'
+            UPDATE pilot_consultants SET session_hash = $2, session_until = now() + interval '1 hour', last_sign_in_at = statement_timestamp()
             WHERE id = $1 AND status = 'active'
             """, id, session);
         return await command.ExecuteNonQueryAsync(ct) == 1;
@@ -207,11 +207,11 @@ internal sealed class ConsultantRegistration(
 
     internal static byte[] Digest(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
 
-    private string? NormalizeEmail(string? value)
+    private static string? NormalizeEmail(string? value, string? allowedDomain = null)
     {
         if (value is not { Length: > 0 and <= 254 }) return null;
         var email = value.Trim().ToLowerInvariant();
-        return MailAddress.TryCreate(email, out var address) && address.Address == email && address.Host == domain &&
+        return MailAddress.TryCreate(email, out var address) && address.Address == email && (allowedDomain is null || address.Host == allowedDomain) &&
             email is not ("consultant-a@example.test" or "consultant-b@example.test") && email.All(c => c <= 127)
             ? email : null;
     }
@@ -230,16 +230,19 @@ internal sealed class ConsultantRegistration(
             ? (session, "active") : (null, null);
     }
 
-    internal void Map(WebApplication app)
+    internal void Map(WebApplication app, DemoQueue? queue = null)
     {
-        app.MapGet("/api/registration", () => Results.Ok(new { emailDomain = Domain }));
+        async Task<string> AllowedDomain(CancellationToken ct) => queue?.HasPoolSettings == true
+            ? (await queue.ReadPoolSettingsAsync(domain, 0, ct)).AllowedDomain : domain;
+        app.MapGet("/api/registration", async (CancellationToken ct) => Results.Ok(new { emailDomain = await AllowedDomain(ct) }));
         app.MapPost("/api/registration", async Task<IResult> (Application input, ILogger<ConsultantRegistration> log, CancellationToken ct) =>
         {
-            var email = NormalizeEmail(input.Email);
+            var signupDomain = await AllowedDomain(ct);
+            var email = NormalizeEmail(input.Email, signupDomain);
             var name = input.FullName?.Trim();
             if (email is null || name is not { Length: >= 2 and <= 100 } || name.Any(char.IsControl) ||
                 !ValidPassword(input.Password))
-                return Results.UnprocessableEntity(new { error = $"Enter your name, a @{domain} email and a password of 12–128 characters." });
+                return Results.UnprocessableEntity(new { error = $"Enter your name, a @{signupDomain} email and a password of 12–128 characters." });
             var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
             var digest = Digest(token);
             var hash = hasher.HashPassword(email, input.Password!);

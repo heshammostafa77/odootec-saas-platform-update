@@ -224,3 +224,17 @@ dd { margin: 0 }
 .admin-dialog .admin-pagination { margin-top: 15px; padding-inline: 0 }
 .admin-shell button.admin-danger { background: #fff5f5; color: #a02029; border: 1px solid #edaeae }
 .admin-shell button.admin-danger:hover { background: #fbe2e2 }
+.pool-settings { width: 100% }
+.settings-title { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: center; margin-bottom: 20px }
+.settings-title > button { width: auto }
+.settings-title .admin-secondary { border-radius: 8px; text-decoration: none }
+.settings-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start }
+.settings-grid h2 { font-size: 21px; margin-bottom: 18px }
+.settings-grid .settings-field:last-child { margin-bottom: 0 }
+.settings-field input { border-color: var(--line) }
+.settings-input { display: flex; gap: 10px; align-items: center }
+.settings-input > span { min-width: min(32%, 105px); color: var(--muted); font-size: 12px }
+.consultant-limit { display: flex; gap: 8px; width: auto }
+.consultant-limit select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink) }
+.consultant-limit button { width: auto }
+.consultant-confirm p { margin: 0 0 8px }

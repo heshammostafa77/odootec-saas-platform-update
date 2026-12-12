@@ -13,7 +13,9 @@ internal static class ConsultantPortal
     private sealed record ExtensionRequest(int Days);
     private sealed record OrderView(Guid Id, string Status,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTime? ExpiresAt = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanExtend = false);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanExtend = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MaxExtensionDays = null);
+    private sealed record SessionOrder(OrderView Order, string Slot, int? Port);
     private static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
 
     internal static void Map(WebApplication app, Func<string, Guid, CancellationToken, Task<DemoState?>> find,
@@ -85,13 +87,18 @@ internal static class ConsultantPortal
             _ => "unavailable"
         });
 
-        async Task<(OrderView? Order, string? Slot)> RegisteredOrder(string email, CancellationToken ct)
+        async Task<SessionOrder[]> RegisteredOrders(string email, CancellationToken ct)
         {
-            if (capacity && (await queue!.ListRegisteredAsync(email, ct)).SingleOrDefault() is { } demo &&
-                ConsultantCapacity.RegisteredSlot(demo.State.Id) is { } slot)
-                return (View(demo.State, slot.Host(clusterNamespace)) with
-                    { ExpiresAt = demo.ExpiresAt, CanExtend = demo.CanExtend }, slot.Name);
-            return (null, null);
+            if (!capacity) return [];
+            return (await queue!.ListRegisteredAsync(email, ct)).Select(demo =>
+            {
+                var slot = ConsultantCapacity.RegisteredSlot(demo.State.Id)!;
+                return new SessionOrder(View(demo.State, slot.Host(clusterNamespace)) with
+                {
+                    ExpiresAt = demo.ExpiresAt, CanExtend = demo.CanExtend,
+                    MaxExtensionDays = demo.CanExtend ? demo.MaxExtensionDays : null
+                }, slot.Name, null);
+            }).ToArray();
         }
 
         app.Use(async (context, next) =>
@@ -143,10 +150,10 @@ internal static class ConsultantPortal
                     }
                 }
                 return demos.ToArray();
-            }, registration?.Accounts, capacity ? queue : null);
+            }, registration?.Accounts, capacity ? queue : null, registration?.Domain);
         }
         if (app.Configuration.GetValue("DemosRegistration:PublicSignup", true))
-            registration?.Map(app);
+            registration?.Map(app, capacity ? queue : null);
 
         Task<string?> Registered(HttpRequest request, CancellationToken ct) =>
             registration is not null && request.Cookies[Cookie] is { Length: 64 } token
@@ -194,35 +201,45 @@ internal static class ConsultantPortal
                 return await enqueue(account.Email, account.Order, ct) ? Results.NoContent() : Results.Conflict();
             if (await Registered(request, ct) is not { } email) return Results.Unauthorized();
             if (!capacity) return Results.Conflict(new { error = "New demo provisioning is unavailable." });
-            return await queue!.EnqueueRegisteredAsync(email, template, ct)
-                ? Results.NoContent() : Results.Conflict(new { error = "All demo slots are in use." });
+            Guid? requestId = null;
+            if (request.Headers.TryGetValue("Idempotency-Key", out var key))
+            {
+                if (key.Count != 1 || !Guid.TryParseExact(key.ToString(), "D", out var parsed) || parsed == Guid.Empty)
+                    return Results.BadRequest();
+                requestId = parsed;
+            }
+            return await queue!.EnqueueRegisteredAsync(email, template, ct, requestId)
+                ? Results.NoContent() : Results.Conflict(new {
+                    error = await queue.CanRequestPoolAsync(email, ct) ? "All demo slots are in use or the pool is paused." :
+                        "Your demo limit has been reached."
+                });
         });
 
-        async Task<(string? Email, OrderView? Order, string? Slot, int? Port, bool CanRequest)> Session(
+        async Task<(string? Email, SessionOrder[] Orders, bool CanRequest, bool Registered)> Session(
             HttpRequest request, CancellationToken ct)
         {
             if (Authenticate(request) is { } account)
-                return (account.Email, await Owned(account, account.Order.Id, ct), account.Slot, account.Port, true);
-            if (await Registered(request, ct) is not { } email)
-                return (null, null, null, null, false);
-            var (order, slot) = await RegisteredOrder(email, ct);
-            return (email, order, slot, null, capacity);
+            {
+                var order = await Owned(account, account.Order.Id, ct);
+                return (account.Email, order is null ? [] : [new(order, account.Slot, account.Port)], true, false);
+            }
+            if (await Registered(request, ct) is not { } email) return (null, [], false, false);
+            return (email, await RegisteredOrders(email, ct), capacity && await queue!.CanRequestPoolAsync(email, ct), true);
         }
 
         app.MapGet("/api/session", async Task<IResult> (HttpRequest request, CancellationToken ct) =>
         {
             var session = await Session(request, ct);
             if (session.Email is null) return Results.Unauthorized();
-            OrderView[] orders = session.Order is { } order ? [order] : [];
-            return Results.Ok(new { email = session.Email, status = session.Order?.Status ?? "new",
-                orders, canRequest = session.CanRequest });
+            var orders = session.Orders.Select(entry => entry.Order).ToArray();
+            return Results.Ok(new { email = session.Email, status = orders.FirstOrDefault()?.Status ?? "new",
+                orders, canRequest = session.CanRequest, multipleOrders = session.Registered });
         });
 
         app.MapGet("/api/orders", async Task<IResult> (HttpRequest request, CancellationToken ct) =>
         {
             var session = await Session(request, ct);
-            OrderView[] orders = session.Order is { } order ? [order] : [];
-            return session.Email is null ? Results.Unauthorized() : Results.Ok(orders);
+            return session.Email is null ? Results.Unauthorized() : Results.Ok(session.Orders.Select(entry => entry.Order));
         });
 
         const string detail = "/api/orders/{id:guid}";
@@ -230,7 +247,8 @@ internal static class ConsultantPortal
         {
             var session = await Session(request, ct);
             if (session.Email is null) return Results.Unauthorized();
-            return session.Order is { } order && order.Id == id ? Results.Ok(order) : Results.NotFound();
+            var match = session.Orders.FirstOrDefault(entry => entry.Order.Id == id);
+            return match is null ? Results.NotFound() : Results.Ok(match.Order);
         });
         if (capacity)
         {
@@ -238,9 +256,8 @@ internal static class ConsultantPortal
                 Guid id, ExtensionRequest request, HttpRequest http, CancellationToken ct) =>
             {
                 if (await Registered(http, ct) is not { } owner) return Results.Unauthorized();
-                var (order, _) = await RegisteredOrder(owner, ct);
-                if (order?.Id != id) return Results.NotFound();
-                if (request.Days is < 1 or > 5) return Results.BadRequest();
+                if (!(await RegisteredOrders(owner, ct)).Any(entry => entry.Order.Id == id)) return Results.NotFound();
+                if (request.Days is < 1 or > 30) return Results.BadRequest();
                 return await queue!.ExtendRegisteredExpiryAsync(owner, id, request.Days, ct) is { } expiresAt
                     ? Results.Ok(new { expiresAt })
                     : Results.Conflict(new { error = "This demo has no extension available." });
@@ -250,17 +267,18 @@ internal static class ConsultantPortal
         {
             var session = await Session(request, ct);
             if (session.Email is null) return Results.Unauthorized();
-            if (session.Order is not { } order || order.Id != id) return Results.NotFound();
-            if (order.Status != "ready") return Results.Conflict();
+            var match = session.Orders.FirstOrDefault(entry => entry.Order.Id == id);
+            if (match is null) return Results.NotFound();
+            if (match.Order.Status != "ready") return Results.Conflict();
             return Results.Redirect(publicHost == null
-                ? $"http://127.0.0.1:{session.Port}/web/login"
-                : $"https://{session.Slot}.{publicHost}/web/login");
+                ? $"http://127.0.0.1:{match.Port}/web/login"
+                : $"https://{match.Slot}.{publicHost}/web/login");
         });
         app.MapGet("/api/access/{slot}", async Task<IResult> (string slot, HttpRequest request, CancellationToken ct) =>
         {
             var session = await Session(request, ct);
             if (session.Email is null) return Results.Unauthorized();
-            return slot == session.Slot && session.Order is { Status: "ready" }
+            return session.Orders.Any(entry => entry.Slot == slot && entry.Order.Status == "ready")
                 ? Results.NoContent() : Results.NotFound();
         });
     }

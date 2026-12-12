@@ -11,12 +11,12 @@ internal sealed record ExpiryWarningSettings(int LeadSeconds, string Host, int P
     internal static ExpiryWarningSettings? Read(IConfiguration configuration, RegisteredExpiryPolicy expiry)
     {
         var lead = configuration.GetValue<int>("DemosEngine:WarningSeconds");
-        if (lead == 0) return null;
         var smtp = configuration.GetSection("DemosRegistration:Smtp");
+        if (lead == 0 && string.IsNullOrWhiteSpace(smtp["Host"])) return null;
         var port = smtp.GetValue("Port", 587);
         var username = smtp["Username"];
         var password = smtp["Password"];
-        if (lead < 1 || lead >= expiry.LifetimeSeconds || port is < 1 or > 65535 ||
+        if (lead < 0 || lead >= expiry.LifetimeSeconds || port is < 1 or > 65535 ||
             smtp["Host"] is not { Length: > 0 } host || !MailAddress.TryCreate(smtp["From"], out var from) ||
             (string.IsNullOrWhiteSpace(username) != string.IsNullOrWhiteSpace(password)))
             throw new InvalidOperationException("Expiry warnings require a lead time and a valid SMTP configuration.");

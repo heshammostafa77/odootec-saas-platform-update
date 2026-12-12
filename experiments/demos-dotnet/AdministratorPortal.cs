@@ -24,6 +24,8 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
     IAdministratorSessionStore sessions)
 {
     private sealed record DeleteConfirmation(Guid Confirmation);
+    private sealed record ConsultantStatus(string? Status);
+    private sealed record ConsultantLimit(int? DemoLimit);
     internal const string PublicHost = "portal.demos.dev.erpunity.com";
     internal const string Cookie = "__Host-demos_admin";
     private const string Scheme = "DemosAdministrator";
@@ -128,8 +130,17 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
         return null;
     }
 
+    internal static string CsvCell(string value)
+    {
+        var trimmed = value.TrimStart();
+        if ((value.Length > 0 && value[0] is '\t' or '\r' or '\n') ||
+            (trimmed.Length > 0 && trimmed[0] is '=' or '+' or '-' or '@'))
+            value = "'" + value;
+        return "\"" + value.Replace("\"", "\"\"") + "\"";
+    }
+
     internal void Map(WebApplication app, Func<CancellationToken, Task<AdministratorDemo[]>> listDemos,
-        ConsultantAccounts? consultants = null, DemoQueue? queue = null)
+        ConsultantAccounts? consultants = null, DemoQueue? queue = null, string? signupDomain = null)
     {
         var endpoints = app.MapGroup("/api/admin");
         endpoints.MapPost("/sign-in", async Task<IResult> (Login login, HttpContext context) =>
@@ -153,22 +164,45 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
         var authorized = endpoints.MapGroup("").RequireAuthorization(Role);
         var gateway = app.Services.GetService<AdminOdooGateway>();
         var odooLoginEnabled = queue is not null && gateway?.Enabled == true;
+        var poolSettingsEnabled = queue?.HasPoolSettings == true;
+        var warningSeconds = app.Configuration.GetValue<int>("DemosEngine:WarningSeconds",
+            ConsultantCapacity.PublicExpiryPool ? 86400 : 0);
+        var publicSignup = app.Configuration.GetValue("DemosRegistration:PublicSignup", true);
+
+        Task<PoolSettings> Settings(CancellationToken ct) =>
+            queue!.ReadPoolSettingsAsync(signupDomain ?? "example.test", warningSeconds, ct);
+
+        if (poolSettingsEnabled)
+        {
+            authorized.MapGet("/settings", async (CancellationToken ct) => new
+            {
+                email, settings = await Settings(ct), publicSignup, poolSettingsEnabled,
+                physicalCapacity = ConsultantCapacity.Registered.Length, registrationEnabled = consultants is not null
+            });
+            authorized.MapPost("/settings", async Task<IResult> (PoolSettings input, CancellationToken ct) =>
+            {
+                input = input with { AllowedDomain = input.AllowedDomain?.Trim().ToLowerInvariant() ?? "" };
+                if (!input.IsValid()) return Results.UnprocessableEntity();
+                var saved = await queue!.SavePoolSettingsAsync(input, email, ct);
+                return saved is not null ? Results.Ok(saved) : Results.Conflict();
+            });
+        }
         authorized.MapGet("/overview", async (CancellationToken ct) =>
         {
             var demos = await ReadDemos(ct);
             var counts = queue is null ? null : await queue.ReadAdministratorCountsAsync(ct);
             var recent = queue is null ? null : (await queue.ReadActivityAsync(null, 6, ct)).Events;
-            return new { email, demos, counts, recent, poolCapacity = queue is null ? 0 : ConsultantCapacity.Registered.Length,
+            return new { email, demos, counts, recent, poolCapacity = poolSettingsEnabled ? (await Settings(ct)).PoolCap : 0, poolSettingsEnabled,
                 registrationEnabled = consultants is not null };
         });
         authorized.MapGet("/demos", async (CancellationToken ct) =>
-            new { email, demos = await ReadDemos(ct), odooLoginEnabled, registrationEnabled = consultants is not null });
+            new { email, demos = await ReadDemos(ct), odooLoginEnabled, poolSettingsEnabled, registrationEnabled = consultants is not null });
         authorized.MapGet("/activity", async Task<IResult> (long? before, CancellationToken ct) =>
         {
             if (queue is null) return Results.NotFound();
             if (before <= 0) return Results.BadRequest();
             var (events, next) = await queue.ReadActivityAsync(before, 25, ct);
-            return Results.Ok(new { email, events, before = next, registrationEnabled = consultants is not null });
+            return Results.Ok(new { email, events, before = next, poolSettingsEnabled, registrationEnabled = consultants is not null });
         });
 
         async Task<object> ReadDemos(CancellationToken ct)
@@ -257,7 +291,46 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
         if (consultants is not null)
         {
             authorized.MapGet("/consultants", async (CancellationToken ct) =>
-                new { email, consultants = await consultants.ListAsync(ct) });
+            {
+                object roster = poolSettingsEnabled ? await queue!.ListPoolConsultantsAsync(ct) : await consultants.ListAsync(ct);
+                var defaultLimit = poolSettingsEnabled ? (await Settings(ct)).DefaultLimit : 1;
+                return new { email, consultants = roster, defaultLimit, poolSettingsEnabled, registrationEnabled = true };
+            });
+            if (poolSettingsEnabled)
+            {
+                authorized.MapPost("/consultants/{id:guid}/status", async Task<IResult> (
+                    Guid id, ConsultantStatus request, CancellationToken ct) =>
+                {
+                    if (request.Status is not ("active" or "disabled")) return Results.UnprocessableEntity();
+                    return await queue!.ChangeConsultantStatusAsync(id, request.Status, email, ct)
+                        ? Results.NoContent() : Results.Conflict();
+                });
+                authorized.MapPost("/consultants/{id:guid}/limit", async Task<IResult> (
+                    Guid id, ConsultantLimit request, CancellationToken ct) =>
+                {
+                    if (request.DemoLimit < 0 || request.DemoLimit > ConsultantCapacity.Registered.Length)
+                        return Results.UnprocessableEntity();
+                    return await queue!.SetConsultantLimitAsync(id, request.DemoLimit, email, ct)
+                        ? Results.NoContent() : Results.Conflict();
+                });
+                authorized.MapGet("/consultants.csv", async (CancellationToken ct) =>
+                {
+                    var roster = await queue!.ListPoolConsultantsAsync(ct);
+                    var defaultLimit = (await Settings(ct)).DefaultLimit;
+                    var csv = new StringBuilder("\uFEFFName,Email,Status,Demos in use,Limit override,Effective limit,Requested (UTC),Last sign-in (UTC)\r\n");
+                    foreach (var person in roster)
+                    {
+                        string[] cells = [person.FullName, person.Email, person.Status,
+                            person.DemosInUse.ToString(CultureInfo.InvariantCulture),
+                            person.DemoLimit?.ToString(CultureInfo.InvariantCulture) ?? "",
+                            (person.DemoLimit ?? defaultLimit).ToString(CultureInfo.InvariantCulture),
+                            person.RequestedAt.ToString("O", CultureInfo.InvariantCulture),
+                            person.LastSignInAt?.ToString("O", CultureInfo.InvariantCulture) ?? ""];
+                        csv.AppendJoin(',', cells.Select(CsvCell)).Append("\r\n");
+                    }
+                    return Results.File(Encoding.UTF8.GetBytes(csv.ToString()),"text/csv; charset=utf-8", "erpunity-consultants.csv");
+                });
+            }
             authorized.MapPost("/consultants/{id:guid}/decision", async Task<IResult> (
                 Guid id, Review review, HttpContext context, CancellationToken ct) =>
             {

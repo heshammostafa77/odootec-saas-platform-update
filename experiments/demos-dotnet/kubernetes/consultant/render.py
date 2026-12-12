@@ -228,7 +228,7 @@ def render_public_pool(directory):
         engine = promote((preview / "engine.yaml").read_text())
         engine = replace_once(engine, "resourceNames: [odoo-c, odoo-d]", "resourceNames: [odoo-a, odoo-b, odoo-c, odoo-d]")
         (directory / "engine.yaml").write_text(engine)
-        migration = promote((preview / "migration.yaml").read_text()).replace("consultant-schema-v1", "consultant-admin-controls-schema-v1")
+        migration = promote((preview / "migration.yaml").read_text()).replace("consultant-schema-v1", "consultant-pool-settings-schema-v1")
         (directory / "migration.yaml").write_text(migration)
         policies = (preview / "policies.yaml").read_text().strip().split("\n---\n")
         pool_policies = [promote(policy) for policy in policies if any(

@@ -13,7 +13,7 @@ internal sealed record PilotOrder(Guid Id, string Template, string Label)
 
 internal sealed record DemoState(Guid Id, string Status, int Attempts, string? Host);
 internal sealed record Claim(DemoOrder Order, string Status, int Attempt);
-internal sealed record RegisteredDemo(string Owner, DemoState State, string? LifecycleAction, DateTime? ExpiresAt, bool CanExtend, DateTime? RestartUntil);
+internal sealed record RegisteredDemo(string Owner, DemoState State, string? LifecycleAction, DateTime? ExpiresAt, bool CanExtend, DateTime? RestartUntil, int MaxExtensionDays);
 
 internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture = false, bool consultant = false,
     RegisteredExpiryPolicy? registeredExpiry = null)
@@ -37,7 +37,6 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
                     AND capacity_slot IS NOT NULL));
         -- The first installed pilot used an unnamed two-owner check.
         ALTER TABLE pilot_demos DROP CONSTRAINT IF EXISTS pilot_demos_check1;
-        CREATE UNIQUE INDEX IF NOT EXISTS consultant_active_owner ON pilot_demos(owner_email) WHERE retired_at IS NULL;
         DROP INDEX IF EXISTS consultant_owner;
         CREATE UNIQUE INDEX IF NOT EXISTS consultant_active_slot ON pilot_demos(capacity_slot) WHERE retired_at IS NULL;
         """ + "\n" + AdministratorSessionStore.Schema + "\n" + ConsultantAccounts.Schema;
@@ -62,7 +61,7 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
             CREATE INDEX IF NOT EXISTS pilot_due ON pilot_demos (due_at, id)
                 WHERE status IN ('queued','provisioning');
             """ + "\n" + LifecycleSchema + (consultant ? "\n" + ConsultantSchema : "") + (expiryFixture || consultant ? "\n" + ExpirySchema : "") +
-            (consultant ? "\n" + AdministratorDataSchema + "\n" + AdministratorControlsSchema : ""), connection, transaction);
+            (consultant ? "\n" + AdministratorDataSchema + "\n" + AdministratorControlsSchema + "\n" + PoolSettingsSchema : ""), connection, transaction);
         await cmd.ExecuteNonQueryAsync();
         await transaction.CommitAsync();
     }
@@ -82,33 +81,43 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
         return await cmd.ExecuteNonQueryAsync(ct) == 1;
     }
 
-    public async Task<bool> EnqueueRegisteredAsync(string owner, string template, CancellationToken ct)
+    public async Task<bool> EnqueueRegisteredAsync(string owner, string template, CancellationToken ct, Guid? requestId = null)
     {
         await using var connection = await db.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
-        // Keep slot selection and insertion in the same transaction. The next
-        // statement reads fresh state after a concurrent requester commits.
-        await using (var guard = new NpgsqlCommand("SELECT pg_advisory_xact_lock(64148013)", connection, transaction))
-            await guard.ExecuteNonQueryAsync(ct);
+        await LockPoolAsync(connection, transaction, ct);
         await using var cmd = new NpgsqlCommand("""
-            WITH existing AS (SELECT 1 FROM pilot_demos WHERE owner_email = $1 AND retired_at IS NULL),
-            allocation AS (
-                INSERT INTO pilot_demos (id, template, label, owner_email)
-                SELECT slot.id, $2, 'odoo-test', $1
-                FROM (VALUES ($3::uuid, 'c', 1), ($4::uuid, 'd', 2)) AS slot(id, name, priority)
-                WHERE NOT EXISTS (SELECT 1 FROM pilot_demos d
-                    WHERE d.capacity_slot = slot.name AND d.retired_at IS NULL)
-                  AND NOT EXISTS (SELECT 1 FROM existing)
-                  AND EXISTS (SELECT 1 FROM pilot_consultants WHERE email = $1 AND status = 'active')
+            WITH limits AS (
+                SELECT coalesce(c.demo_limit,s.default_limit,1) AS owner_limit, coalesce(s.pool_cap,2) AS pool_cap,
+                    s.lifetime_seconds,s.grace_seconds,s.warning_seconds,s.extension_days,s.extensions_allowed
+                FROM pilot_consultants c LEFT JOIN pilot_pool_settings s ON s.singleton
+                WHERE c.email=$1 AND c.status='active'
+            ), existing AS (
+                SELECT 1 FROM pilot_demos WHERE owner_email=$1 AND (
+                    client_request_id=$5 OR ($5 IS NULL AND retired_at IS NULL))
+            ), allocation AS (
+                INSERT INTO pilot_demos (id,template,label,owner_email,client_request_id,pool_lifetime_seconds,
+                    pool_grace_seconds,pool_warning_seconds,pool_extension_days,pool_extensions_allowed)
+                SELECT slot.id,$2,'odoo-test',$1,$5,limits.lifetime_seconds,limits.grace_seconds,
+                    limits.warning_seconds,limits.extension_days,limits.extensions_allowed
+                FROM (VALUES ($3::uuid,'c',1),($4::uuid,'d',2)) AS slot(id,name,priority) CROSS JOIN limits
+                WHERE NOT EXISTS (SELECT FROM pilot_demos d WHERE d.capacity_slot=slot.name AND d.retired_at IS NULL)
+                  AND NOT EXISTS (SELECT FROM existing)
+                  AND (SELECT count(*) FROM pilot_demos d WHERE d.owner_email=$1 AND d.retired_at IS NULL)
+                    < limits.owner_limit
+                  AND (SELECT count(*) FROM pilot_demos d WHERE d.capacity_slot IS NOT NULL AND d.retired_at IS NULL)
+                    < limits.pool_cap
                 ORDER BY slot.priority LIMIT 1
                 RETURNING id
             )
-            SELECT EXISTS (SELECT 1 FROM existing UNION ALL SELECT 1 FROM allocation)
+            SELECT EXISTS (SELECT FROM limits)
+                AND EXISTS (SELECT 1 FROM existing UNION ALL SELECT 1 FROM allocation)
             """, connection, transaction);
         cmd.Parameters.AddWithValue(owner);
         cmd.Parameters.AddWithValue(template);
         foreach (var slot in ConsultantCapacity.Registered)
             cmd.Parameters.AddWithValue(registeredExpiry is null ? slot.OrderId : ConsultantCapacity.NextOrder(slot));
+        cmd.Parameters.AddWithValue(NpgsqlDbType.Uuid, (object?)requestId ?? DBNull.Value);
         var allocated = (bool)(await cmd.ExecuteScalarAsync(ct))!;
         await transaction.CommitAsync(ct);
         return allocated;
@@ -127,9 +136,11 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
                     ELSE coalesce(l.status, d.status)
                 END,
                 d.attempts, d.host, l.action, e.expires_at,
-                coalesce(e.phase = 'waiting' AND e.extensions_used = 0
-                         AND e.expires_at > statement_timestamp() AND coalesce(l.status,d.status) = 'ready', false),
-                CASE WHEN e.phase = 'suspended' AND e.delete_after > statement_timestamp() THEN e.delete_after END
+                coalesce(e.phase = 'waiting' AND e.extensions_used < coalesce(d.pool_extensions_allowed,1)
+                         AND coalesce(d.pool_extension_days,5) > 0 AND e.expires_at > statement_timestamp()
+                         AND coalesce(l.status,d.status) = 'ready', false),
+                CASE WHEN e.phase = 'suspended' AND e.delete_after > statement_timestamp() THEN e.delete_after END,
+                coalesce(d.pool_extension_days,5)
             FROM pilot_demos d
             LEFT JOIN pilot_expiry e ON e.demo_id = d.id
             LEFT JOIN LATERAL (
@@ -138,7 +149,6 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
             ) l ON true
             WHERE d.capacity_slot IS NOT NULL AND ($1 IS NULL OR d.owner_email = $1)
             ORDER BY d.retired_at IS NOT NULL, d.retired_at DESC NULLS LAST, d.id
-            LIMIT (CASE WHEN $1 IS NULL THEN NULL ELSE 1 END)
             """);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)owner ?? DBNull.Value);
         var result = new List<RegisteredDemo>();
@@ -147,7 +157,7 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
             result.Add(new(row.GetString(0), new(row.GetGuid(1), row.GetString(2), row.GetInt32(3),
                 row.IsDBNull(4) ? null : row.GetString(4)), row.IsDBNull(5) ? null : row.GetString(5),
                 row.IsDBNull(6) ? null : row.GetDateTime(6), row.GetBoolean(7),
-                row.IsDBNull(8) ? null : row.GetDateTime(8)));
+                row.IsDBNull(8) ? null : row.GetDateTime(8), row.GetInt32(9)));
         return result.ToArray();
     }
 
@@ -232,13 +242,21 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
         if (recordError) update = update.Replace("SET status", "SET provisioning_error = $7, status", StringComparison.Ordinal);
         var schedule = registeredExpiry is not null && status == "ready" &&
             ConsultantCapacity.RegisteredSlot(claim.Order.Id) is not null;
-        await using var cmd = db.CreateCommand(schedule ? $"""
-            WITH ready AS ({update} RETURNING id)
+        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var transaction = schedule ? await connection.BeginTransactionAsync(ct) : null;
+        if (transaction is not null) await LockPoolAsync(connection, transaction, ct);
+        await using var cmd = new NpgsqlCommand(schedule ? $"""
+            WITH ready AS ({update} RETURNING id, owner_email, pool_lifetime_seconds, pool_grace_seconds)
             INSERT INTO pilot_expiry (demo_id, expires_after_seconds, grace_seconds, expires_at, due_at)
-            SELECT id, $7, $8, deadline, deadline FROM ready
-            CROSS JOIN (SELECT statement_timestamp() + make_interval(secs => $7::integer) AS deadline) t
+            SELECT r.id, policy.lifetime, policy.grace, deadline.at, deadline.at
+            FROM ready r
+            CROSS JOIN LATERAL (SELECT coalesce(r.pool_lifetime_seconds,$7) AS lifetime,
+                                       coalesce(r.pool_grace_seconds,$8) AS grace) policy
+            CROSS JOIN LATERAL (SELECT statement_timestamp() + make_interval(secs =>
+                CASE WHEN EXISTS (SELECT FROM pilot_consultants c WHERE c.email=r.owner_email AND c.status='active')
+                     THEN policy.lifetime ELSE 0 END) AS at) deadline
             ON CONFLICT (demo_id) DO NOTHING
-            """ : update);
+            """ : update, connection, transaction);
         cmd.Parameters.AddWithValue(claim.Order.Id);
         cmd.Parameters.AddWithValue(claim.Attempt);
         cmd.Parameters.AddWithValue(status);
@@ -252,5 +270,6 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
             cmd.Parameters.AddWithValue(registeredExpiry.GraceSeconds);
         }
         await cmd.ExecuteNonQueryAsync(ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
     }
 }

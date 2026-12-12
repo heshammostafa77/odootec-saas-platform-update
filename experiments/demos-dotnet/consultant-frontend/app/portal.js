@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 const statuses = {
   queued: 'Request queued',
@@ -25,7 +25,9 @@ function Status({ value }) {
 export default function Portal({ session, order, registrationEnabled }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const pending = ['queued', 'provisioning', 'suspending', 'resuming', 'removing'].includes(order?.status ?? session?.status)
+  const demoRequestId = useRef(null)
+  const transition = ['queued', 'provisioning', 'suspending', 'resuming', 'removing']
+  const pending = order ? transition.includes(order.status) : session?.orders?.some(item => transition.includes(item.status))
   useEffect(() => {
     if (!pending || busy || error) return
     const timer = setTimeout(() => location.reload(), 4000)
@@ -36,9 +38,14 @@ export default function Portal({ session, order, registrationEnabled }) {
     setBusy(true)
     setError('')
     try {
+      const headers = { 'content-type': 'application/json' }
+      if (action === 'request') {
+        demoRequestId.current ??= crypto.randomUUID()
+        headers['idempotency-key'] = demoRequestId.current
+      }
       const response = await fetch('/api/' + action, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers,
         body: data && JSON.stringify(data)
       })
       if (response.ok || (response.status === 401 && action !== 'login'))
@@ -108,7 +115,7 @@ export default function Portal({ session, order, registrationEnabled }) {
             const days = Number(new FormData(event.currentTarget).get('days'))
             submit('orders/' + order.id + '/extend', { days }, '/orders/' + order.id)
           }}>
-            <label>Extension days<input name="days" type="number" min="1" max="5" defaultValue="1" required /></label>
+            <label>Extension days<input name="days" type="number" min="1" max={order.maxExtensionDays ?? 5} defaultValue="1" required /></label>
             <button type="submit" disabled={busy}>Extend demo</button>
           </form>}
           {order.status === 'ready' && <>
@@ -119,9 +126,9 @@ export default function Portal({ session, order, registrationEnabled }) {
       </> : <>
         <p className="eyebrow">Consultant portal · Isolated pilot</p>
         <h1>My demos</h1>
-        {session.canRequest === false && <p>No demos have been assigned to your account.</p>}
-        {session.canRequest !== false && ['new', 'deleted'].includes(session.status) && <div className="empty">
-          <h2>{session.status === 'deleted' ? 'Request another demo' : 'Request your first demo'}</h2>
+        {session.canRequest === false && !session.orders.length && <p>Demo requests are unavailable for your account.</p>}
+        {session.canRequest !== false && (session.multipleOrders || ['new', 'deleted'].includes(session.status)) && <div className="empty">
+          <h2>{session.orders.length ? 'Request another demo' : 'Request your first demo'}</h2>
           <p>You can return here while Odoo is being set up.</p>
           <button id="request" disabled={busy} onClick={() => submit('request')}>Request a demo</button>
         </div>}

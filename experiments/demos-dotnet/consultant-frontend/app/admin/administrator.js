@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Activity, DemoInventory, DemoOverview } from './overview'
+import PoolSettings from './settings/pool-settings'
+import ConsultantRoster from './consultants/roster'
 
 function Brand() {
   return <strong className="brand">ERP<span>Unity</span></strong>
@@ -138,6 +140,8 @@ export default function Administrator({ overview, section = 'overview' }) {
         <a href="/admin/demos" aria-current={section === 'demos' ? 'page' : undefined}>All demos</a>
         {(overview.registrationEnabled || section === 'consultants') &&
           <a href="/admin/consultants" aria-current={section === 'consultants' ? 'page' : undefined}>Consultants</a>}
+        {overview.poolSettingsEnabled &&
+          <a href="/admin/settings" aria-current={section === 'settings' ? 'page' : undefined}>Settings</a>}
         <a href="/admin/activity" aria-current={section === 'activity' ? 'page' : undefined}>Activity</a>
       </nav>
       <a className="admin-portal-link" href="/">Consultant portal ↗</a>
@@ -153,21 +157,9 @@ export default function Administrator({ overview, section = 'overview' }) {
       </header>
       <main className="admin-content">
         {error && <p role="alert">{error}</p>}
-        {section === 'consultants' ? <>
-          <h1>Consultants</h1>
-          <section className="card admin-panel" aria-label="Consultant applications">
-            {overview.consultants.length ? <div className="admin-table"><table>
-              <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Status</th><th scope="col">Decision</th></tr></thead>
-              <tbody>{overview.consultants.map(person => <tr key={person.id}>
-                <td>{person.fullName}</td><td>{person.email}</td><td className="admin-status">{person.status}</td>
-                <td>{person.status === 'pending' && <div className="review-actions">
-                  <button disabled={busy} onClick={() => review(person.id, 'approve')}>Approve</button>
-                  <button disabled={busy} onClick={() => review(person.id, 'decline')}>Decline</button>
-                </div>}</td>
-              </tr>)}</tbody>
-            </table></div> : <p>No verified applications yet.</p>}
-          </section>
-        </> : section === 'demos' ? <DemoInventory demos={overview.demos} busy={busy} onAction={changeLifecycle}
+        {section === 'consultants' ? <ConsultantRoster overview={overview} onReview={review} busy={busy} />
+          : section === 'settings' ? <PoolSettings overview={overview} />
+          : section === 'demos' ? <DemoInventory demos={overview.demos} busy={busy} onAction={changeLifecycle}
             onOperate={operateDemo} odooLoginEnabled={overview.odooLoginEnabled} />
           : section === 'activity' ? <Activity events={overview.events} before={overview.before} />
           : <DemoOverview overview={overview} />}

@@ -105,6 +105,13 @@ while the other slot remained ready. The public rollout kept the fixed
 StatefulSets, Pods, PVCs and HTTPS edge at their recorded identities. See the
 [parity checklist](experiments/demos-dotnet/kubernetes/consultant/README.md#demos-admin-parity-checklist).
 
+The second admin parity item shipped to public ERPUnity as
+`consultant-pool-settings-v3` on December 12, 2026. It adds settings, consultant
+status and limits, and administrator CSV export. A private browser test used
+both C/D slots and verified policy snapshots, session revocation, expiry, and
+re-enabling an account. The public rollout verified the fixed A/B workloads
+and HTTPS edge against their baseline. See the [settings runbook](experiments/demos-dotnet/kubernetes/consultant/README.md#settings-and-consultant-administration).
+
 ERPUnity Postfix and Dovecot run on isolated worker VM 131. Private delivery,
 IMAPS and the public FortiGate SMTP route passed verification. Cloudflare
 has the lab MX. Brevo TLS and SMTP authentication passed from the mail pod.

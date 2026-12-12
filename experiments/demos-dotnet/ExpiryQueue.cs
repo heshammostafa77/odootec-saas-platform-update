@@ -19,7 +19,7 @@ internal sealed partial class DemoQueue
                 'confirming-removal','deleted','failed')),
             attempts integer NOT NULL DEFAULT 0,
             expires_after_seconds integer NOT NULL CHECK (expires_after_seconds BETWEEN 1 AND 5184000),
-            grace_seconds integer NOT NULL CHECK (grace_seconds BETWEEN 1 AND 2592000),
+            grace_seconds integer NOT NULL CHECK (grace_seconds BETWEEN 0 AND 2592000),
             expires_at timestamptz NOT NULL,
             suspended_at timestamptz,
             delete_after timestamptz,
@@ -36,7 +36,7 @@ internal sealed partial class DemoQueue
             CHECK (expires_after_seconds BETWEEN 1 AND 5184000);
         ALTER TABLE pilot_expiry DROP CONSTRAINT IF EXISTS pilot_expiry_grace_seconds_check;
         ALTER TABLE pilot_expiry ADD CONSTRAINT pilot_expiry_grace_seconds_check
-            CHECK (grace_seconds BETWEEN 1 AND 2592000);
+            CHECK (grace_seconds BETWEEN 0 AND 2592000);
         CREATE TABLE IF NOT EXISTS pilot_expiry_notices (
             demo_id uuid NOT NULL REFERENCES pilot_expiry(demo_id),
             expires_at timestamptz NOT NULL,
@@ -98,14 +98,17 @@ internal sealed partial class DemoQueue
 
     public async Task<DateTime?> ExtendRegisteredExpiryAsync(string owner, Guid id, int days, CancellationToken ct)
     {
-        if (registeredExpiry is null || ConsultantCapacity.RegisteredSlot(id) is null || days is < 1 or > 5)
+        if (registeredExpiry is null || ConsultantCapacity.RegisteredSlot(id) is null || days is < 1 or > 30)
             return null;
         await using var cmd = db.CreateCommand("""
             UPDATE pilot_expiry e SET expires_at = e.expires_at + make_interval(days => $3),
                 due_at = e.expires_at + make_interval(days => $3), extensions_used = e.extensions_used + 1
             FROM pilot_demos d
             WHERE d.id = e.demo_id AND d.id = $1 AND d.owner_email = $2 AND d.status = 'ready'
-                AND e.phase = 'waiting' AND e.expires_at > clock_timestamp() AND e.extensions_used = 0
+                AND e.phase = 'waiting' AND e.expires_at > clock_timestamp()
+                AND e.extensions_used < coalesce(d.pool_extensions_allowed,1)
+                AND $3 <= coalesce(d.pool_extension_days,5)
+                AND EXISTS (SELECT FROM pilot_consultants c WHERE c.email=d.owner_email AND c.status='active')
                 AND coalesce((SELECT l.status FROM pilot_lifecycle l WHERE l.demo_id = d.id
                     ORDER BY l.sequence_id DESC LIMIT 1), 'ready') = 'ready'
             RETURNING e.expires_at
@@ -125,7 +128,8 @@ internal sealed partial class DemoQueue
                 JOIN pilot_consultants c ON c.email = d.owner_email AND c.status = 'active'
                 LEFT JOIN pilot_expiry_notices n ON n.demo_id = d.id AND n.expires_at = e.expires_at
                 WHERE e.phase = 'waiting' AND d.status = 'ready' AND e.expires_at > statement_timestamp()
-                    AND e.expires_at <= statement_timestamp() + make_interval(secs => $1)
+                    AND coalesce(d.pool_warning_seconds,$1) > 0
+                    AND e.expires_at <= statement_timestamp() + make_interval(secs => coalesce(d.pool_warning_seconds,$1))
                     AND (n.demo_id IS NULL OR
                         (n.attempts < 4 AND n.sent_at IS NULL AND n.retry_at <= statement_timestamp()))
                 ORDER BY e.expires_at LIMIT 1 FOR UPDATE OF e SKIP LOCKED

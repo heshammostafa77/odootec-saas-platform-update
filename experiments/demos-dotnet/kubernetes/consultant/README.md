@@ -281,6 +281,32 @@ updates in that order. Keep the existing edge deployment, NodePort,
 certificate and FortiGate relay for the admin controls rollout. Roll back those deployments to their prior revisions if
 the portal or fixed demo checks fail.
 
+## Settings and consultant administration
+
+The public pool has two physical slots. Admins can choose a capacity and
+per-consultant limit from zero to two. An active default or override of
+two allows one consultant to use both slots. Requests carry a replay key
+and allocation serializes capacity checks. Lowering a cap blocks new
+allocations while existing orders retain their assignments.
+
+New orders snapshot their lifetime, warning, grace and extension policies
+when allocated. Saving settings does not change a previously allocated
+order's policy or deadline. The signup domain controls new applications
+whenever signup is enabled. Existing approved accounts can sign in
+regardless of the current applicant domain. Public signup remains disabled.
+
+Disabling an approved consultant invalidates their current session and
+starts expiry for their C/D demos. The applicable grace period still
+applies. Re-enabling requires a new sign-in and preserves deadlines for
+demos already in cleanup. The fixed A/B demos are outside these policies
+and the consultant roster. CSV export requires the administrator session
+and treats spreadsheet formula prefixes as text.
+
+Run the additive `consultant-pool-settings-schema-v1` migration before
+updating the API, worker and Next.js frontend to `consultant-pool-settings-v3`.
+The engine, gateway, edge and fixed workloads can continue with their
+existing revisions.
+
 ## Private capacity preview
 
 The capacity profile reserves slots C and D for approved registrations. The
@@ -331,8 +357,10 @@ registration.
    lifecycle operations, and manual deletion for ready or suspended demos. The worker reports engine reachability. Activity is
    recorded in the same transaction as each tracked change. The migration
    imports only preexisting events with recorded timestamps.
-2. **Settings and consultant management.** Add validated lifecycle and capacity
-   settings, account status changes, per-consultant overrides and CSV export.
+2. **Settings and consultant management.** Includes editable pool capacity,
+   default and per-consultant demo limits, signup domain, demo lifetime,
+   grace, warning timing and extension allowance. Admins can enable and
+   disable approved consultants and download the roster as CSV.
 3. **Template management and test provisioning.** Add GitHub source selection,
    pinned revisions, Odoo release selection, initialization and disposable
    test demos. Verify the real Enterprise HR template in the isolated lab.
