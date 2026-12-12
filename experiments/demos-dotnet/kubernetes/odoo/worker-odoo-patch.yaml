@@ -1,0 +1,8 @@
+spec:
+  template:
+    spec:
+      containers:
+        - name: worker
+          image: localhost/demos-pilot-dotnet:odoo-v1
+          env:
+            - {name: DemosEngine__BaseUrl, value: "http://odoo-engine.demos-pilot.svc.cluster.local:8080/"}

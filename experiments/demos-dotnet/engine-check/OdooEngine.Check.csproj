@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../AdministratorPortal.cs;../AdministratorSessionStore.cs;../ConsultantPortal.cs;../ConsultantAccounts.cs;../ConsultantCapacity.cs;../NextPortal.cs;../PilotEngine.cs;../BrowserPortal.cs;../OdooEngine.cs;../OdooEngineExpiry.cs;../DemoEngineClient.cs;../DemoQueue.cs;../AdministratorData.cs;../AdministratorDemoControls.cs;../PoolSettings.cs;../LifecycleQueue.cs;../ExpiryQueue.cs" />
+    <PackageReference Include="Npgsql" Version="[10.0.4]" />
+  </ItemGroup>
+</Project>

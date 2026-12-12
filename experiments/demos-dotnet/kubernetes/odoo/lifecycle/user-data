@@ -1,0 +1,23 @@
+#cloud-config
+preserve_hostname: true
+ssh_pwauth: false
+disable_root: true
+ssh_deletekeys: false
+package_update: false
+package_upgrade: false
+runcmd:
+  - |
+    set -eu
+    seed=$(blkid -L cidata)
+    mkdir -p /mnt/demos-lifecycle-seed
+    mount -o ro "$seed" /mnt/demos-lifecycle-seed
+    install -m 0755 /mnt/demos-lifecycle-seed/deploy-offline-lifecycle /usr/local/sbin/deploy-demos-lifecycle
+    umount /mnt/demos-lifecycle-seed
+    /usr/local/sbin/deploy-demos-lifecycle >/var/log/demos-lifecycle.log 2>&1 && result=0 || result=$?
+    grep -E 'LIFECYCLE_|RuntimeError|Error from server|error:|timed out|failed' /var/log/demos-lifecycle.log | tail -30 >/dev/ttyS0 || true
+    if [ "$result" -eq 0 ]; then
+      echo LIFECYCLE_STAGE=VERIFIED >/dev/ttyS0
+    else
+      echo LIFECYCLE_STAGE=FAILED >/dev/ttyS0
+    fi
+    exit "$result"

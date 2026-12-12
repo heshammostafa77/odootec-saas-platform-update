@@ -1,0 +1,10 @@
+node-name: demos-dotnet-pilot
+node-ip: 192.0.2.100
+advertise-address: 192.0.2.100
+flannel-iface: pilot0
+disable:
+  - servicelb
+  - traefik
+  - metrics-server
+write-kubeconfig-mode: "0600"
+resolv-conf: /etc/rancher/k3s/pilot-resolv.conf

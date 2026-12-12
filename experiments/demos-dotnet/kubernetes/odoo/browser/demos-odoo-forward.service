@@ -1,0 +1,18 @@
+[Unit]
+Description=VM-local Kubernetes port forward for the isolated Odoo demo
+Requires=k3s-pilot.service
+After=k3s-pilot.service
+
+[Service]
+Type=simple
+RuntimeDirectory=demos-odoo-forward
+ExecStart=/usr/local/bin/k3s kubectl --kubeconfig=/etc/rancher/k3s/k3s.yaml --cache-dir=/run/demos-odoo-forward -n demos-odoo port-forward --address=127.0.0.1 service/odoo-test 18069:8069
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

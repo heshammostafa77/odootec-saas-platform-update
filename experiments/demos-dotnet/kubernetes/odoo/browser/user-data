@@ -1,0 +1,20 @@
+#cloud-config
+preserve_hostname: true
+ssh_pwauth: false
+disable_root: true
+ssh_deletekeys: false
+package_update: false
+package_upgrade: false
+runcmd:
+  - |
+    set -eu
+    seed=$(blkid -L cidata)
+    mkdir -p /mnt/demos-browser-seed
+    mount -o ro "$seed" /mnt/demos-browser-seed
+    install -m 0755 /mnt/demos-browser-seed/install-browser-relay /usr/local/sbin/install-browser-relay
+    umount /mnt/demos-browser-seed
+    if ! /usr/local/sbin/install-browser-relay >/var/log/demos-browser-relay.log 2>&1; then
+      tail -20 /var/log/demos-browser-relay.log >/dev/ttyS0
+      echo ODOO_BROWSER_GUEST=FAILED >/dev/ttyS0
+      exit 1
+    fi

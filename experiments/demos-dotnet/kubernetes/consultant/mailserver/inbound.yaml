@@ -1,0 +1,34 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: smtp-ingress
+  namespace: erpunity-mailserver
+spec:
+  type: NodePort
+  externalTrafficPolicy: Local
+  selector:
+    app: erpunity-mailserver
+  ports:
+    - name: smtp-proxy
+      port: 12525
+      targetPort: 12525
+      protocol: TCP
+      nodePort: 31225
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: smtp-ingress-only-from-hmlab2-relay
+  namespace: erpunity-mailserver
+spec:
+  podSelector:
+    matchLabels:
+      app: erpunity-mailserver
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 172.31.250.1/32
+      ports:
+        - protocol: TCP
+          port: 12525

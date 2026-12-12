@@ -1,0 +1,117 @@
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: demos-expiry
+  name: demos-api
+spec:
+  selector:
+    app: demos-api
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: demos-expiry
+  name: demos-api
+spec:
+  replicas: 1
+  minReadySeconds: 5
+  selector:
+    matchLabels:
+      app: demos-api
+  template:
+    metadata:
+      labels:
+        app: demos-api
+        pilot-client: dotnet
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: localhost/demos-pilot-dotnet:expiry-v1
+          imagePullPolicy: Never
+          command: [dotnet, /pilot/Demos.Pilot.dll]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: DEMOS_PILOT_CLUSTER
+              value: "1"
+            - name: DEMOS_PILOT_EXPIRY_FIXTURE
+              value: "1"
+            - name: ConnectionStrings__Demos
+              valueFrom:
+                secretKeyRef:
+                  name: expiry-runtime
+                  key: database-connection
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            periodSeconds: 3
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: demos-expiry
+  name: demos-worker
+spec:
+  replicas: 1
+  minReadySeconds: 5
+  selector:
+    matchLabels:
+      app: demos-worker
+  template:
+    metadata:
+      labels:
+        app: demos-worker
+        pilot-client: dotnet
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: localhost/demos-pilot-dotnet:expiry-v1
+          imagePullPolicy: Never
+          command: [dotnet, /pilot/Demos.Pilot.dll, --worker]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: DEMOS_PILOT_CLUSTER
+              value: "1"
+            - name: DEMOS_PILOT_EXPIRY_FIXTURE
+              value: "1"
+            - name: ConnectionStrings__Demos
+              valueFrom:
+                secretKeyRef:
+                  name: expiry-runtime
+                  key: database-connection
+            - name: DemosEngine__BaseUrl
+              value: http://expiry-engine.demos-expiry.svc.cluster.local:8080/
+            - name: DemosEngine__Token
+              valueFrom:
+                secretKeyRef:
+                  name: expiry-runtime
+                  key: engine-token
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}

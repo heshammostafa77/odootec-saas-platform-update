@@ -1,0 +1,168 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: erpunity-mailserver
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: smtp-only-from-demos
+  namespace: erpunity-mailserver
+spec:
+  podSelector:
+    matchLabels:
+      app: erpunity-mailserver
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: demos-consultant
+          podSelector:
+            matchLabels:
+              app: demos-api-https
+      ports:
+        - protocol: TCP
+          port: 587
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mail
+  namespace: erpunity-mailserver
+spec:
+  type: ClusterIP
+  selector:
+    app: erpunity-mailserver
+  ports:
+    - {name: smtp, port: 25, targetPort: smtp}
+    - {name: submission, port: 587, targetPort: submission}
+    - {name: imaps, port: 993, targetPort: imaps}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mail-state
+  namespace: erpunity-mailserver
+spec:
+  clusterIP: None
+  selector:
+    app: erpunity-mailserver
+  ports:
+    - {name: smtp, port: 25, targetPort: smtp}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mail
+  namespace: erpunity-mailserver
+spec:
+  serviceName: mail-state
+  replicas: 1
+  selector:
+    matchLabels:
+      app: erpunity-mailserver
+  template:
+    metadata:
+      labels:
+        app: erpunity-mailserver
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: hmlab-dotnet-w01
+      automountServiceAccountToken: false
+      hostAliases:
+        - ip: 172.31.250.1
+          hostnames: [smtp-relay.brevo.com]
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: bootstrap-mailbox
+          image: localhost/demos-pilot-postgres:17.12-v1
+          imagePullPolicy: Never
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              umask 077
+              if [ ! -s /config/postfix-accounts.cf ]; then
+                install -m 0600 /bootstrap/postfix-accounts.cf /config/postfix-accounts.cf
+                install -m 0600 /bootstrap/postfix-virtual.cf /config/postfix-virtual.cf
+              fi
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: data, mountPath: /config, subPath: config}
+            - {name: bootstrap, mountPath: /bootstrap, readOnly: true}
+      containers:
+        - name: mailserver
+          image: localhost/erpunity-mailserver:lab-v1
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+          env:
+            - {name: OVERRIDE_HOSTNAME, value: mail.notify.dev.erpunity.com}
+            - {name: POSTMASTER_ADDRESS, value: postmaster@notify.dev.erpunity.com}
+            - {name: PERMIT_DOCKER, value: none}
+            - {name: SSL_TYPE, value: manual}
+            - {name: SSL_CERT_PATH, value: /tls/tls.crt}
+            - {name: SSL_KEY_PATH, value: /tls/tls.key}
+            - {name: ENABLE_IMAP, value: '1'}
+            - {name: ENABLE_POP3, value: '0'}
+            - {name: ENABLE_FAIL2BAN, value: '0'}
+            - {name: ENABLE_CLAMAV, value: '0'}
+            - {name: ENABLE_AMAVIS, value: '0'}
+            - {name: ENABLE_RSPAMD, value: '0'}
+            - {name: ENABLE_OPENDKIM, value: '1'}
+            - {name: ENABLE_OPENDMARC, value: '0'}
+            - {name: ENABLE_POSTGREY, value: '0'}
+            - {name: ENABLE_UPDATE_CHECK, value: '0'}
+            - {name: LOG_LEVEL, value: info}
+          ports:
+            - {name: smtp, containerPort: 25}
+            - {name: submission, containerPort: 587}
+            - {name: imaps, containerPort: 993}
+          startupProbe:
+            tcpSocket: {port: submission}
+            periodSeconds: 3
+            failureThreshold: 35
+          readinessProbe:
+            tcpSocket: {port: submission}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: '1', memory: 1Gi}
+          volumeMounts:
+            - {name: data, mountPath: /tmp/docker-mailserver, subPath: config}
+            - {name: data, mountPath: /var/mail, subPath: mail}
+            - {name: data, mountPath: /var/mail-state, subPath: state}
+            - {name: data, mountPath: /var/log/mail, subPath: logs}
+            - {name: tls, mountPath: /tls, readOnly: true}
+            - {name: brevo-smtp, mountPath: /brevo-smtp, readOnly: true}
+      volumes:
+        - name: brevo-smtp
+          secret: {secretName: brevo-smtp, defaultMode: 256}
+        - name: bootstrap
+          secret: {secretName: mailbox-bootstrap, defaultMode: 256}
+        - name: tls
+          secret: {secretName: mailserver-tls, defaultMode: 256}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        storageClassName: local-path
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: 10Gi}

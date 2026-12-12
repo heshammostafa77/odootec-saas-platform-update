@@ -1,0 +1,17 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: smtp-to-private-brevo-relay
+  namespace: erpunity-mailserver
+spec:
+  podSelector:
+    matchLabels:
+      app: erpunity-mailserver
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 172.31.250.1/32
+      ports:
+        - protocol: TCP
+          port: 1587

@@ -1,5 +1,127 @@
 # HMLAB Odoo platform handover
 
+## Isolated Demos .NET pilot (pilot branch, 2026-12-12)
+
+The `codex/demos-dotnet` branch starts the .NET migration in
+[`experiments/demos-dotnet`](experiments/demos-dotnet/README.md). The pilot VM
+100 runs on `hmlab2` with no Proxmox NIC. The build and synthetic engine
+contract check are independent of the serving portal releases. The API, worker,
+PostgreSQL and synthetic engine now run inside its own K3s cluster. The worker
+now points to the isolated Odoo engine, which provisioned one verified
+Odoo 19 Community instance in `demos-odoo`.
+The isolated instance has also passed suspend and resume through the .NET
+worker, including worker restart and preservation of a test record and attachment.
+The fixture-only expiry worker and fake engine passed automatic expiry and
+cleanup inside VM 100 in the separate `demos-expiry` namespace. Grace survived
+a worker replacement, cleanup removed the target once, and the unscheduled
+control stayed ready. Odoo login, the test record and the attachment checksum
+matched after the VM restart and expiry run. The QEMU guest agent now provides
+offline Proxmox administration. See the
+[expiry runbook](experiments/demos-dotnet/kubernetes/expiry/README.md).
+
+The new end-to-end browser pilot in `demos-browser` provisioned a separate
+Odoo 19 Community demo through a Chrome portal session. Chrome followed the
+launch link and signed in to `odoo_browser`. The original demo passed the
+record and attachment check, and VM 100 needed no restart. See the
+[browser runbook](experiments/demos-dotnet/kubernetes/browser/README.md).
+
+The same browser flow passed on the new `hmlab-dotnet-dev` K3s cluster
+with control plane VM 130 and worker VM 131. Chrome created one fresh demo
+and signed in to its `odoo_browser` database through laptop-local port
+forwards. VM 100's original demo and live HMLAB passed their baseline
+checks. See the
+[two-node runbook](experiments/demos-dotnet/kubernetes/browser/README.md#deploy-on-the-isolated-hmlab-dotnet-dev-cluster).
+
+The Next.js App Router milestone passed on `hmlab-dotnet-dev` in
+`demos-next`. Chrome requested a fresh demo from a zero-replica slot,
+verified the ready status in server-rendered HTML, and signed in to
+`odoo_next`. The ASP.NET Core API and separate worker use a dedicated
+PostgreSQL queue. See the
+[Next.js runbook](experiments/demos-dotnet/kubernetes/next/README.md).
+
+The `demos-consultant` namespace on `hmlab-dotnet-dev` passed the
+two-account Chrome test. Each consultant created and opened one fresh Odoo
+demo and received HTTP 404 for foreign detail, launch and direct gateway
+requests. Both earlier lab demos stayed ready. See the
+[consultant runbook](experiments/demos-dotnet/kubernetes/consultant/README.md).
+
+The ERPUnity-themed Next.js consultant portal is published at
+[portal.demos.dev.erpunity.com](https://portal.demos.dev.erpunity.com) via
+the dedicated FortiGate HTTPS rule on `41.32.30.27`. Both Chrome profiles
+verified their own demo logins and cross-account denial from the laptop.
+The Let's Encrypt certificate expires March 12, 2027, and renewal is manual.
+See the
+[direct publication runbook](experiments/demos-dotnet/kubernetes/consultant/README.md#direct-fortigate-publication).
+
+The isolated ERPUnity HTTPS frontend and API now run administrator-capable
+images. The protected overview uses password and authenticator sign-in
+with PostgreSQL replay protection. Administrator access requires the
+owner's first enrollment. The consultant flow continues on the public
+hostname. Both Linux worker-metrics tests passed unchanged on VM 131.
+See the [enrollment runbook](experiments/demos-dotnet/kubernetes/consultant/README.md#first-erpunity-administrator).
+
+The consultant onboarding candidate passed isolated Next.js, .NET and
+PostgreSQL verification with a test mailbox. It adds self-registration,
+verification, administrator review and consultant sign-in. Public
+activation needs an ERPUnity SMTP sender. New consultant demo provisioning
+needs capacity separate from the two fixed slots. See the
+[registration runbook](experiments/demos-dotnet/kubernetes/consultant/README.md#consultant-registration-and-approval-candidate).
+
+The private ERPUnity capacity preview provisioned two real Odoo instances
+for newly approved consultants on VM 131. Chrome verified sign-in to each
+separate database, reciprocal access denial, repeat-request reuse and a
+full-pool rejection. See the [capacity preview](experiments/demos-dotnet/kubernetes/consultant/README.md#private-capacity-preview).
+
+The private lifecycle slice added MFA-protected suspend and resume. Chrome
+verified the same record, attachment SHA-256 and PVC identities after
+resuming real Odoo on VM 131. A separate synthetic automatic expiry and
+cleanup regression also passed on VM 131. See the
+[parity comparison and verification](experiments/demos-dotnet/kubernetes/consultant/README.md#comparison-with-the-current-demos-portal).
+
+The real Odoo expiry preview on VM 131 verified automatic suspension,
+database and filestore retention during grace, removal of both target PVCs
+and PVs after grace, and a one-time owner extension that preserved the
+control demo. See the [expiry preview](experiments/demos-dotnet/kubernetes/consultant/README.md#real-odoo-expiry-preview).
+
+The private expiry profile adds SMTP warnings, an MFA-protected admin extension
+that can restart Odoo during grace, and reuse of cleaned slots with a new order,
+volumes and credentials. The public ERPUnity portal and VM 100 use their
+existing releases. See the
+[reusable expiry profile](experiments/demos-dotnet/kubernetes/consultant/README.md#real-odoo-expiry-preview).
+
+The public ERPUnity Demos admin now runs the Slate design with search, status
+counts and separate fixed and expiry pool views. The C/D pool uses a seven-day
+lifetime, a 24-hour warning and a 48-hour grace period. Public signup stays
+disabled. Before and after the rollout the four fixed StatefulSets, their
+pods and PVCs had the same identities. VM 100 and live HMLAB were outside
+the rollout. See the [public pool runbook](experiments/demos-dotnet/kubernetes/consultant/README.md#public-expiry-pool).
+
+The first admin parity item adds Activity, richer Overview metrics and All
+demos. The expiry pool supports admin Odoo sign-in, diagnostics, retry for
+failed provisioning, and confirmed manual deletion. An isolated Chrome
+test recovered the same order, signed into its real Odoo database, denied
+bootstrap replay and cross-slot access, and deleted both target volumes
+while the other slot remained ready. The public rollout kept the fixed
+StatefulSets, Pods, PVCs and HTTPS edge at their recorded identities. See the
+[parity checklist](experiments/demos-dotnet/kubernetes/consultant/README.md#demos-admin-parity-checklist).
+
+The second admin parity item shipped to public ERPUnity as
+`consultant-pool-settings-v3` on December 12, 2026. It adds settings, consultant
+status and limits, and administrator CSV export. A private browser test used
+both C/D slots and verified policy snapshots, session revocation, expiry, and
+re-enabling an account. The public rollout verified the fixed A/B workloads
+and HTTPS edge against their baseline. See the [settings runbook](experiments/demos-dotnet/kubernetes/consultant/README.md#settings-and-consultant-administration).
+
+ERPUnity Postfix and Dovecot run on isolated worker VM 131. Private delivery,
+IMAPS and the public FortiGate SMTP route passed verification. Cloudflare
+has the lab MX. Brevo TLS and SMTP authentication passed from the mail pod.
+Private portal verification now works through ERPUnity SMTP. See the [mail server runbook](experiments/demos-dotnet/kubernetes/consultant/mailserver/README.md).
+
+The private registration browser test passed signup, ERPUnity mailbox receipt,
+single-use verification, MFA-protected administrator approval and consultant
+sign-in. Public signup is still disabled. See the
+[registration results](experiments/demos-dotnet/kubernetes/consultant/README.md#consultant-registration-and-approval-candidate).
+
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Pull `codex/proxmox-monitoring` and start with

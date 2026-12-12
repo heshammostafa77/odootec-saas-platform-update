@@ -1,0 +1,13 @@
+{
+  "name": "odootec-consultant-demos",
+  "private": true,
+  "scripts": {
+    "build": "next build && cp -R .next/static .next/standalone/.next/ && cp gateway.mjs edge.mjs public-host.mjs .next/standalone/",
+    "start": "HOSTNAME=127.0.0.1 PORT=18580 node .next/standalone/server.js"
+  },
+  "dependencies": {
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

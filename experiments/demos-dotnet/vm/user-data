@@ -1,0 +1,72 @@
+#cloud-config
+preserve_hostname: false
+hostname: demos-dotnet-pilot
+ssh_pwauth: false
+disable_root: true
+package_update: false
+package_upgrade: false
+bootcmd:
+  - [systemctl, mask, systemd-networkd-wait-online.service]
+write_files:
+  - path: /etc/systemd/system/demos-dotnet-pilot.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=OdooTec Demos .NET lab health service
+      After=local-fs.target
+
+      [Service]
+      ExecStart=/opt/demos-dotnet-pilot/Demos.Pilot
+      DynamicUser=yes
+      NoNewPrivileges=yes
+      PrivateTmp=yes
+      ProtectHome=yes
+      ProtectSystem=strict
+      Restart=on-failure
+
+      [Install]
+      WantedBy=multi-user.target
+  - path: /usr/local/sbin/install-demos-dotnet-pilot
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      set -eu
+      seed=$(blkid -L cidata)
+      mkdir -p /mnt/demos-dotnet-seed
+      mount -o ro "$seed" /mnt/demos-dotnet-seed
+      trap 'umount /mnt/demos-dotnet-seed' EXIT
+      cd /mnt/demos-dotnet-seed
+      sha256sum --check application.sha256
+      install -D -m 0755 Demos.Pilot /opt/demos-dotnet-pilot/Demos.Pilot
+      install -m 0644 Demos.Pilot.staticwebassets.endpoints.json /opt/demos-dotnet-pilot/
+      cd /
+      systemctl daemon-reload
+      systemctl enable demos-dotnet-pilot.service
+      systemctl restart demos-dotnet-pilot.service
+      python3 - <<'PY'
+      import time
+      from urllib.error import URLError
+      from urllib.request import urlopen
+
+      for _ in range(30):
+          try:
+              with urlopen("http://127.0.0.1:5080/healthz", timeout=2) as response:
+                  if response.status == 200 and response.read() == b"Healthy":
+                      with open("/dev/ttyS0", "w") as serial:
+                          print("DEMOS_DOTNET_PILOT_HEALTH=200 Healthy", file=serial)
+                      break
+          except URLError:
+              time.sleep(1)
+      else:
+          raise SystemExit("The pilot health endpoint did not become ready.")
+      PY
+runcmd:
+  - [/usr/local/sbin/install-demos-dotnet-pilot]
+  - |
+    set -eu
+    seed=$(blkid -L cidata)
+    mkdir -p /mnt/demos-dotnet-seed
+    mount -o ro "$seed" /mnt/demos-dotnet-seed
+    install -m 0755 /mnt/demos-dotnet-seed/install-k3s /usr/local/sbin/install-demos-pilot-k3s
+    umount /mnt/demos-dotnet-seed
+    /usr/local/sbin/install-demos-pilot-k3s

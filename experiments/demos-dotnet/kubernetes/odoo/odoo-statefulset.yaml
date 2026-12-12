@@ -1,0 +1,96 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: odoo-test
+  namespace: demos-odoo
+spec:
+  serviceName: odoo-test
+  replicas: 0
+  selector:
+    matchLabels:
+      app: odoo-test
+  template:
+    metadata:
+      labels:
+        app: odoo-test
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: initialize
+          image: localhost/demos-pilot-odoo:19-v1
+          imagePullPolicy: Never
+          command: [python3, /pilot/odoo-runtime.py, init]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          env:
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+            - name: ODOO_MASTER_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: odoo-test-runtime, key: master-password}
+            - name: ODOO_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: odoo-test-runtime, key: database-password}
+            - name: ODOO_LOGIN_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: odoo-test-runtime, key: login-password}
+          resources:
+            requests: {cpu: 350m, memory: 350Mi}
+            limits: {cpu: "2", memory: 1Gi}
+          volumeMounts:
+            - {name: runtime, mountPath: /pilot, readOnly: true}
+            - {name: filestore, mountPath: /var/lib/odoo}
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: odoo
+          image: localhost/demos-pilot-odoo:19-v1
+          imagePullPolicy: Never
+          command: [python3, /pilot/odoo-runtime.py, serve]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          env:
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+            - name: ODOO_MASTER_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: odoo-test-runtime, key: master-password}
+            - name: ODOO_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: odoo-test-runtime, key: database-password}
+          ports:
+            - {containerPort: 8069}
+          startupProbe:
+            httpGet: {path: "/web/login?db=odoo_pilot", port: 8069}
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet: {path: "/web/login?db=odoo_pilot", port: 8069}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: "2", memory: 1Gi}
+          volumeMounts:
+            - {name: runtime, mountPath: /pilot, readOnly: true}
+            - {name: filestore, mountPath: /var/lib/odoo}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: runtime
+          configMap: {name: odoo-test-runtime-files}
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: filestore
+      spec:
+        storageClassName: local-path
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: 4Gi}

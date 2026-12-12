@@ -1,0 +1,8 @@
+*
+!package*.json
+!next.config.mjs
+!gateway.mjs
+!edge.mjs
+!public-host.mjs
+!app/
+!app/**

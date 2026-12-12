@@ -1,0 +1,51 @@
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: demos-next
+  name: demos-next
+spec:
+  selector: {app: demos-next}
+  ports:
+    - {port: 3000, protocol: TCP}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: demos-next
+  name: demos-next
+spec:
+  replicas: 1
+  minReadySeconds: 5
+  selector:
+    matchLabels: {app: demos-next}
+  template:
+    metadata:
+      labels: {app: demos-next}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: hmlab-dotnet-w01}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: next
+          image: localhost/demos-pilot-next:next-v1
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          env:
+            - {name: HOSTNAME, value: "0.0.0.0"}
+            - {name: PORT, value: "3000"}
+            - {name: NEXT_TELEMETRY_DISABLED, value: "1"}
+            - {name: API_INTERNAL_URL, value: "http://demos-api:8080"}
+          ports:
+            - {containerPort: 3000}
+          readinessProbe:
+            httpGet: {path: /healthz, port: 3000}
+            periodSeconds: 3
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 384Mi}

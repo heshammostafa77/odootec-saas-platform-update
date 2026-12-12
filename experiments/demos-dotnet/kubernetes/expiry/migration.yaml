@@ -1,0 +1,43 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  namespace: demos-expiry
+  name: expiry-schema-v1
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 120
+  template:
+    metadata:
+      labels:
+        pilot-client: dotnet
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: localhost/demos-pilot-dotnet:expiry-v1
+          imagePullPolicy: Never
+          command: [dotnet, /pilot/Demos.Pilot.dll, --migrate]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: DEMOS_PILOT_CLUSTER
+              value: "1"
+            - name: DEMOS_PILOT_EXPIRY_FIXTURE
+              value: "1"
+            - name: ConnectionStrings__Demos
+              valueFrom:
+                secretKeyRef:
+                  name: expiry-runtime
+                  key: database-connection
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}

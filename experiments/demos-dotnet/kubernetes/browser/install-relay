@@ -1,0 +1,87 @@
+#!/bin/sh
+set -eu
+umask 077
+
+mode=${1:?Expected guest or host}
+key=${2:?Expected a private 32-byte hex key file}
+relay=${3:?Expected the browser-relay.py source path}
+grep -Eq '^[0-9a-f]{64}$' "$key"
+case "$mode" in
+  guest)
+    test "$(hostname -s)" = demos-dotnet-pilot
+    test "$(/usr/local/bin/k3s kubectl --kubeconfig=/etc/rancher/k3s/k3s.yaml config view --minify -o jsonpath='{.clusters[0].cluster.server}')" = https://127.0.0.1:6443
+    test "$(/usr/local/bin/k3s kubectl --kubeconfig=/etc/rancher/k3s/k3s.yaml get nodes -o name)" = node/demos-dotnet-pilot
+    /usr/local/bin/k3s kubectl --kubeconfig=/etc/rancher/k3s/k3s.yaml -n demos-browser get services demos-api odoo-test -o name >/dev/null
+    ;;
+  host)
+    test "$(hostname -s)" = hmpve
+    test "$(qm status 100)" = 'status: running'
+    config=$(qm config 100)
+    printf '%s\n' "$config" | grep -Fq 'guest-cid=180100'
+    if printf '%s\n' "$config" | grep -Eq '^net[0-9]+:'; then exit 1; fi
+    ;;
+  *) exit 2 ;;
+esac
+
+test ! -e /etc/demos-browser-relay/key
+install -D -m 0600 "$key" /etc/demos-browser-relay/key
+install -D -m 0644 "$relay" /usr/local/lib/demos-browser-relay/browser-relay.py
+
+for role in portal odoo; do
+  case "$role" in
+    portal) port=18081 service=demos-api target=8080 ;;
+    odoo) port=18082 service=odoo-test target=8069 ;;
+  esac
+  requirements=
+  service_sandbox="RuntimeDirectory=demos-browser-$role-relay
+RuntimeDirectoryMode=0700"
+  if [ "$mode" = guest ]; then
+    service_sandbox=DynamicUser=yes
+    forwarding=demos-browser-"$role"-forward
+    requirements="Requires=$forwarding.service
+After=$forwarding.service"
+    cat >"/etc/systemd/system/$forwarding.service" <<EOF
+[Unit]
+Description=VM 100 browser pilot $role Kubernetes forward
+Requires=k3s-pilot.service
+After=k3s-pilot.service
+
+[Service]
+RuntimeDirectory=$forwarding
+ExecStart=/usr/local/bin/k3s kubectl --kubeconfig=/etc/rancher/k3s/k3s.yaml --cache-dir=/run/$forwarding -n demos-browser port-forward --address=127.0.0.1 service/$service $port:$target
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  fi
+
+  unit=demos-browser-"$role"-relay
+  cat >"/etc/systemd/system/$unit.service" <<EOF
+[Unit]
+Description=VM 100 browser pilot $role authenticated VSOCK relay
+$requirements
+
+[Service]
+$service_sandbox
+LoadCredential=key:/etc/demos-browser-relay/key
+ExecStart=/usr/bin/python3 /usr/local/lib/demos-browser-relay/browser-relay.py $mode %d/key --port $port --socket /run/demos-browser-$role-relay/relay.sock
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+done
+
+systemctl daemon-reload
+systemctl enable --now demos-browser-portal-relay.service demos-browser-odoo-relay.service

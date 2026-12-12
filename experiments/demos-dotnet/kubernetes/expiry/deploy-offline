@@ -1,0 +1,53 @@
+#!/bin/sh
+set +x
+set -eu
+umask 077
+cd "$(dirname "$0")"
+test "$(hostname -s)" = demos-dotnet-pilot || { echo 'Unexpected host' >&2; exit 1; }
+kube() {
+  /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"
+}
+lab() { kube -n demos-expiry "$@"; }
+server=$(kube config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+test "$server" = https://127.0.0.1:6443 || { echo 'Expected loopback K3s' >&2; exit 1; }
+kube get --raw=/readyz >/dev/null
+nodes=$(kube get nodes -o name)
+test "$nodes" = node/demos-dotnet-pilot || { echo 'Unexpected node inventory' >&2; exit 1; }
+kube wait --for=condition=Ready node/demos-dotnet-pilot --timeout=120s
+kube -n kube-system rollout status deployment/coredns --timeout=120s
+kube -n kube-system rollout status deployment/local-path-provisioner --timeout=120s
+images=$(/usr/local/bin/k3s ctr -n k8s.io images list -q)
+for tag in postgres:17.12-v1 expiry-engine:v1 dotnet:expiry-v1; do
+  printf '%s\n' "$images" | grep -Fxq "localhost/demos-pilot-$tag" || {
+    echo "Missing offline image for $tag" >&2
+    exit 1
+  }
+done
+
+# Create only. An existing namespace is never adopted, updated or deleted.
+kube create -f namespace.yaml
+lab create -f policies.yaml
+credentials=$(mktemp /run/demos-expiry.XXXXXXXX)
+trap 'rm -f "$credentials"' EXIT
+trap 'exit 1' HUP INT TERM
+password=$(openssl rand -hex 32)
+token=$(openssl rand -hex 32)
+{
+  printf 'database-password=%s\n' "$password"
+  printf 'database-connection=Host=postgres.demos-expiry.svc.cluster.local;Port=5432;Database=demos_expiry;Username=demos_expiry;Password=%s;SSL Mode=Disable;Timeout=5\n' "$password"
+  printf 'engine-token=%s\n' "$token"
+} >"$credentials"
+unset token password
+lab create secret generic expiry-runtime --from-env-file="$credentials"
+rm -f "$credentials"
+trap - EXIT HUP INT TERM
+
+lab create -f infrastructure.yaml
+lab rollout status statefulset/postgres --timeout=180s
+lab rollout status deployment/expiry-engine --timeout=120s
+lab create -f migration.yaml
+lab wait --for=condition=Complete job/expiry-schema-v1 --timeout=140s
+lab create -f dotnet.yaml
+lab rollout status deployment/demos-worker --timeout=120s
+lab rollout status deployment/demos-api --timeout=120s
+echo 'Expiry lab rolled out. Functional verification remains separate.'

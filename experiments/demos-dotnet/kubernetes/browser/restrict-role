@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+. ./guard.sh
+lab wait --for=condition=Ready pod/odoo-test-0 --timeout=240s
+lab exec odoo-postgres-0 -- psql -U pilotdb_admin -d postgres -v ON_ERROR_STOP=1 \
+  -c 'ALTER ROLE odoo_app NOCREATEDB;'
+role=$(lab exec odoo-postgres-0 -- psql -U pilotdb_admin -d postgres -Atqc \
+  "select rolcreatedb from pg_roles where rolname='odoo_app'")
+test "$role" = f
+echo 'Browser Odoo role restricted.'

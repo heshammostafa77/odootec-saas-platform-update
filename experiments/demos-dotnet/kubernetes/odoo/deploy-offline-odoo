@@ -1,0 +1,76 @@
+#!/bin/sh
+set -eu
+
+test "$(hostname -s)" = demos-dotnet-pilot
+kube() {
+  /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"
+}
+server=$(kube config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+case "$server" in
+  https://127.0.0.1:6443|https://localhost:6443|https://192.0.2.100:6443) ;;
+  *) printf 'Unexpected Kubernetes endpoint\n' >&2; exit 1 ;;
+esac
+report() { printf '%s\n' "$1" >/dev/ttyS0; }
+report ODOO_PILOT_STAGE=STARTING
+attempt=0
+until kube get --raw=/readyz >/dev/null 2>&1; do
+  attempt=$((attempt + 1))
+  test "$attempt" -lt 45
+  sleep 2
+done
+kube wait --for=condition=Ready node/demos-dotnet-pilot --timeout=120s
+kube -n kube-system rollout status deployment/coredns --timeout=120s
+kube -n kube-system rollout status deployment/local-path-provisioner --timeout=120s
+
+seed=$(blkid -L cidata)
+mkdir -p /mnt/demos-odoo-seed
+mount -o ro "$seed" /mnt/demos-odoo-seed
+credentials=
+cleanup() {
+  cd /
+  if [ -n "$credentials" ]; then rm -f "$credentials"; fi
+  umount /mnt/demos-odoo-seed
+}
+trap cleanup EXIT
+cd /mnt/demos-odoo-seed
+sha256sum --check workload.sha256
+for image in odoo.tar odoo-dotnet.tar; do
+  /usr/local/bin/k3s ctr -n k8s.io images import "$image"
+done
+report ODOO_PILOT_STAGE=IMAGES_IMPORTED
+
+kube apply -f namespaces.yaml
+if ! kube -n demos-odoo get secret odoo-test-runtime >/dev/null 2>&1; then
+  umask 077
+  credentials=$(mktemp)
+  for key in postgres-admin database-password master-password login-password; do
+    value=$(openssl rand -hex 32)
+    printf '%s=%s\n' "$key" "$value"
+  done >"$credentials"
+  unset value
+  kube -n demos-odoo create secret generic odoo-test-runtime --from-env-file="$credentials"
+  rm -f "$credentials"
+  credentials=
+fi
+kube -n demos-odoo create configmap odoo-test-db-init --from-file=db-init.sh --dry-run=client -o yaml | kube apply -f -
+kube -n demos-odoo create configmap odoo-test-runtime-files --from-file=odoo-runtime.py --dry-run=client -o yaml | kube apply -f -
+kube -n demos-pilot create configmap fixed-odoo-template --from-literal="template=$(cat odoo-template.txt)" --dry-run=client -o yaml | kube apply -f -
+kube apply -f odoo-infrastructure.yaml
+kube -n demos-odoo rollout status statefulset/odoo-postgres --timeout=180s
+# Preserve the engine-owned replica count and annotations when rerunning the same pilot.
+if ! kube -n demos-odoo get statefulset odoo-test >/dev/null 2>&1; then
+  kube create -f odoo-statefulset.yaml
+fi
+kube apply -f engine.yaml
+kube -n demos-pilot rollout status deployment/odoo-engine --timeout=120s
+kube -n demos-pilot patch deployment demos-worker --type strategic --patch-file worker-odoo-patch.yaml
+kube -n demos-pilot rollout status deployment/demos-worker --timeout=120s
+report ODOO_PILOT_STAGE=ENGINE_READY
+
+PYTHONUNBUFFERED=1 python3 verify-odoo.py
+kube -n demos-odoo exec odoo-postgres-0 -- psql -U pilotdb_admin -d postgres -v ON_ERROR_STOP=1 \
+  -c 'ALTER ROLE odoo_app NOCREATEDB;'
+role=$(kube -n demos-odoo exec odoo-postgres-0 -- psql -U pilotdb_admin -d postgres -Atqc \
+  "select rolcreatedb from pg_roles where rolname='odoo_app'")
+test "$role" = f
+report ODOO_PILOT_DB_ROLE=RESTRICTED

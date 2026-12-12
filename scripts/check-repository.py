@@ -52,6 +52,9 @@ console_assets = {
 console_assets = {
     f'apps/{app}/src/console/{asset}': digest
     for app in ('store', 'ui', 'demos') for asset, digest in console_assets.items()
+} | {
+    f'experiments/demos-dotnet/consultant-frontend/app/{asset}': digest
+    for asset, digest in console_assets.items() if asset.startswith('fonts/')
 }
 for raw in names.split(b'\0'):
     if not raw:

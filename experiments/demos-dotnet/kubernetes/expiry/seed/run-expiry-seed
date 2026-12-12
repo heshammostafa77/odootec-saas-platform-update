@@ -1,0 +1,51 @@
+#!/bin/sh
+set -eu
+
+test "$(hostname -s)" = demos-dotnet-pilot
+seed=$(blkid -L cidata)
+mountpoint=/mnt/demos-expiry-deploy
+mkdir -p "$mountpoint"
+mount -o ro "$seed" "$mountpoint"
+trap 'cd / && umount "$mountpoint"' EXIT
+cd "$mountpoint"
+sha256sum --check workload.sha256
+
+printf 'EXPIRY_VM_STAGE=OFFLINE_MEDIA_OK\n' >/dev/ttyS0
+test "$(dpkg-deb -f qemu-guest-agent.deb Package)" = qemu-guest-agent
+test "$(dpkg-deb -f qemu-guest-agent.deb Architecture)" = amd64
+test "$(dpkg-deb -f liburing2.deb Package)" = liburing2
+test "$(dpkg-deb -f liburing2.deb Architecture)" = amd64
+installed_liburing=$(dpkg-query -W -f='${Version}' liburing2 2>/dev/null || true)
+incoming_liburing=$(dpkg-deb -f liburing2.deb Version)
+if [ -z "$installed_liburing" ] || dpkg --compare-versions "$incoming_liburing" gt "$installed_liburing"; then
+  dpkg -i liburing2.deb
+fi
+installed_agent=$(dpkg-query -W -f='${Version}' qemu-guest-agent 2>/dev/null || true)
+incoming_agent=$(dpkg-deb -f qemu-guest-agent.deb Version)
+if [ -z "$installed_agent" ] || dpkg --compare-versions "$incoming_agent" gt "$installed_agent"; then
+  dpkg -i qemu-guest-agent.deb
+fi
+systemctl start qemu-guest-agent.service
+systemctl is-active --quiet qemu-guest-agent.service
+printf 'EXPIRY_VM_STAGE=GUEST_AGENT_ACTIVE\n' >/dev/ttyS0
+
+kube() {
+  /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"
+}
+server=$(kube config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+test "$server" = https://127.0.0.1:6443
+attempt=0
+until kube get --raw=/readyz >/dev/null 2>&1; do
+  attempt=$((attempt + 1))
+  test "$attempt" -lt 50
+  sleep 2
+done
+test "$(kube get nodes -o name)" = node/demos-dotnet-pilot
+/usr/local/bin/k3s ctr -n k8s.io images import expiry-dotnet.tar
+/usr/local/bin/k3s ctr -n k8s.io images import expiry-engine.tar
+printf 'EXPIRY_VM_STAGE=IMAGES_IMPORTED\n' >/dev/ttyS0
+sh ./deploy-offline
+printf 'EXPIRY_VM_STAGE=FIXTURE_READY\n' >/dev/ttyS0
+
+install -D -m 0644 verify-expiry-k3s.py /usr/local/lib/demos-expiry/verify-expiry-k3s.py
+PYTHONUNBUFFERED=1 python3 /usr/local/lib/demos-expiry/verify-expiry-k3s.py
