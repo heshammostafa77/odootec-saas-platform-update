@@ -53,11 +53,12 @@ The Let's Encrypt certificate expires March 12, 2027, and renewal is manual.
 See the
 [direct publication runbook](experiments/demos-dotnet/kubernetes/consultant/README.md#direct-fortigate-publication).
 
-The ERPUnity port has a local administrator preview with mandatory
-authenticator sign-in and a read-only demo overview. Role isolation,
-authenticator replay denial and sign-out passed testing. The public
-deployment remains on the consultant profile. See the
-[parity status](experiments/demos-dotnet/README.md#erpunity-parity-with-the-current-demos-portal).
+The isolated ERPUnity HTTPS frontend and API now run administrator-capable
+images. The protected overview uses password and authenticator sign-in
+with PostgreSQL replay protection. Administrator access requires the
+owner's first enrollment. The consultant flow continues on the public
+hostname. Both Linux worker-metrics tests passed unchanged on VM 131.
+See the [enrollment runbook](experiments/demos-dotnet/kubernetes/consultant/README.md#first-erpunity-administrator).
 
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of

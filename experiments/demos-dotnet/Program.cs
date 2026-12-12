@@ -1,10 +1,19 @@
 using Demos.Pilot;
 using Npgsql;
+using Microsoft.AspNetCore.Identity;
 
 if (args is ["--verify-engine-contract", var address])
 {
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     await EngineContractProbe.RunAsync(new Uri(address), timeout.Token);
+    return;
+}
+
+if (args is ["--hash-administrator-password"])
+{
+    if (!Console.IsInputRedirected || Console.ReadLine() is not { Length: >= 16 and <= 256 } password)
+        throw new InvalidOperationException("Supply a password of 16–256 characters over standard input.");
+    Console.WriteLine(new PasswordHasher<string>().HashPassword("demos-administrator", password));
     return;
 }
 
@@ -79,7 +88,13 @@ builder.WebHost.ConfigureKestrel(server =>
     else server.ListenLocalhost(5080);
 });
 builder.Services.AddHealthChecks();
-var administrator = AdministratorPortal.Configure(builder, consultant);
+var administrator = AdministratorPortal.Configure(builder, consultant ? new AdministratorSessionStore(database!) : null);
+
+if (administrator is not null)
+{
+    await using var check = database!.CreateCommand("SELECT 1 FROM pilot_administrator_sessions LIMIT 0");
+    await check.ExecuteNonQueryAsync();
+}
 
 var app = builder.Build();
 app.MapHealthChecks("/healthz");

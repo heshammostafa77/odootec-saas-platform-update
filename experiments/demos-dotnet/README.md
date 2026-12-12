@@ -273,15 +273,12 @@ the port.
 | Administration | The preview shows existing lab demos and their owners in a read-only overview. The current portal's consultant management, demo actions, logs, templates, settings and activity remain. |
 | Lifecycle | Suspend, resume and expiry exist in separate pilot flows. The consultant and admin flows still need extension, stop, retry, credential handling, grace-period cleanup and deletion. |
 
-The administrator preview requires the exact ERPUnity HTTPS profile and
-`DemosAdministrator__Enabled=true`. Configure
-`DemosAdministrator__Email`, `DemosAdministrator__PasswordHash` (ASP.NET
-Core Identity V3) and `DemosAdministrator__AuthenticatorKey` (base64 of
-the authenticator seed bytes) only in a private test configuration. The
-preview is disabled by default and the public deployment continues to use
-the consultant profile. The administrator session and authenticator
-replay tracking are scoped to one process. Durable account, session and
-MFA enrollment and recovery are part of the account migration.
+The administrator preview requires the exact ERPUnity HTTPS profile.
+Enrollment takes place in a trusted laptop terminal. The API reads the
+administrator email, password hash and authenticator seed from a Kubernetes
+Secret in the isolated cluster. PostgreSQL persists each accepted authenticator
+step and active session. The API revokes server-side sessions at sign-out and
+uses process-local cookie encryption, so a restart requires a new sign-in.
 
 Check the preview with the engine contract project and a production
 Next.js build. Acceptance for public parity includes newly provisioned

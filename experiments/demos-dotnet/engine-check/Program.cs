@@ -4,6 +4,12 @@ using Demos.Pilot;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 
+if (args is ["--administrator-postgres"])
+{
+    await AdministratorStoreCheck.RunAsync();
+    return;
+}
+
 var order = new DemoOrder(Guid.NewGuid(), $"demo:pilot@{new string('a', 40)}",
     "Synthetic Demo", "pilot@example.test", "odoo-test");
 var other = order with { Id = Guid.NewGuid() };

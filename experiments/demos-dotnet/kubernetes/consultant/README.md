@@ -172,3 +172,31 @@ other consultant's detail, launch and gateway, and received HTTP 401
 after signing out. VM 100's configuration and original Odoo record and
 attachment matched the baseline. Live HMLAB release revisions matched
 their baselines.
+
+## First ERPUnity administrator
+
+The public HTTPS frontend and API use `consultant-admin-v1`. The
+`erpunity-administrator-schema-v1` Job added a PostgreSQL table for
+administrator sessions and authenticator replay protection. The existing
+Odoo workloads, HTTPS edge and gateway use their earlier images.
+
+Run enrollment once from a trusted laptop terminal. Supply the authorized
+administrator email, choose a new password, and use the displayed setup
+key to add an ERPUnity Demos account to your authenticator. Enter its
+six-digit code when prompted. The command creates the Kubernetes Secret
+and restarts the ERPUnity API. A new Secret is required for initial
+enrollment. The command preserves an existing administrator account.
+
+```sh
+python3 experiments/demos-dotnet/kubernetes/consultant/enroll_administrator.py --email "$ERPUNITY_ADMIN_EMAIL"
+```
+
+After enrollment, open [Administrator sign-in](https://portal.demos.dev.erpunity.com/admin)
+with the enrolled email, password and authenticator code. The administrator
+can see the lab demo overview. Consultant access continues through the
+main portal.
+
+The two existing Odoo worker metrics tests that require Linux passed
+unchanged on isolated worker VM 131 under Ubuntu and Python 3.12. The
+administrator PostgreSQL regression check also passed on a disposable pod
+on the same worker, including concurrency, replay, logout and expiry.

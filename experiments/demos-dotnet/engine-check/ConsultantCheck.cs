@@ -6,6 +6,39 @@ using Demos.Pilot;
 
 internal static class ConsultantCheck
 {
+    private sealed class FixtureAdministratorSessions : IAdministratorSessionStore
+    {
+        private readonly object gate = new();
+        private readonly Dictionary<string, (long Step, Guid? Session)> accounts = new();
+
+        public Task<bool> TryStartAsync(string email, Guid session, long authenticatorStep, CancellationToken ct)
+        {
+            lock (gate)
+            {
+                if (accounts.TryGetValue(email, out var state) && state.Step >= authenticatorStep)
+                    return Task.FromResult(false);
+                accounts[email] = (authenticatorStep, session);
+                return Task.FromResult(true);
+            }
+        }
+
+        public Task<bool> IsActiveAsync(string email, Guid session, CancellationToken ct)
+        {
+            lock (gate)
+                return Task.FromResult(accounts.TryGetValue(email, out var state) && state.Session == session);
+        }
+
+        public Task RevokeAsync(string email, Guid session, CancellationToken ct)
+        {
+            lock (gate)
+            {
+                if (accounts.TryGetValue(email, out var state) && state.Session == session)
+                    accounts[email] = (state.Step, null);
+            }
+            return Task.CompletedTask;
+        }
+    }
+
     internal static async Task RunAsync(string template)
     {
         var previous = Environment.GetEnvironmentVariable("CONSULTANT_PUBLIC_HOST");
@@ -41,7 +74,7 @@ internal static class ConsultantCheck
             builder.Configuration["DemosAdministrator:PasswordHash"] = new PasswordHasher<string>()
                 .HashPassword(adminEmail, adminPassword);
         }
-        var administrator = AdministratorPortal.Configure(builder, consultant: true);
+        var administrator = AdministratorPortal.Configure(builder, new FixtureAdministratorSessions());
         await using var app = builder.Build();
         var states = new Dictionary<string, DemoState>();
         ConsultantPortal.Map(app,

@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from render import HERE, render
+from render_https import API, EDGE, GATEWAY, PORTAL, PORTAL_DOMAIN, administrator_migration, objects
 
 
 class ConsultantRenderTest(unittest.TestCase):
@@ -17,6 +18,36 @@ class ConsultantRenderTest(unittest.TestCase):
 
     def read(self, name):
         return (self.stage / name).read_text()
+
+    def test_administrator_profile_only_changes_portal_and_api(self):
+        baseline = objects(PORTAL_DOMAIN, node_port=True)
+        candidate = objects(PORTAL_DOMAIN, node_port=True, administrator=True)
+        self.assertEqual(len(baseline), len(candidate))
+        changed = [(new["kind"], new["metadata"]["name"])
+                   for old, new in zip(baseline, candidate) if old != new]
+        self.assertEqual(changed, [("Deployment", API), ("Deployment", PORTAL)])
+        containers = {item["metadata"]["name"]: item["spec"]["template"]["spec"]["containers"][0]
+                      for item in candidate if item["kind"] == "Deployment"}
+        self.assertTrue(all(containers[name]["image"].endswith(":consultant-admin-v1") for name in (API, PORTAL)))
+        self.assertTrue(all(containers[name]["image"].endswith(":consultant-portal-v1") for name in (EDGE, GATEWAY)))
+        credentials = [env["valueFrom"]["secretKeyRef"] for env in containers[API]["env"]
+                       if env["name"].startswith("DemosAdministrator__")]
+        self.assertEqual({value["key"] for value in credentials}, {"enabled", "email", "password-hash", "authenticator-key"})
+        self.assertTrue(all(value["name"] == "erpunity-administrator" and value["optional"] for value in credentials))
+        with self.assertRaises(ValueError):
+            objects(administrator=True)
+
+    def test_administrator_schema_job_has_only_database_credentials(self):
+        job = administrator_migration()
+        self.assertEqual(job["kind"], "Job")
+        self.assertEqual(job["metadata"]["namespace"], "demos-consultant")
+        pod = job["spec"]["template"]
+        self.assertEqual(pod["metadata"]["labels"], {"pilot-client": "dotnet"})
+        self.assertEqual(pod["spec"]["nodeSelector"], {"kubernetes.io/hostname": "hmlab-dotnet-w01"})
+        self.assertFalse(pod["spec"]["automountServiceAccountToken"])
+        container, = pod["spec"]["containers"]
+        self.assertEqual(container["command"][-1], "--migrate")
+        self.assertFalse(any(env["name"].startswith("DemosAdministrator__") for env in container["env"]))
 
     def test_guard_and_namespace(self):
         with self.assertRaises(FileExistsError):

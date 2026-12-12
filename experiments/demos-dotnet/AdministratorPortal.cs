@@ -13,7 +13,8 @@ namespace Demos.Pilot;
 
 internal sealed record AdministratorDemo(Guid Id, string Consultant, string Status);
 
-internal sealed class AdministratorPortal(string email, string passwordHash, byte[] authenticatorKey)
+internal sealed class AdministratorPortal(string email, string passwordHash, byte[] authenticatorKey,
+    IAdministratorSessionStore sessions)
 {
     internal const string PublicHost = "portal.demos.dev.erpunity.com";
     internal const string Cookie = "__Host-demos_admin";
@@ -21,18 +22,16 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
     private const string Role = "Administrator";
     private const string LoginPolicy = "demos-admin-sign-in";
     private readonly PasswordHasher<string> passwordHasher = new();
-    private readonly object sessionLock = new();
-    private string? activeSession;
-    private long lastAcceptedStep = -1;
+    private readonly string accountKey = email.ToLowerInvariant();
 
     private sealed record Login(string? Email, string? Password, string? Code);
 
-    internal static AdministratorPortal? Configure(WebApplicationBuilder builder, bool consultant)
+    internal static AdministratorPortal? Configure(WebApplicationBuilder builder, IAdministratorSessionStore? sessions)
     {
         var section = builder.Configuration.GetSection("DemosAdministrator");
         if (!section.GetValue<bool>("Enabled")) return null;
 
-        if (!consultant || Environment.GetEnvironmentVariable("CONSULTANT_PUBLIC_HOST") != PublicHost)
+        if (sessions is null || Environment.GetEnvironmentVariable("CONSULTANT_PUBLIC_HOST") != PublicHost)
             throw new InvalidOperationException("Administrator access requires the dedicated ERPUnity HTTPS profile.");
         var email = section["Email"];
         var hash = section["PasswordHash"];
@@ -47,7 +46,7 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
         if (section["AuthenticatorKey"] is not { Length: <= 88 } encodedKey ||
             !Convert.TryFromBase64String(encodedKey, decodedKey, out var keyLength) || keyLength < 20)
             throw new InvalidOperationException("Configure a separate administrator authenticator key.");
-        var portal = new AdministratorPortal(email, hash, decodedKey[..keyLength].ToArray());
+        var portal = new AdministratorPortal(email, hash, decodedKey[..keyLength].ToArray(), sessions);
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddAuthentication().AddCookie(Scheme, options =>
         {
@@ -68,15 +67,11 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return Task.CompletedTask;
             };
-            options.Events.OnValidatePrincipal = context =>
+            options.Events.OnValidatePrincipal = async context =>
             {
-                var session = context.Principal?.FindFirstValue(ClaimTypes.Sid);
-                lock (portal.sessionLock)
-                {
-                    if (session is null || session != portal.activeSession)
-                        context.RejectPrincipal();
-                }
-                return Task.CompletedTask;
+                if (!Guid.TryParseExact(context.Principal?.FindFirstValue(ClaimTypes.Sid), "N", out var session) ||
+                    !await sessions.IsActiveAsync(portal.accountKey, session, context.HttpContext.RequestAborted))
+                    context.RejectPrincipal();
             };
         });
         builder.Services.AddAuthorizationBuilder().AddPolicy(Role, policy =>
@@ -112,22 +107,16 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
         return (truncated % 1_000_000).ToString("D6", CultureInfo.InvariantCulture);
     }
 
-    private bool StartSession(string session, string code)
+    private long? MatchAuthenticatorStep(string code)
     {
         var now = TimeProvider.System.GetUtcNow().ToUnixTimeSeconds() / 30;
         var entered = Encoding.ASCII.GetBytes(code);
-        lock (sessionLock)
+        for (var step = now + 1; step >= now - 1; step--)
         {
-            for (var step = now - 1; step <= now + 1; step++)
-            {
-                if (step <= lastAcceptedStep || !CryptographicOperations.FixedTimeEquals(
-                    entered, Encoding.ASCII.GetBytes(AuthenticatorCode(authenticatorKey, step)))) continue;
-                lastAcceptedStep = step;
-                activeSession = session;
-                return true;
-            }
-            return false;
+            if (CryptographicOperations.FixedTimeEquals(
+                entered, Encoding.ASCII.GetBytes(AuthenticatorCode(authenticatorKey, step)))) return step;
         }
+        return null;
     }
 
     internal void Map(WebApplication app, Func<CancellationToken, Task<AdministratorDemo[]>> listDemos)
@@ -141,10 +130,12 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
                 login.Code is not { Length: 6 } code || !code.All(char.IsAsciiDigit))
                 return Results.Unauthorized();
 
-            var session = Guid.NewGuid().ToString("N");
-            if (!StartSession(session, code)) return Results.Unauthorized();
+            var session = Guid.NewGuid();
+            if (MatchAuthenticatorStep(code) is not { } step ||
+                !await sessions.TryStartAsync(accountKey, session, step, context.RequestAborted))
+                return Results.Unauthorized();
             var identity = new ClaimsIdentity(
-                [new(ClaimTypes.Email, email), new(ClaimTypes.Role, Role), new(ClaimTypes.Sid, session)], Scheme);
+                [new(ClaimTypes.Email, email), new(ClaimTypes.Role, Role), new(ClaimTypes.Sid, session.ToString("N"))], Scheme);
             await context.SignInAsync(Scheme, new ClaimsPrincipal(identity));
             return Results.NoContent();
         }).RequireRateLimiting(LoginPolicy);
@@ -153,11 +144,8 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
         authorized.MapGet("/overview", async (CancellationToken ct) => new { email, demos = await listDemos(ct) });
         authorized.MapPost("/sign-out", async (HttpContext context) =>
         {
-            var session = context.User.FindFirstValue(ClaimTypes.Sid);
-            lock (sessionLock)
-            {
-                if (activeSession == session) activeSession = null;
-            }
+            if (Guid.TryParseExact(context.User.FindFirstValue(ClaimTypes.Sid), "N", out var session))
+                await sessions.RevokeAsync(accountKey, session, context.RequestAborted);
             await context.SignOutAsync(Scheme);
             return Results.NoContent();
         });

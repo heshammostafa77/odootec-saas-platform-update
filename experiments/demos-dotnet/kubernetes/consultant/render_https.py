@@ -11,11 +11,13 @@ API = "demos-api-https"
 PORTAL = "demos-consultant-https"
 GATEWAY = "demos-gateway-https"
 EDGE = "demos-edge-https"
+ADMIN_VERSION = "consultant-admin-v1"
+ADMIN_SECRET = "erpunity-administrator"
 
 
 def resource(kind, name, spec):
     return {
-        "apiVersion": {"Deployment": "apps/v1", "NetworkPolicy": "networking.k8s.io/v1"}.get(kind, "v1"),
+        "apiVersion": {"Deployment": "apps/v1", "Job": "batch/v1", "NetworkPolicy": "networking.k8s.io/v1"}.get(kind, "v1"),
         "kind": kind, "metadata": {"name": name, "namespace": NAMESPACE}, "spec": spec,
     }
 
@@ -24,8 +26,11 @@ def env(name, value):
     return {"name": name, "value": value}
 
 
-def reference(name, kind, resource_name, key):
-    return {"name": name, "valueFrom": {kind: {"name": resource_name, "key": key}}}
+def reference(name, kind, resource_name, key, optional=False):
+    target = {"name": resource_name, "key": key}
+    if optional:
+        target["optional"] = True
+    return {"name": name, "valueFrom": {kind: target}}
 
 
 def app(name, image, uid, ports, variables, domain, command=None, tls_secret=None):
@@ -77,10 +82,47 @@ def allow(peer_field, peers, *ports):
             "ports": [{"port": port, "protocol": "TCP"} for port in ports]}
 
 
-def objects(domain=LAB, node_port=False):
+def administrator_migration():
+    container = {
+        "name": "migrate", "image": f"localhost/demos-pilot-dotnet:{ADMIN_VERSION}", "imagePullPolicy": "Never",
+        "command": ["dotnet", "/pilot/Demos.Pilot.dll", "--migrate"],
+        "env": [
+            env("DEMOS_PILOT_CLUSTER", "1"), env("DEMOS_PILOT_CONSULTANT", "1"),
+            reference("ConnectionStrings__Demos", "secretKeyRef", "consultant-runtime", "database-connection"),
+        ],
+        "securityContext": {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True,
+                            "capabilities": {"drop": ["ALL"]}},
+        "resources": {"requests": {"cpu": "50m", "memory": "64Mi"},
+                      "limits": {"cpu": "500m", "memory": "256Mi"}},
+    }
+    pod = {
+        "nodeSelector": {"kubernetes.io/hostname": "hmlab-dotnet-w01"},
+        "automountServiceAccountToken": False, "restartPolicy": "Never",
+        "securityContext": {"runAsNonRoot": True, "runAsUser": 1654,
+                            "seccompProfile": {"type": "RuntimeDefault"}},
+        "containers": [container],
+    }
+    return resource("Job", "erpunity-administrator-schema-v1", {
+        "backoffLimit": 1, "activeDeadlineSeconds": 90,
+        "template": {"metadata": {"labels": {"pilot-client": "dotnet"}}, "spec": pod},
+    })
+
+
+def objects(domain=LAB, node_port=False, administrator=False):
     requested = domain == PORTAL_DOMAIN
+    if administrator and not requested:
+        raise ValueError("Administrator configuration requires the exact ERPUnity HTTPS profile.")
+    admin_variables = [
+        reference("DemosAdministrator__" + field, "secretKeyRef", ADMIN_SECRET, key, optional=True)
+        for field, key in (("Enabled", "enabled"), ("Email", "email"),
+                           ("PasswordHash", "password-hash"), ("AuthenticatorKey", "authenticator-key"))
+    ] if administrator else []
     dotnet = DOTNET.replace("consultant-https-v1", "consultant-portal-v1") if requested else DOTNET
     next_image = NEXT.replace("consultant-https-v1", "consultant-portal-v1") if requested else NEXT
+    relay_image = next_image
+    if administrator:
+        dotnet = f"localhost/demos-pilot-dotnet:{ADMIN_VERSION}"
+        next_image = f"localhost/demos-pilot-next:{ADMIN_VERSION}"
     tls_secret = "consultant-portal-tls" if requested else "consultant-lab-tls"
     dns = {"to": [{
         "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
@@ -94,13 +136,14 @@ def objects(domain=LAB, node_port=False):
             reference("DemosConsultant__PasswordA", "secretKeyRef", "consultant-runtime", "consultant-a-password"),
             reference("DemosConsultant__PasswordB", "secretKeyRef", "consultant-runtime", "consultant-b-password"),
             reference("ConnectionStrings__Demos", "secretKeyRef", "consultant-runtime", "database-connection"),
+            *admin_variables,
         ], domain, ["dotnet", "/pilot/Demos.Pilot.dll"]),
         *app(PORTAL, next_image, 1001, [3000], [
             api_url, env("HOSTNAME", "0.0.0.0"), env("PORT", "3000"), env("NEXT_TELEMETRY_DISABLED", "1"),
         ], domain),
-        *app(GATEWAY, next_image, 1001, [18569, 18570], [api_url, env("GATEWAY_BIND", "0.0.0.0")],
+        *app(GATEWAY, relay_image, 1001, [18569, 18570], [api_url, env("GATEWAY_BIND", "0.0.0.0")],
              domain, ["node", "/app/gateway.mjs"]),
-        *app(EDGE, next_image, 1001, [8443], [], domain, ["node", "/app/edge.mjs"], tls_secret=tls_secret),
+        *app(EDGE, relay_image, 1001, [8443], [], domain, ["node", "/app/edge.mjs"], tls_secret=tls_secret),
         policy("https-api-ingress", API, "ingress", allow("from", [PORTAL, GATEWAY], 8080)),
         policy("https-portal-ingress", PORTAL, "ingress", allow("from", [EDGE], 3000)),
         policy("https-portal-egress", PORTAL, "egress", allow("to", [API], 8080), dns),
@@ -127,5 +170,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hostname", choices=(LAB, PORTAL_DOMAIN), default=LAB)
     parser.add_argument("--node-port", action="store_true", help="allow only the hmlab2 private bridge relay")
+    profiles = parser.add_mutually_exclusive_group()
+    profiles.add_argument("--administrator", action="store_true", help="use the administrator-capable images")
+    profiles.add_argument("--administrator-migration", action="store_true", help="print only the schema Job")
     args = parser.parse_args()
-    print(json.dumps({"apiVersion": "v1", "kind": "List", "items": objects(args.hostname, args.node_port)}, indent=2))
+    if (args.administrator or args.administrator_migration) and args.hostname != PORTAL_DOMAIN:
+        parser.error("the administrator profile requires --hostname " + PORTAL_DOMAIN)
+    manifest = administrator_migration() if args.administrator_migration else {
+        "apiVersion": "v1", "kind": "List",
+        "items": objects(args.hostname, args.node_port, administrator=args.administrator),
+    }
+    print(json.dumps(manifest, indent=2))
