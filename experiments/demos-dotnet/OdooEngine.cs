@@ -10,7 +10,8 @@ namespace Demos.Pilot;
 
 // Each preconfigured StatefulSet is both the capacity limit and the durable order record.
 internal sealed partial class OdooEngine(HttpClient kubernetes, Func<string> readToken, string template, string bearer, bool browser = false, bool nextPortal = false, bool consultant = false,
-    string consultantNamespace = "demos-consultant", bool registeredCapacity = false, bool disposableExpiry = false)
+    string consultantNamespace = "demos-consultant", bool registeredCapacity = false, bool disposableExpiry = false,
+    bool publicExpiryPool = false)
 {
     private const string ServiceAccount = "/var/run/secrets/kubernetes.io/serviceaccount/";
     internal static readonly Guid ConsultantAId = new("81fa07d0-1cd0-49ec-a008-b93d4b5d1b90");
@@ -70,7 +71,8 @@ internal sealed partial class OdooEngine(HttpClient kubernetes, Func<string> rea
             Environment.GetEnvironmentVariable("DEMOS_PILOT_BROWSER") == "1",
             Environment.GetEnvironmentVariable("DEMOS_PILOT_NEXT") == "1",
             Environment.GetEnvironmentVariable("DEMOS_PILOT_CONSULTANT") == "1",
-            ConsultantCapacity.Namespace(), ConsultantCapacity.Enabled, ConsultantCapacity.ExpiryPolicy() is not null);
+            ConsultantCapacity.Namespace(), ConsultantCapacity.Enabled, ConsultantCapacity.ExpiryPolicy() is not null,
+            ConsultantCapacity.PublicExpiryPool);
     }
 
     public void MapEndpoints(WebApplication app)

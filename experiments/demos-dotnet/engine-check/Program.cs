@@ -25,17 +25,19 @@ engine.MapEndpoints(app);
 if (((IEndpointRouteBuilder)app).DataSources.Sum(source => source.Endpoints.Count) != 3)
     throw new InvalidOperationException("Expected create, lifecycle and lookup routes.");
 
-bool HasRemoval(string ns, bool expiry)
+bool HasRemoval(string ns, bool expiry, bool publicPool = false)
 {
     using var preview = WebApplication.CreateBuilder(["--hostBuilder:reloadConfigOnChange=false"]).Build();
     new OdooEngine(http, () => cluster.Token, order.Template, bearer, consultant: true,
-        consultantNamespace: ns, registeredCapacity: true, disposableExpiry: expiry).MapEndpoints(preview);
+        consultantNamespace: ns, registeredCapacity: true, disposableExpiry: expiry,
+        publicExpiryPool: publicPool).MapEndpoints(preview);
     return ((IEndpointRouteBuilder)preview).DataSources.SelectMany(source => source.Endpoints)
         .OfType<RouteEndpoint>().Any(endpoint => endpoint.RoutePattern.RawText?.EndsWith("/remove") == true);
 }
 if (HasRemoval("demos-consultant", true) ||
     HasRemoval(ConsultantCapacity.PreviewNamespace, false) ||
-    !HasRemoval(ConsultantCapacity.PreviewNamespace, true))
+    !HasRemoval(ConsultantCapacity.PreviewNamespace, true) ||
+    !HasRemoval(ConsultantCapacity.PublicNamespace, true, publicPool: true))
     throw new InvalidOperationException("Removal must be scoped to an explicitly enabled disposable preview.");
 Console.WriteLine("PASS  Real removal is exposed only in the disposable expiry preview.");
 

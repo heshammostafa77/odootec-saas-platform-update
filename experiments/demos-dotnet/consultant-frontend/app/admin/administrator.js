@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { DemoOverview } from './overview'
 
 function Brand() {
   return <strong className="brand">ERP<span>Unity</span></strong>
@@ -13,8 +14,6 @@ export default function Administrator({ overview, section = 'overview' }) {
   const [error, setError] = useState('')
 
   const transitioning = overview?.demos?.some(demo => ['suspending', 'resuming'].includes(demo.status))
-  const showActions = overview?.demos?.some(demo => demo.lifecycleAction || demo.restartUntil ||
-    ['suspending', 'resuming'].includes(demo.status))
 
   useEffect(() => {
     if (!transitioning) return
@@ -96,55 +95,43 @@ export default function Administrator({ overview, section = 'overview' }) {
     </div>
   </main>
 
-  return <>
-    <header className="top">
-      <Brand />
+  return <div className="admin-shell" data-theme="slate">
+    <aside className="admin-sidebar">
+      <div className="admin-brand"><span className="brand-mark" aria-hidden="true">E</span><Brand /></div>
       <nav aria-label="Administration">
-        <a href="/admin" aria-current={section === 'overview' ? 'page' : undefined}>Overview</a>
+        <a href="/admin" aria-current={section === 'overview' ? 'page' : undefined}>Demo overview</a>
         {(overview.registrationEnabled || section === 'consultants') &&
           <a href="/admin/consultants" aria-current={section === 'consultants' ? 'page' : undefined}>Consultants</a>}
       </nav>
-      <div className="account">
-        <span className="email">{overview.email}</span>
-        <button disabled={busy} onClick={() => submit('sign-out')}>Sign out</button>
-      </div>
-    </header>
-    <main className="page">
-      <h1>{section === 'consultants' ? 'Consultants' : 'Overview'}</h1>
-      {error && <p role="alert">{error}</p>}
-      {section === 'consultants' ? <section className="card admin-panel" aria-label="Consultant applications">
-        {overview.consultants.length ? <div className="admin-table"><table>
-          <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Status</th><th scope="col">Decision</th></tr></thead>
-          <tbody>{overview.consultants.map(person => <tr key={person.id}>
-            <td>{person.fullName}</td><td>{person.email}</td><td className="admin-status">{person.status}</td>
-            <td>{person.status === 'pending' && <div className="review-actions">
-              <button disabled={busy} onClick={() => review(person.id, 'approve')}>Approve</button>
-              <button disabled={busy} onClick={() => review(person.id, 'decline')}>Decline</button>
-            </div>}</td>
-          </tr>)}</tbody>
-        </table></div> : <p>No verified applications yet.</p>}
-      </section> : <section className="card admin-panel" aria-labelledby="all-demos">
-        <h2 id="all-demos">All demos</h2>
-        {overview.demos.length ? <div className="admin-table">
-          <table>
-            <thead><tr><th scope="col">Consultant</th><th scope="col">Order ID</th><th scope="col">Status</th>
-            {showActions && <th scope="col">Actions</th>}</tr></thead>
-            <tbody>{overview.demos.map(demo => <tr key={demo.id}>
-              <td>{demo.consultant}</td><td className="id">{demo.id}</td><td className="admin-status">{demo.status}</td>
-              {showActions && <td>{demo.lifecycleAction && <button disabled={busy} onClick={() => changeLifecycle(demo)}>
-                {demo.lifecycleAction === 'suspend' ? 'Suspend' : 'Resume'}
-              </button>}
-              {demo.restartUntil && <form onSubmit={event => {
-                event.preventDefault()
-                changeLifecycle(demo, Number(new FormData(event.currentTarget).get('days')))
-              }}>
-                <label>Extend by days <input name="days" type="number" min="1" max="30" defaultValue="1" required /></label>
-                <button disabled={busy} type="submit">Extend and restart</button>
-              </form>}</td>}
-            </tr>)}</tbody>
-          </table>
-        </div> : <p>No demos have been requested.</p>}
-      </section>}
-    </main>
-  </>
+      <a className="admin-portal-link" href="/">Consultant portal ↗</a>
+    </aside>
+    <div className="admin-workspace">
+      <header className="admin-bar">
+        <span className="admin-location">ERPUnity Demos / Administration</span>
+        <div className="admin-account">
+          <span className="avatar" aria-hidden="true">{overview.email[0]?.toUpperCase()}</span>
+          <span className="email">{overview.email}</span>
+          <button className="admin-secondary" disabled={busy} onClick={() => submit('sign-out')}>Sign out</button>
+        </div>
+      </header>
+      <main className="admin-content">
+        {error && <p role="alert">{error}</p>}
+        {section === 'consultants' ? <>
+          <h1>Consultants</h1>
+          <section className="card admin-panel" aria-label="Consultant applications">
+            {overview.consultants.length ? <div className="admin-table"><table>
+              <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Status</th><th scope="col">Decision</th></tr></thead>
+              <tbody>{overview.consultants.map(person => <tr key={person.id}>
+                <td>{person.fullName}</td><td>{person.email}</td><td className="admin-status">{person.status}</td>
+                <td>{person.status === 'pending' && <div className="review-actions">
+                  <button disabled={busy} onClick={() => review(person.id, 'approve')}>Approve</button>
+                  <button disabled={busy} onClick={() => review(person.id, 'decline')}>Decline</button>
+                </div>}</td>
+              </tr>)}</tbody>
+            </table></div> : <p>No verified applications yet.</p>}
+          </section>
+        </> : <DemoOverview demos={overview.demos} busy={busy} onAction={changeLifecycle} />}
+      </main>
+    </div>
+  </div>
 }

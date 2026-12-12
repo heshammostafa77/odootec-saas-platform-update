@@ -5,7 +5,8 @@ import runpy
 import shutil
 import tempfile
 
-from render_https import CAPACITY_DOTNET_VERSION, CAPACITY_NAMESPACE, expiry_preview_settings
+from render_https import (CAPACITY_DOTNET_VERSION, CAPACITY_NAMESPACE, PUBLIC_POOL_VERSION,
+                          expiry_preview_settings, public_pool_settings)
 
 HERE = Path(__file__).resolve().parent
 NEXT = runpy.run_path(str(HERE.parent / "next" / "render.py"))
@@ -201,12 +202,50 @@ def render_capacity(directory, expiry=False):
         (directory / "migration.yaml").write_text(migration)
 
 
+
+def render_public_pool(directory):
+    """Render only the new workloads, scoped engine, worker and schema migration."""
+    with tempfile.TemporaryDirectory() as temp:
+        preview = Path(temp) / "preview"
+        render_capacity(preview, expiry=True)
+        directory.mkdir()
+
+        def promote(text):
+            text = text.replace(CAPACITY_NAMESPACE, "demos-consultant")
+            text = text.replace(CAPACITY_DOTNET_VERSION, PUBLIC_POOL_VERSION)
+            for former, current in zip(expiry_preview_settings(), public_pool_settings()):
+                text = text.replace(f'{former["name"]}, value: "{former["value"]}"',
+                                    f'{current["name"]}, value: "{current["value"]}"')
+            return text
+
+        for name in ("odoo.yaml", "db-init.sh", "odoo-c.py", "odoo-d.py", "worker.yaml"):
+            (directory / name).write_text(promote((preview / name).read_text()))
+        engine = promote((preview / "engine.yaml").read_text())
+        engine = replace_once(engine, "resourceNames: [odoo-c, odoo-d]", "resourceNames: [odoo-a, odoo-b, odoo-c, odoo-d]")
+        (directory / "engine.yaml").write_text(engine)
+        migration = promote((preview / "migration.yaml").read_text()).replace("consultant-schema-v1", "consultant-pool-schema-v1")
+        (directory / "migration.yaml").write_text(migration)
+        policies = (preview / "policies.yaml").read_text().strip().split("\n---\n")
+        pool_policies = [promote(policy) for policy in policies if any(
+            f"  name: odoo-{slot}{suffix}" in policy for slot in ("c", "d")
+            for suffix in ("-postgres-from-app", "-to-database-and-dns"))]
+        if len(pool_policies) != 4:
+            raise ValueError("Expected two isolated network policies per additional slot")
+        (directory / "policies.yaml").write_text("\n---\n".join(pool_policies) + "\n")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="new directory outside the repository")
     parser.add_argument("--capacity-preview", action="store_true", help="render the private capacity fixture")
+    parser.add_argument("--public-pool", action="store_true", help="render the additive ERPUnity public pool")
     parser.add_argument("--expiry-preview", action="store_true", help="enable expiry only for the disposable capacity fixture")
     args = parser.parse_args()
+    if args.public_pool:
+        if args.capacity_preview or args.expiry_preview:
+            parser.error("--public-pool uses its own expiry policy")
+        render_public_pool(args.directory)
+        raise SystemExit(0)
     if args.expiry_preview and not args.capacity_preview:
         parser.error("expiry requires --capacity-preview")
     if args.capacity_preview:

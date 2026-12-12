@@ -14,7 +14,8 @@ internal sealed partial class OdooEngine
     private const string Disposable = "demos.odootec.com/disposable";
 
     private bool PreviewRemovalEnabled => consultant && registeredCapacity && disposableExpiry &&
-        consultantNamespace == ConsultantCapacity.PreviewNamespace;
+        (consultantNamespace == ConsultantCapacity.PreviewNamespace ||
+         (publicExpiryPool && consultantNamespace == ConsultantCapacity.PublicNamespace));
 
     private async Task<IResult> RemoveDisposableAsync(HttpRequest request, Guid id, CancellationToken ct)
     {

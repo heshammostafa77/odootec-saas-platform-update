@@ -107,3 +107,108 @@ dd { margin: 0 }
 .admin-status { text-transform: capitalize }
 
 .review-actions { display: flex; flex-wrap: wrap; gap: 8px }
+
+/* ERPUnity administration workspace */
+.admin-shell {
+  --canvas: #f2f5f9; --surface: #fff; --nav: #142136; --nav-text: #f7faff;
+  --brand-accent: #355cdc; --brand-soft: #eaf0ff; --muted: #566681; --ink: #13223a;
+  --line: #dbe4ef; --display: 'Plus Jakarta Sans', system-ui, sans-serif;
+  background: var(--canvas); color: var(--ink); display: grid;
+  min-height: 100dvh; grid-template-columns: 236px minmax(0, 1fr);
+}
+.admin-shell[data-theme="jade"] {
+  --canvas: #eef6f2; --nav: #14372e; --brand-accent: #086b55; --brand-soft: #dff4e9;
+  --line: #d5e7dd; --ink: #12332a; --muted: #45665a;
+}
+.admin-shell[data-theme="light"] {
+  --canvas: #f6f5fb; --nav: #fff; --nav-text: #2b2352; --brand-accent: #613fbc;
+  --brand-soft: #eee8fc; --line: #e5def1; --ink: #231e41; --muted: #665d7b;
+}
+.admin-sidebar { display: flex; flex-direction: column; gap: 32px; padding: 24px 18px; background: var(--nav); color: var(--nav-text); border-right: 1px solid var(--line) }
+.admin-sidebar a { color: inherit; text-decoration: none; font-weight: 650 }
+.admin-brand { display: flex; align-items: center; gap: 10px; padding: 0 6px }
+.admin-brand .brand span { color: inherit }
+.brand-mark { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; font-size: 18px; font-weight: 800; color: white; background: var(--brand-accent) }
+.admin-sidebar nav { display: grid; gap: 4px }
+.admin-sidebar nav a { border-radius: 8px; padding: 11px 12px }
+.admin-sidebar nav a[aria-current], .admin-sidebar nav a:hover { background: var(--brand-soft); color: var(--brand-accent) }
+.admin-portal-link { margin-top: auto; padding: 10px 12px; opacity: .88 }
+.admin-bar { min-height: 68px; padding: 10px clamp(20px, 3.5vw, 52px); background: var(--surface); border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 14px; align-items: center }
+.admin-account { display: flex; align-items: center; justify-content: flex-end; gap: 9px; min-width: 0; font-weight: 650 }
+.admin-location { color: var(--muted); font-size: 13px; font-weight: 650 }
+.admin-account .avatar { background: var(--brand-soft); color: var(--brand-accent); font-size: 13px }
+.admin-content { margin: 0 auto; max-width: 1540px; padding: 34px clamp(20px, 3.5vw, 52px) 48px }
+.admin-shell h1 { font-size: clamp(26px, 2.7vw, 38px); font-weight: 800; letter-spacing: -.043em }
+.admin-page-title h1 { margin: 0 }
+.admin-page-title p { margin: 8px 0 0 }
+.admin-metrics { margin: 26px 0 28px; display: grid; gap: 14px; grid-template-columns: repeat(4, minmax(0, 1fr)) }
+.admin-metric { position: relative; overflow: hidden; min-height: 109px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); padding: 16px 18px }
+.admin-metric::before { content: ''; position: absolute; top: 0; left: 0; height: 3px; width: 100%; background: var(--brand-accent) }
+.admin-metric.ready::before { background: #07895f }
+.admin-metric.grace::before { background: #ca7d19 }
+.admin-metric.expired::before { background: #8792a8 }
+.admin-metric dt { font-weight: 650; font-size: 13px }
+.admin-metric dd { margin-top: 4px; font-size: 29px; font-weight: 800; font-variant-numeric: tabular-nums }
+.admin-inventory { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 7px 25px #1421360a; overflow: hidden }
+.inventory-title { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 20px 22px 12px }
+.inventory-title h2 { font-size: 19px; font-weight: 800; letter-spacing: -.025em }
+.inventory-title input { width: min(100%, 290px); margin: 0; font-size: 13px; border-color: var(--line); padding: 9px 12px }
+.inventory-filters { display: flex; align-items: center; gap: 6px; padding: 2px 22px 12px; flex-wrap: wrap }
+.inventory-filters button { color: var(--muted); background: transparent; font-size: 13px; padding: 7px 11px }
+.inventory-filters button[aria-pressed="true"], .inventory-filters button:hover { color: var(--brand-accent); background: var(--brand-soft) }
+.admin-shell button:focus-visible, .admin-shell a:focus-visible, .admin-shell input:focus-visible { outline-color: var(--brand-accent) }
+.admin-shell button:not(.admin-secondary):not(.inventory-filters button) { background: var(--brand-accent); padding: 8px 11px; font-size: 13px }
+.admin-secondary { color: var(--ink); background: var(--surface); border: 1px solid var(--line); padding: 7px 11px; font-size: 13px; white-space: nowrap }
+.admin-secondary:hover { background: var(--brand-soft); color: var(--brand-accent) }
+.admin-shell .admin-table { margin-top: 0 }
+.admin-shell .admin-table th { background: var(--canvas); color: var(--muted); font-size: 12px; white-space: nowrap }
+.admin-shell .admin-table th, .admin-shell .admin-table td { padding: 12px 13px; border-bottom: 1px solid var(--line); vertical-align: middle }
+.admin-shell .admin-table th:first-child, .admin-shell .admin-table td:first-child { padding-left: 22px }
+.admin-shell .admin-table th:last-child, .admin-shell .admin-table td:last-child { padding-right: 22px }
+.admin-shell .admin-table tr:last-child td { border-bottom: 0 }
+.admin-shell td .id { margin-top: 3px; font-size: 11px }
+.demo-status, .pool-label { display: inline-flex; gap: 7px; align-items: center; padding: 4px 9px; border-radius: 20px; background: var(--canvas); color: var(--muted); white-space: nowrap; font-size: 12px; font-weight: 750 }
+.demo-status i { width: 7px; height: 7px; border-radius: 50%; background: currentColor }
+.demo-status.ready { background: #def6ea; color: #086743 }
+.demo-status.suspended, .demo-status.suspending { background: #fff0d5; color: #875015 }
+.demo-status.failed { background: #fae6e9; color: #91333f }
+.demo-status.resuming, .demo-status.provisioning, .demo-status.queued { background: var(--brand-soft); color: var(--brand-accent) }
+.admin-shell time { font-size: 12px; font-weight: 650 }
+.admin-muted { color: var(--muted); font-size: 12px }
+.restart-demo { display: flex; width: auto; align-items: center; gap: 7px }
+.restart-demo label { display: flex; align-items: center; gap: 5px; font-size: 12px; margin: 0 }
+.restart-demo input { width: 51px; padding: 5px 4px; margin: 0; font-size: 13px; border-color: var(--line) }
+.restart-demo button { width: auto; white-space: nowrap }
+.inventory-empty { padding: 16px 22px 24px }
+@media (max-width: 1080px) {
+  .admin-shell { grid-template-columns: 176px minmax(0, 1fr) }
+  .admin-content, .admin-bar { padding-left: 22px; padding-right: 22px }
+}
+@media (max-width: 760px) {
+  .admin-shell { display: block }
+  .admin-sidebar { flex-wrap: wrap; flex-direction: row; align-items: center; padding: 12px; gap: 12px }
+  .admin-sidebar nav { display: flex }
+  .admin-portal-link { margin: 0 }
+  .admin-location { display: none }
+  .admin-bar { justify-content: flex-end }
+  .admin-content { padding: 22px 14px 40px }
+  .admin-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 18px 0; gap: 8px }
+  .inventory-title { flex-wrap: wrap }
+  .admin-bar, .inventory-title, .inventory-filters { padding-left: 12px; padding-right: 12px }
+}
+.admin-shell[data-theme="jade"] .admin-page-title {
+  color: #fff; background: #134638; border-radius: 16px; padding: 24px 26px;
+}
+.admin-shell[data-theme="jade"] .admin-page-title p { color: #d8f0e5 }
+.admin-shell[data-theme="jade"] .admin-metric { border-radius: 0 13px 13px 0 }
+.admin-shell[data-theme="jade"] .admin-metric::before { width: 4px; height: 100% }
+.admin-shell[data-theme="light"] { display: block }
+.admin-shell[data-theme="light"] .admin-sidebar {
+  flex-direction: row; align-items: center; padding: 14px clamp(18px, 4vw, 62px); border-right: 0;
+  border-bottom: 1px solid var(--line); flex-wrap: wrap;
+}
+.admin-shell[data-theme="light"] .admin-sidebar nav { display: flex }
+.admin-shell[data-theme="light"] .admin-portal-link { margin: 0 0 0 auto }
+.admin-shell[data-theme="light"] .admin-metric { background: var(--brand-soft); border-color: transparent }
+.admin-shell[data-theme="light"] .admin-metric::before { display: none }
+.admin-shell[data-theme="light"] .admin-bar { min-height: 47px; background: var(--canvas) }

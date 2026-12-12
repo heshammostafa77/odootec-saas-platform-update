@@ -89,6 +89,13 @@ volumes and credentials. The public ERPUnity portal and VM 100 use their
 existing releases. See the
 [reusable expiry profile](experiments/demos-dotnet/kubernetes/consultant/README.md#real-odoo-expiry-preview).
 
+The public ERPUnity Demos admin now runs the Slate design with search, status
+counts and separate fixed and expiry pool views. The C/D pool uses a seven-day
+lifetime, a 24-hour warning and a 48-hour grace period. Public signup stays
+disabled. Before and after the rollout the four fixed StatefulSets, their
+pods and PVCs had the same identities. VM 100 and live HMLAB were outside
+the rollout. See the [public pool runbook](experiments/demos-dotnet/kubernetes/consultant/README.md#public-expiry-pool).
+
 ERPUnity Postfix and Dovecot run on isolated worker VM 131. Private delivery,
 IMAPS and the public FortiGate SMTP route passed verification. Cloudflare
 has the lab MX. Brevo TLS and SMTP authentication passed from the mail pod.

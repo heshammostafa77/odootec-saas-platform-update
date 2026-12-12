@@ -138,12 +138,16 @@ subtree. The two Odoo gateways check ownership on every request.
 | `portal.demos.dev.erpunity.com` | `41.32.30.27` |
 | `a.portal.demos.dev.erpunity.com` | `41.32.30.27` |
 | `b.portal.demos.dev.erpunity.com` | `41.32.30.27` |
+| `c.portal.demos.dev.erpunity.com` | `41.32.30.27` |
+| `d.portal.demos.dev.erpunity.com` | `41.32.30.27` |
 
-Render the deployed HTTPS profile with this command.
+Render the deployed HTTPS profile and the additive pool resources with these commands.
 
 ```sh
 python3 -B experiments/demos-dotnet/kubernetes/consultant/render_https.py \
-  --hostname portal.demos.dev.erpunity.com --node-port > /tmp/consultant-portal.json
+  --public-pool > /tmp/consultant-portal.json
+python3 -B experiments/demos-dotnet/kubernetes/consultant/render.py \
+  --public-pool /tmp/erpunity-public-pool
 ```
 
 FortiGate policy 19 (`WAN-to-ERPUNITY-Demos`) permits HTTPS from the
@@ -154,12 +158,11 @@ hmlab2 accepts only that source and passes TLS through to the worker
 at `172.31.250.3:31443`. The K3s network policy accepts relay traffic
 from the hmlab2 private bridge address `172.31.250.1`.
 
-Let's Encrypt issued one DNS-01 certificate for the three names. It expires
-March 12, 2027. Renewal is manual. Use a Cloudflare token scoped to the
-`erpunity.com` zone with DNS Edit and Zone Read for DNS-01. Load the renewed
-certificate chain and private key into `demos-consultant/consultant-portal-tls`,
-restart only the `demos-edge-https` deployment, then verify HTTPS for all
-three names with normal certificate validation.
+Let's Encrypt issued the current DNS-01 certificate for all five names.
+Renewal is manual. Use a Cloudflare token scoped to `erpunity.com` with DNS Edit
+and Zone Read. Load the renewed chain and key into
+`demos-consultant/consultant-portal-pool-tls`, restart `demos-edge-https` and
+verify all five names with normal certificate validation.
 
 To withdraw public access, disable only FortiGate policy 19. Keep the live
 Kubernetes HTTPS VIP on `41.32.30.29` and the PBX VIPs on `41.32.30.28`
@@ -175,10 +178,10 @@ their baselines.
 
 ## First ERPUnity administrator
 
-The public HTTPS frontend and API use `consultant-admin-v1`. The
-`erpunity-administrator-schema-v1` Job added a PostgreSQL table for
-administrator sessions and authenticator replay protection. The existing
-Odoo workloads, HTTPS edge and gateway use their earlier images.
+The initial administrator release used `consultant-admin-v1`. The
+`erpunity-administrator-schema-v1` Job added persistent administrator
+session records and authenticator replay protection. Users sign in again
+after an API rollout because cookie encryption keys are held in memory.
 
 Run enrollment once from a trusted laptop terminal. Supply the authorized
 administrator email, choose a new password, and use the displayed setup
@@ -247,6 +250,30 @@ pod. External delivery and portal integration require separate verification.
 The [relay-only candidate](mail-relay/README.md) documents the earlier
 submission-only deployment.
 
+
+## Public expiry pool
+
+The public ERPUnity administrator overview runs the Slate design. Its filters
+and search distinguish the expiry pool from the fixed demos. The production
+profile enables expiry in `demos-consultant` only for the new C and D slots.
+The original A and B workloads, database roles, volumes and routing have
+no expiry policy. The new pool uses a seven-day lifetime, a warning one day
+before expiry and a two-day grace period after confirmed suspension. Public
+signup stays disabled. A pool consultant account must already be approved
+before it can request a demo.
+
+Stage both `consultant-public-pool-v1` Linux images on VM 131. In the public
+namespace, add the C and D Secrets, runtime and database-init ConfigMaps,
+workloads and per-slot network policies. Use the shell script and slot runtime
+files from the pool render. The differently named TLS Secret must cover
+the portal and A through D. Run the isolated schema migration Job before
+rolling the engine and worker. The existing worker also serves fixed orders.
+Keep its authenticated SMTP configuration in `expiry-warning-smtp` and
+allow STARTTLS to the lab mail service on 587 in both directions of the
+network policy. Apply the HTTPS service additions and API, frontend, gateway
+and edge updates in that order. Preserve the existing edge NodePort and
+FortiGate relay. Roll back those deployments to their prior revisions if
+the portal or fixed demo checks fail.
 
 ## Private capacity preview
 

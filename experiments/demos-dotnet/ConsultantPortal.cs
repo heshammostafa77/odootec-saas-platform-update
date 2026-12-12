@@ -137,13 +137,14 @@ internal static class ConsultantPortal
                             "failed" => demo.LifecycleAction,
                             _ => null
                         };
-                        demos.Add(new(view.Id, demo.Owner, view.Status, action, demo.RestartUntil));
+                        demos.Add(new(view.Id, demo.Owner, view.Status, action, demo.RestartUntil, demo.ExpiresAt, InExpiryPool: true));
                     }
                 }
                 return demos.ToArray();
             }, registration?.Accounts, capacity ? queue : null);
         }
-        registration?.Map(app);
+        if (app.Configuration.GetValue("DemosRegistration:PublicSignup", true))
+            registration?.Map(app);
 
         Task<string?> Registered(HttpRequest request, CancellationToken ct) =>
             registration is not null && request.Cookies[Cookie] is { Length: 64 } token

@@ -5,9 +5,9 @@ import subprocess
 import tempfile
 import unittest
 
-from render import HERE, render, render_capacity
+from render import HERE, render, render_capacity, render_public_pool
 from render_https import (API, CAPACITY_NAMESPACE, EDGE, GATEWAY, PORTAL, PORTAL_DOMAIN,
-                          administrator_migration, capacity_preview, objects)
+                          administrator_migration, capacity_preview, objects, public_pool)
 
 
 class ConsultantRenderTest(unittest.TestCase):
@@ -91,6 +91,24 @@ class ConsultantRenderTest(unittest.TestCase):
         self.assertNotIn("DemosEngine__RegisteredExpiry", self.read("engine.yaml"))
         self.assertNotIn("DemosEngine__RegisteredExpiry", str(capacity_preview()))
         self.assertIn("DemosEngine__RegisteredExpiry", str(capacity_preview(expiry=True)))
+
+    def test_public_pool_keeps_legacy_workloads_out_of_cleanup(self):
+        stage = self.stage.parent / "public"
+        render_public_pool(stage)
+        odoo = (stage / "odoo.yaml").read_text()
+        engine = (stage / "engine.yaml").read_text()
+        self.assertNotIn("  name: odoo-a", odoo)
+        self.assertNotIn("  name: odoo-b", odoo)
+        self.assertIn("resourceNames: [odoo-a, odoo-b, odoo-c, odoo-d]", engine)
+        self.assertNotIn("filestore-odoo-a-0", engine)
+        self.assertNotIn("data-odoo-b-postgres-0", engine)
+        self.assertIn('value: "public-pool"', (stage / "worker.yaml").read_text())
+        resources = {(item["kind"], item["metadata"]["name"]): item for item in public_pool()}
+        deployment = resources["Deployment", API]["spec"]["template"]["spec"]
+        self.assertIn({"name": "DemosRegistration__PublicSignup", "value": "false"},
+                      deployment["containers"][0]["env"])
+        self.assertEqual(resources["Service", EDGE]["spec"]["ports"][0]["nodePort"], 31443)
+        self.assertEqual(len(resources["Service", GATEWAY]["spec"]["ports"]), 4)
 
     def test_administrator_schema_job_has_only_database_credentials(self):
         job = administrator_migration()

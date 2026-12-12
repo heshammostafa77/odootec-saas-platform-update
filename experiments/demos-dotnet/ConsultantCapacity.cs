@@ -15,19 +15,25 @@ internal static class ConsultantCapacity
         new("d", new("d1d728cc-4e98-45e3-8bfa-adc450aa6f6e"))
     ];
 
+    internal const string PublicNamespace = "demos-consultant";
     internal const string PreviewNamespace = "erpunity-consultant-capacity";
 
     internal static RegisteredExpiryPolicy? ExpiryPolicy()
     {
-        if (Environment.GetEnvironmentVariable("DemosEngine__RegisteredExpiry") != "1") return null;
-        if (Namespace() != PreviewNamespace ||
+        var mode = Environment.GetEnvironmentVariable("DemosEngine__RegisteredExpiry");
+        if (mode is not ("1" or "public-pool")) return null;
+        var expectedNamespace = mode == "public-pool" ? PublicNamespace : PreviewNamespace;
+        if (Namespace() != expectedNamespace ||
             Environment.GetEnvironmentVariable("DEMOS_PILOT_CONSULTANT") != "1" ||
             !int.TryParse(Environment.GetEnvironmentVariable("DemosEngine__ExpirySeconds"), out var lifetime) ||
             !int.TryParse(Environment.GetEnvironmentVariable("DemosEngine__GraceSeconds"), out var grace) ||
             lifetime is < 30 or > 5184000 || grace is < 15 or > 2592000)
-            throw new InvalidOperationException("Registered expiry is restricted to the disposable capacity preview.");
+            throw new InvalidOperationException("Registered expiry requires the matching ERPUnity pool namespace and a valid expiry policy.");
         return new(lifetime, grace);
     }
+
+    internal static bool PublicExpiryPool =>
+        Environment.GetEnvironmentVariable("DemosEngine__RegisteredExpiry") == "public-pool";
 
     internal static bool Enabled => Environment.GetEnvironmentVariable("DemosEngine__RegisteredCapacity") == "1";
 

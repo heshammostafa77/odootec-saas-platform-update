@@ -13,7 +13,11 @@ namespace Demos.Pilot;
 
 internal sealed record AdministratorDemo(Guid Id, string Consultant, string Status, string? LifecycleAction = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition =
-        System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] DateTime? RestartUntil = null);
+        System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] DateTime? RestartUntil = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition =
+        System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] DateTime? ExpiresAt = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition =
+        System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool InExpiryPool = false);
 
 internal sealed class AdministratorPortal(string email, string passwordHash, byte[] authenticatorKey,
     IAdministratorSessionStore sessions)

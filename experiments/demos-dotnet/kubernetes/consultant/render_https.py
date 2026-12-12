@@ -18,6 +18,8 @@ REGISTRATION_SECRET = "erpunity-consultant-registration"
 CAPACITY_NAMESPACE = "erpunity-consultant-capacity"
 CAPACITY_VERSION = "consultant-capacity-v6"
 CAPACITY_DOTNET_VERSION = "consultant-capacity-v6"
+PUBLIC_POOL_VERSION = "consultant-public-pool-v1"
+PUBLIC_POOL_TLS = "consultant-portal-pool-tls"
 
 
 def resource(kind, name, spec):
@@ -231,6 +233,47 @@ def capacity_preview(expiry=False):
     return items
 
 
+def public_pool_settings():
+    return [env("DemosEngine__RegisteredExpiry", "public-pool"),
+            env("DemosEngine__ExpirySeconds", "604800"), env("DemosEngine__GraceSeconds", "172800")]
+
+
+def public_pool():
+    """Enable the additional hosts on the established ERPUnity HTTPS services."""
+    items = objects(PORTAL_DOMAIN, node_port=True, registration=True)
+    for item in items:
+        name = item["metadata"]["name"]
+        spec = item["spec"]
+        if item["kind"] == "Deployment":
+            pod = spec["template"]["spec"]
+            container, = pod["containers"]
+            family = "dotnet" if name == API else "next"
+            container["image"] = f"localhost/demos-pilot-{family}:{PUBLIC_POOL_VERSION}"
+            if name == API:
+                container["env"].extend([
+                    env("DemosEngine__RegisteredCapacity", "1"),
+                    env("DemosRegistration__PublicSignup", "false"),
+                    *public_pool_settings()
+                ])
+            else:
+                container["env"].append(env("CONSULTANT_REGISTERED_CAPACITY", "1"))
+            if name == GATEWAY:
+                container["ports"].extend({"containerPort": port} for port in (18571, 18572))
+            if name == EDGE:
+                pod["volumes"][0]["secret"]["secretName"] = PUBLIC_POOL_TLS
+        elif item["kind"] == "Service" and name == GATEWAY:
+            spec["ports"].extend({"name": f"tcp-{port}", "port": port} for port in (18571, 18572))
+        elif name == "https-gateway-ingress":
+            spec["ingress"] = [allow("from", [EDGE], 18569, 18570, 18571, 18572)]
+        elif name == "https-gateway-egress":
+            spec["egress"][1] = allow("to", ["odoo-a", "odoo-b", "odoo-c", "odoo-d"], 8069)
+        elif name == "https-edge-egress":
+            spec["egress"][1] = allow("to", [GATEWAY], 18569, 18570, 18571, 18572)
+    items.extend(policy(f"https-odoo-{slot}-ingress", f"odoo-{slot}", "ingress",
+                        allow("from", [GATEWAY], 8069)) for slot in ("c", "d"))
+    return items
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hostname", choices=(LAB, PORTAL_DOMAIN), default=LAB)
@@ -240,9 +283,13 @@ if __name__ == "__main__":
     profiles.add_argument("--administrator-migration", action="store_true", help="print only the schema Job")
     profiles.add_argument("--registration", action="store_true", help="use the consultant registration images")
     profiles.add_argument("--registration-migration", action="store_true", help="print only the registration schema Job")
+    profiles.add_argument("--public-pool", action="store_true", help="render the ERPUnity HTTPS services with the additional pool")
     profiles.add_argument("--capacity-preview", action="store_true", help="render private capacity fixture services")
     parser.add_argument("--expiry-preview", action="store_true", help="enable expiry on the disposable capacity preview")
     args = parser.parse_args()
+    if args.public_pool:
+        print(json.dumps({"apiVersion": "v1", "kind": "List", "items": public_pool()}, indent=2))
+        raise SystemExit(0)
     if args.expiry_preview and not args.capacity_preview:
         parser.error("expiry requires --capacity-preview")
     if args.capacity_preview and args.node_port:
