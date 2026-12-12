@@ -1,0 +1,24 @@
+#cloud-config
+preserve_hostname: true
+ssh_pwauth: false
+disable_root: true
+ssh_deletekeys: false
+package_update: false
+package_upgrade: false
+runcmd:
+  - |
+    set -eu
+    seed=$(blkid -L cidata)
+    mountpoint=/mnt/demos-expiry-deploy
+    mkdir -p "$mountpoint"
+    mount -o ro "$seed" "$mountpoint"
+    install -m 0755 "$mountpoint/run-expiry-seed" /usr/local/sbin/run-demos-expiry-seed
+    umount "$mountpoint"
+    /usr/local/sbin/run-demos-expiry-seed >/var/log/demos-expiry-vm100.log 2>&1 && result=0 || result=$?
+    grep -E 'EXPIRY_VM_|RuntimeError|Error from server|error:|timed out|failed' /var/log/demos-expiry-vm100.log | tail -35 >/dev/ttyS0 || true
+    if [ "$result" -eq 0 ]; then
+      echo EXPIRY_VM_STAGE=VERIFIED >/dev/ttyS0
+    else
+      echo EXPIRY_VM_STAGE=FAILED >/dev/ttyS0
+    fi
+    exit "$result"

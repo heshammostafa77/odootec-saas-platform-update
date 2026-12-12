@@ -39,12 +39,15 @@ suspend replay preserved the ready state. The lab verification finished with
 the Odoo test still available. The Node expiry and cleanup checks used an
 offline fake engine and disposable PostgreSQL.
 
-The .NET disposable expiry worker now verifies suspension, grace, restart
-recovery, and idempotent cleanup against an isolated PostgreSQL instance and
-fake engine with synthetic files. The separate `demos-expiry` Kubernetes
-manifests and offline build scripts are in the pilot branch. VM 100 deployment
-is pending a guest administration session. The Odoo demo stayed available
-throughout the work.
+The .NET expiry worker passed on VM 100 in `demos-expiry` with its own
+PostgreSQL and a fake engine using synthetic files. The target stayed intact
+during grace, a worker replacement and a false 404. Cleanup completed once
+and required two absent observations. The unscheduled control stayed ready.
+The existing Odoo demo passed login, test record and attachment SHA-256
+verification after the VM restart and expiry run. The VM has no NIC and its
+offline guest agent responds from Proxmox. Live HMLAB release revisions matched
+the baseline. See the
+[expiry runbook](../experiments/demos-dotnet/kubernetes/expiry/README.md).
 
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 

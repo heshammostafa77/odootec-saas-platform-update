@@ -221,10 +221,12 @@ same suspended fixture reappears and requires two separated 404 responses
 before recording deletion.
 
 The [disposable expiry runbook](kubernetes/expiry/README.md) covers the local
-PostgreSQL integration test and the separate K3s namespace. The local test
-passed, including worker restart during grace and lost responses. VM 100
-deployment is pending a guest administration session. The running Odoo demo
-remains available.
+PostgreSQL test and the live proof in the VM 100 namespace `demos-expiry`.
+Both passed. The VM proof verified a replacement worker during grace, a
+false 404, a lost deletion response, one actual removal, and an unscheduled
+control fixture that stayed ready. The original Odoo instance passed login
+and data checks after the VM restart and expiry test. The offline guest
+agent now provides Proxmox administration while VM 100 stays without a NIC.
 
 ## Demos migration sequence
 

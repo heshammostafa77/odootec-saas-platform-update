@@ -11,9 +11,13 @@ now points to the isolated Odoo engine, which provisioned one verified
 Odoo 19 Community instance in `demos-odoo`.
 The isolated instance has also passed suspend and resume through the .NET
 worker, including worker restart and preservation of a test record and attachment.
-The fixture-only expiry worker and separate K3s manifest are ready. Expiry
-and removal passed on a disposable local database and fake engine. Deployment
-inside VM 100 is pending guest administration access.
+The fixture-only expiry worker and fake engine passed automatic expiry and
+cleanup inside VM 100 in the separate `demos-expiry` namespace. Grace survived
+a worker replacement, cleanup removed the target once, and the unscheduled
+control stayed ready. Odoo login, the test record and the attachment checksum
+matched after the VM restart and expiry run. The QEMU guest agent now provides
+offline Proxmox administration. See the
+[expiry runbook](experiments/demos-dotnet/kubernetes/expiry/README.md).
 
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of

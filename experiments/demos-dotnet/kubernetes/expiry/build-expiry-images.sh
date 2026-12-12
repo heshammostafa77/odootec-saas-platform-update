@@ -15,7 +15,11 @@ mkdir -p "$scratch/dotnet/pilot" "$scratch/fixture/pilot"
 dotnet restore "$here/../../Demos.Pilot.csproj" --locked-mode
 dotnet publish "$here/../../Demos.Pilot.csproj" -c Release --no-restore -p:UseAppHost=false \
   -o "$scratch/dotnet/pilot"
-cp "$here/expiry-fixture.mjs" "$scratch/fixture/pilot/"
+install -m 0644 "$here/expiry-fixture.mjs" "$scratch/fixture/pilot/"
+# The workload runs as UID 1654. Publish modes can inherit the build umask.
+find "$scratch/dotnet/pilot" -type d -exec chmod 0755 {} +
+find "$scratch/dotnet/pilot" -type f -exec chmod 0644 {} +
+chmod 0755 "$scratch/fixture/pilot"
 export COPYFILE_DISABLE=1
 tar --no-xattrs -C "$scratch/dotnet" -cf "$scratch/dotnet.tar" pilot
 tar --no-xattrs -C "$scratch/fixture" -cf "$scratch/fixture.tar" pilot
