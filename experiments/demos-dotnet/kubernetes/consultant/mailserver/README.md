@@ -19,7 +19,9 @@ mail, configuration, queue state and logs.
   submission credentials privately in `demos-mail-runtime` with keys
   `username` and `password`. After bootstrap, Dovecot uses the account
   file on the PVC. A Secret update alone does not rotate the password.
-- Apply `mailserver.yaml` on the isolated context. Install
+- Create the `brevo-smtp` Secret with the Brevo SMTP login and key in
+  the `username` and `password` fields. Apply `mailserver.yaml` on the
+  isolated context. Install
   `user-patches.sh` as an executable in the persistent mail configuration
   directory and restart the StatefulSet before applying `inbound.yaml`.
   This adds a PROXY v1 listener distinct from private SMTP.
@@ -44,10 +46,18 @@ mail, configuration, queue state and logs.
 - The Let's Encrypt certificate expires March 12, 2027. Renewal is
   manual. Renew by DNS-01, update `mailserver-tls` and restart the
   StatefulSet, then verify the served certificate again.
-- Outbound sending requires a Brevo account, manual authentication of
-  `notify.dev.erpunity.com`, an SMTP credential and a restricted path
-  from the pod to the relay. The host-to-Brevo STARTTLS check passed.
-  Keep public Demos registration disabled until external delivery and
+- Brevo authenticated `notify.dev.erpunity.com`. The mail pod reached
+  Brevo over certificate-verified STARTTLS and returned SMTP AUTH 235.
+  Postfix requires TLS and validates the upstream relay hostname. Its
+  root-only SASL map is generated at startup from the mounted Secret.
+  Restart the StatefulSet after rotating that Secret.
+- Apply `brevo-egress.yaml` only to the isolated cluster. On hmlab2,
+  install and enable `erpunity-brevo-egress.service` and allow only
+  `172.31.250.3 → 172.31.250.1:1587/TCP` on `vmbr130` in the
+  `private_input` chain of `/etc/hmlab-dotnet-lab.nft`, before the
+  bridge drop. The service passes TLS through to Brevo on TCP 587.
+  Keep general IP forwarding disabled.
+- Keep public Demos registration disabled until external delivery and
   the portal verification flow pass.
 
 To stop public inbound, disable only `WAN-to-ERPUNITY-Mail` and manage

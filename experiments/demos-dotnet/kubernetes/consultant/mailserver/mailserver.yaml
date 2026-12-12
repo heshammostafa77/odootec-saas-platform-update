@@ -81,6 +81,9 @@ spec:
       nodeSelector:
         kubernetes.io/hostname: hmlab-dotnet-w01
       automountServiceAccountToken: false
+      hostAliases:
+        - ip: 172.31.250.1
+          hostnames: [smtp-relay.brevo.com]
       terminationGracePeriodSeconds: 45
       securityContext:
         seccompProfile:
@@ -147,7 +150,10 @@ spec:
             - {name: data, mountPath: /var/mail-state, subPath: state}
             - {name: data, mountPath: /var/log/mail, subPath: logs}
             - {name: tls, mountPath: /tls, readOnly: true}
+            - {name: brevo-smtp, mountPath: /brevo-smtp, readOnly: true}
       volumes:
+        - name: brevo-smtp
+          secret: {secretName: brevo-smtp, defaultMode: 256}
         - name: bootstrap
           secret: {secretName: mailbox-bootstrap, defaultMode: 256}
         - name: tls

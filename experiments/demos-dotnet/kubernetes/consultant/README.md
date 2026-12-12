@@ -234,6 +234,7 @@ gateway route before the request button can appear.
 
 The [ERPUnity lab mail server](mailserver/README.md) hosts the notification
 mailbox and provides private STARTTLS submission. The inbound SMTP path
-and MX are ready. Brevo account setup and outbound validation are pending.
+and MX are ready. Brevo TLS and SMTP authentication passed from the mail
+pod. External delivery and portal integration require separate verification.
 The [relay-only candidate](mail-relay/README.md) documents the earlier
 submission-only deployment.

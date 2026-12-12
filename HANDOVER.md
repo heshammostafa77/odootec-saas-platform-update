@@ -69,8 +69,8 @@ needs capacity separate from the two fixed slots. See the
 
 ERPUnity Postfix and Dovecot run on isolated worker VM 131. Private delivery,
 IMAPS and the public FortiGate SMTP route passed verification. Cloudflare
-has the lab MX. Brevo account setup and authenticated outbound delivery
-are pending. See the [mail server runbook](experiments/demos-dotnet/kubernetes/consultant/mailserver/README.md).
+has the lab MX. Brevo TLS and SMTP authentication passed from the mail pod.
+Portal notification integration is pending. See the [mail server runbook](experiments/demos-dotnet/kubernetes/consultant/mailserver/README.md).
 
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of

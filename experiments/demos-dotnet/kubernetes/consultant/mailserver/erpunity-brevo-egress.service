@@ -1,0 +1,21 @@
+[Unit]
+Description=ERPUnity private TCP relay to Brevo SMTP
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/socat -T60 TCP4-LISTEN:1587,bind=172.31.250.1,reuseaddr,fork,max-children=16,range=172.31.250.3/32 TCP4:smtp-relay.brevo.com:587,connect-timeout=10
+DynamicUser=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+TasksMax=32
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
