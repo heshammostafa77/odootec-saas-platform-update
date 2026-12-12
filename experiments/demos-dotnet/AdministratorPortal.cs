@@ -11,7 +11,9 @@ using Microsoft.AspNetCore.Identity;
 
 namespace Demos.Pilot;
 
-internal sealed record AdministratorDemo(Guid Id, string Consultant, string Status, string? LifecycleAction = null);
+internal sealed record AdministratorDemo(Guid Id, string Consultant, string Status, string? LifecycleAction = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition =
+        System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] DateTime? RestartUntil = null);
 
 internal sealed class AdministratorPortal(string email, string passwordHash, byte[] authenticatorKey,
     IAdministratorSessionStore sessions)
@@ -148,6 +150,14 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
         });
         if (queue is not null)
         {
+            authorized.MapPost("/demos/{id:guid}/extend", async Task<IResult> (
+                Guid id, AdminExtension request, CancellationToken ct) =>
+            {
+                if (ConsultantCapacity.RegisteredSlot(id) is null) return Results.NotFound();
+                if (request.RequestId == Guid.Empty || request.Days is < 1 or > 30) return Results.BadRequest();
+                return await queue.RestartExpiredDemoAsync(id, request, ct) is { } operation
+                    ? Results.Accepted(value: operation) : Results.Conflict();
+            });
             authorized.MapPost("/demos/{id:guid}/lifecycle", async Task<IResult> (
                 Guid id, LifecycleRequest request, CancellationToken ct) =>
             {

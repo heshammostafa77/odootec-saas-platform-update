@@ -83,6 +83,12 @@ database and filestore retention during grace, removal of both target PVCs
 and PVs after grace, and a one-time owner extension that preserved the
 control demo. See the [expiry preview](experiments/demos-dotnet/kubernetes/consultant/README.md#real-odoo-expiry-preview).
 
+The private expiry profile adds SMTP warnings, an MFA-protected admin extension
+that can restart Odoo during grace, and reuse of cleaned slots with a new order,
+volumes and credentials. The public ERPUnity portal and VM 100 use their
+existing releases. See the
+[reusable expiry profile](experiments/demos-dotnet/kubernetes/consultant/README.md#real-odoo-expiry-preview).
+
 ERPUnity Postfix and Dovecot run on isolated worker VM 131. Private delivery,
 IMAPS and the public FortiGate SMTP route passed verification. Cloudflare
 has the lab MX. Brevo TLS and SMTP authentication passed from the mail pod.

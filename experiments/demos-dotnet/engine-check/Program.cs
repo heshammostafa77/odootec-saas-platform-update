@@ -39,6 +39,19 @@ if (HasRemoval("demos-consultant", true) ||
     throw new InvalidOperationException("Removal must be scoped to an explicitly enabled disposable preview.");
 Console.WriteLine("PASS  Real removal is exposed only in the disposable expiry preview.");
 
+var olderSlotCOrder = Guid.Parse("c19b2a93-4567-7000-8000-000000000001");
+var newerSlotCOrder = Guid.Parse("c19b2a93-4568-7000-8000-000000000001");
+var slotDOrder = Guid.Parse("d19b2a93-4568-7000-8000-000000000001");
+var legacySlotCOrder = ConsultantCapacity.Registered[0].OrderId;
+if (!ConsultantCapacity.IsNewerOrder(olderSlotCOrder, legacySlotCOrder) ||
+    !ConsultantCapacity.IsNewerOrder(newerSlotCOrder, olderSlotCOrder) ||
+    ConsultantCapacity.IsNewerOrder(olderSlotCOrder, newerSlotCOrder) ||
+    ConsultantCapacity.IsNewerOrder(legacySlotCOrder, newerSlotCOrder) ||
+    ConsultantCapacity.IsNewerOrder(newerSlotCOrder, newerSlotCOrder) ||
+    ConsultantCapacity.IsNewerOrder(slotDOrder, olderSlotCOrder))
+    throw new InvalidOperationException("A recyclable slot must accept only a newer allocation for the same slot.");
+Console.WriteLine("PASS  Slot generation rejects stale, duplicate, and cross-slot allocations.");
+
 
 HttpRequest Request(bool authorized)
 {

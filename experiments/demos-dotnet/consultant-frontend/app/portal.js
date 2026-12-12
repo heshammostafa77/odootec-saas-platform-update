@@ -120,8 +120,8 @@ export default function Portal({ session, order, registrationEnabled }) {
         <p className="eyebrow">Consultant portal · Isolated pilot</p>
         <h1>My demos</h1>
         {session.canRequest === false && <p>No demos have been assigned to your account.</p>}
-        {session.canRequest !== false && !session.orders.length && session.status === 'new' && <div className="empty">
-          <h2>Request your first demo</h2>
+        {session.canRequest !== false && ['new', 'deleted'].includes(session.status) && <div className="empty">
+          <h2>{session.status === 'deleted' ? 'Request another demo' : 'Request your first demo'}</h2>
           <p>You can return here while Odoo is being set up.</p>
           <button id="request" disabled={busy} onClick={() => submit('request')}>Request a demo</button>
         </div>}

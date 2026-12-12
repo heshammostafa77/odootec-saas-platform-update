@@ -300,7 +300,7 @@ The isolated .NET and Next.js work uses the following order.
 | --- | --- | --- |
 | Accounts | Verified signup, review, profile editing, password reset and MFA | Verified signup and review passed privately; administrator MFA is in place. Profile editing, reset and consultant MFA are pending. |
 | Request and access | Templates, company, language, address and per-account and global limits. Consultants can open, copy or reset Odoo credentials. | One pinned Odoo template, one demo per owner, a two-slot preview pool and owner-only browser launch. The request form, settings and credential workflows are pending. |
-| Demo lifecycle | An expiry warning, automatic suspension, a grace period before removal, and extensions that can restart a stopped demo | The private preview provides MFA-protected suspend and resume, automatic expiry and grace cleanup on real Odoo, and one owner extension before expiry. Warning emails, configurable lifetime and restart by administrative extension remain pending. |
+| Demo lifecycle | An expiry warning, automatic suspension, a grace period before removal, and extensions that can restart a stopped demo | The private preview provides MFA-protected suspend and resume, automatic expiry and grace cleanup, one owner extension before expiry, SMTP warnings, administrator extensions that restart suspended demos, and reuse of cleaned slots. |
 | Administration | Consultant management, CSV export, admin invitations, demo logs and retry, template sources and testing, settings and activity | Private approval and demo overview. Remaining tools stay with the current portal. |
 
 A suspended preview demo keeps its database and filestore. The owner sees
@@ -338,17 +338,42 @@ grace after confirmed suspension. The owner can extend a running demo once
 by one to five days. These are preview settings and are independent of
 the current portal policy.
 
-Only the expiry engine in `erpunity-consultant-capacity` can remove the
-two named database StatefulSets and four named PVCs. Cleanup requires a
-labelled disposable resource, the matching order and host, and a confirmed
-zero-replica Odoo state. The engine fences the suspended order before
-removal and keeps its StatefulSet as the retired slot record. The worker
-records deletion after two absent observations. The retired slot is
-unavailable for reuse in this preview.
+Use a fresh disposable namespace for the reusable profile. Start the queue
+database and run the schema migration. Start the engine and portal services
+with both slot databases and both Odoo StatefulSets at zero replicas. Orders
+get a new ID on each allocation. The prior demo stays in administrator history.
+For launch verification, a lab operator can retrieve the newly generated
+`login-password` privately from the matching slot runtime Secret after Ready.
 
-Chrome verified that two approved consultants could launch separate real
-Odoo demos. A test contact and attachment survived the target's grace
-period. After grace, both PVCs and their backing PVs disappeared. The
-extended control stayed Ready with its contact and the same volumes.
-Foreign and repeat extension attempts were rejected. Public signup and
-the existing Odoo A and B workloads were unaffected.
+Configure warnings with the worker-only `expiry-warning-smtp` Secret. Its keys
+are `lead-seconds`, `host`, `port`, `sender`, `username`, and `password`.
+A lead time of 35 seconds is suitable for the 90-second fixture. Resolve the
+SMTP hostname to the private mail Service while retaining the certificate's
+hostname. Allow TCP 587 only between the preview worker and the isolated mail
+server. A missing lead time disables warnings. Each delivery claim follows the
+current expiry deadline and uses a stable SMTP Message-ID. The worker retries
+failed submissions within the warning window. An ambiguous SMTP response may
+cause duplicate delivery. Use lab-controlled recipients for fixture runs.
+
+The administrator can choose **Extend and restart** in the overview while the
+automatically suspended demo is still in grace. The operation sets a deadline
+one to 30 days from the request and queues resume in the same transaction. A
+repeat request with the same ID and duration returns the original operation.
+Once the cleanup claim is made, the extension is refused.
+
+The engine fences the expired order, stops both StatefulSets and waits for
+their pods to disappear. It deletes the two labeled claims using their UIDs.
+The queue releases the slot after two engine reads confirm removal. The next
+order receives fresh volumes and new database, master and login credentials.
+Both pods verify the generation of their Secret before starting. Gateway access
+still requires an authenticated consultant session for the slot's current
+order. The standard portal profiles use their existing fixed slots.
+
+On VM 131, two warnings reached the lab's Dovecot inbox before expiry. In
+Chrome, the administrator restarted one automatically suspended demo and
+verified the same contact, attachment checksum and PVC identities. The other
+demo passed through cleanup, and a third consultant took its slot under a new
+order. The old PVs had disappeared, both replacement PVCs had new UIDs, all
+four passwords differed and the new Odoo session could find neither the old
+contact nor its attachment. The old consultant's launch and gateway requests
+were rejected, and the replacement Odoo instance refused the old password.

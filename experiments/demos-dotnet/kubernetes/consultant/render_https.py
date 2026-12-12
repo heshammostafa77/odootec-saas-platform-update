@@ -16,8 +16,8 @@ ADMIN_SECRET = "erpunity-administrator"
 REGISTRATION_VERSION = "consultant-registration-v1"
 REGISTRATION_SECRET = "erpunity-consultant-registration"
 CAPACITY_NAMESPACE = "erpunity-consultant-capacity"
-CAPACITY_VERSION = "consultant-capacity-v4"
-CAPACITY_DOTNET_VERSION = "consultant-capacity-v5"
+CAPACITY_VERSION = "consultant-capacity-v6"
+CAPACITY_DOTNET_VERSION = "consultant-capacity-v6"
 
 
 def resource(kind, name, spec):

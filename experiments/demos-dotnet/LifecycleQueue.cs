@@ -23,6 +23,7 @@ internal sealed partial class DemoQueue
                 OR (action = 'suspend' AND status = 'suspended')
                 OR (action = 'resume' AND status = 'ready'))
         );
+        ALTER TABLE pilot_lifecycle ADD COLUMN IF NOT EXISTS extension_days integer;
         CREATE INDEX IF NOT EXISTS pilot_lifecycle_latest ON pilot_lifecycle (demo_id, sequence_id DESC);
         CREATE UNIQUE INDEX IF NOT EXISTS pilot_lifecycle_active ON pilot_lifecycle (demo_id)
             WHERE status IN ('queued','verifying');

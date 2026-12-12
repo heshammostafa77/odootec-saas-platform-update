@@ -1,12 +1,16 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Security.Cryptography;
 
 namespace Demos.Pilot;
 
 internal sealed partial class OdooEngine
 {
     private const string Cleanup = "demos.odootec.com/cleanup";
+    private const string Preparing = "preparing";
+    private const string Allocation = "demos.odootec.com/allocation";
+    private static readonly string[] SlotPasswords = ["postgres-admin", "database-password", "master-password", "login-password"];
     private const string Disposable = "demos.odootec.com/disposable";
 
     private bool PreviewRemovalEnabled => consultant && registeredCapacity && disposableExpiry &&
@@ -51,11 +55,25 @@ internal sealed partial class OdooEngine
             // Keep the fenced Odoo StatefulSet as the durable owner record. A
             // retry can recheck each resource without ever recreating a slot.
             if (await ExistsAsync(resources + "pods/" + name + "-0", token)) return Results.Accepted();
-            if (!await RemoveResourceAsync(workloads + name + "-postgres", token)) return Results.Accepted();
-            if (await ExistsAsync(resources + "pods/" + name + "-postgres-0", token)) return Results.Accepted();
-            if (!await RemoveResourceAsync(resources + "persistentvolumeclaims/filestore-" + name + "-0", token))
+            var database = workloads + name + "-postgres";
+            using var getDatabase = await SendAsync(database, HttpMethod.Get, null, token);
+            var databaseState = await ReadAsync(getDatabase, token);
+            if (!IsDisposable(databaseState)) return Results.Conflict();
+            if (databaseState.Spec.Replicas == 1)
+            {
+                if (!await IsSlotPhaseAsync(anchor, id, "started", token)) return Results.Accepted();
+                await PatchAsync(database, new
+                {
+                    metadata = new { resourceVersion = databaseState.Metadata.ResourceVersion },
+                    spec = new { replicas = 0 }
+                }, token);
                 return Results.Accepted();
-            if (!await RemoveResourceAsync(resources + "persistentvolumeclaims/data-" + name + "-postgres-0", token))
+            }
+            if (!IsStopped(databaseState)) return Results.Accepted();
+            if (await ExistsAsync(resources + "pods/" + name + "-postgres-0", token)) return Results.Accepted();
+            if (!await RemoveClaimAsync(resources + "persistentvolumeclaims/filestore-" + name + "-0", anchor, id, token))
+                return Results.Accepted();
+            if (!await RemoveClaimAsync(resources + "persistentvolumeclaims/data-" + name + "-postgres-0", anchor, id, token))
                 return Results.Accepted();
 
             return await MarkCleanupAsync(anchor, state.Metadata.ResourceVersion, "completed", token);
@@ -88,7 +106,7 @@ internal sealed partial class OdooEngine
         return true;
     }
 
-    private async Task<bool> RemoveResourceAsync(string resource, CancellationToken ct)
+    private async Task<bool> RemoveClaimAsync(string resource, string anchor, Guid id, CancellationToken ct)
     {
         using var get = await SendAsync(resource, HttpMethod.Get, null, ct);
         if (get.StatusCode == HttpStatusCode.NotFound) return true;
@@ -97,7 +115,8 @@ internal sealed partial class OdooEngine
         var part = obj?.Metadata;
         if (part?.Labels?.GetValueOrDefault(Disposable) != "true" || string.IsNullOrWhiteSpace(part.Uid))
             throw new InvalidDataException("The resource is not marked as disposable.");
-        if (part.DeletionTimestamp is not null) return false;
+        if (part.DeletionTimestamp is not null || !await IsSlotPhaseAsync(anchor, id, "started", ct))
+            return false;
         using var response = await SendAsync(resource, HttpMethod.Delete, JsonContent.Create(new
         {
             apiVersion = "v1", kind = "DeleteOptions", propagationPolicy = "Foreground",
@@ -107,6 +126,120 @@ internal sealed partial class OdooEngine
         response.EnsureSuccessStatusCode();
         return false;
     }
+
+    private static bool IsDisposable(StatefulSet state) =>
+        state.Metadata.Labels?.GetValueOrDefault(Disposable) == "true";
+
+    private static bool IsStopped(StatefulSet state) =>
+        state.Spec.Replicas == 0 && state.Metadata.Generation == state.Status?.ObservedGeneration &&
+        state.Status is { Replicas: 0, ReadyReplicas: 0 };
+
+    private async Task<bool> IsSlotPhaseAsync(string anchor, Guid id, string phase, CancellationToken ct)
+    {
+        using var response = await SendAsync(anchor, HttpMethod.Get, null, ct);
+        var state = await ReadAsync(response, ct);
+        return IsDisposable(state) && state.Spec.Replicas == 0 &&
+            state.Metadata.Annotations?.GetValueOrDefault(Owner) == id.ToString() &&
+            state.Metadata.Annotations.GetValueOrDefault(Cleanup) == phase;
+    }
+
+    private async Task<bool> PatchAsync(string resource, object patch, CancellationToken ct)
+    {
+        using var response = await SendAsync(resource, HttpMethod.Patch,
+            JsonContent.Create(patch, new MediaTypeHeaderValue("application/merge-patch+json")), ct);
+        if (response.StatusCode == HttpStatusCode.Conflict) return false;
+        response.EnsureSuccessStatusCode();
+        return true;
+    }
+
+    private async Task<IResult> ClaimSlotAsync(string anchor, Guid id, string digest, StatefulSet state, CancellationToken ct)
+    {
+        if (!IsDisposable(state) || !IsStopped(state)) return Results.StatusCode(503);
+        await PatchAsync(anchor, new
+        {
+            metadata = new
+            {
+                resourceVersion = state.Metadata.ResourceVersion,
+                annotations = new Dictionary<string, string> { [Owner] = id.ToString(), [Digest] = digest, [Cleanup] = Preparing }
+            }
+        }, ct);
+        // Replays resume preparation before this order is allowed to launch.
+        return Results.StatusCode(503);
+    }
+
+    private async Task<IResult> PrepareSlotAsync(string anchor, ConsultantSlot slot, Guid id, string host,
+        StatefulSet state, CancellationToken ct)
+    {
+        if (!IsDisposable(state) || !IsStopped(state)) return Results.StatusCode(503);
+        var name = $"odoo-{slot.Name}";
+        var database = anchor + "-postgres";
+        var resources = $"/api/v1/namespaces/{consultantNamespace}/";
+        var secretPath = resources + "secrets/" + name + "-runtime";
+        using var getDatabase = await SendAsync(database, HttpMethod.Get, null, ct);
+        var db = await ReadAsync(getDatabase, ct);
+        if (!IsDisposable(db)) return Results.Conflict();
+
+        if (db.Spec.Replicas == 0)
+        {
+            if (!IsStopped(db) || await ExistsAsync(resources + "pods/" + name + "-postgres-0", ct) ||
+                await ExistsAsync(resources + "pods/" + name + "-0", ct) ||
+                await ExistsAsync(resources + "persistentvolumeclaims/filestore-" + name + "-0", ct) ||
+                await ExistsAsync(resources + "persistentvolumeclaims/data-" + name + "-postgres-0", ct))
+                return Results.StatusCode(503);
+
+            using var getSecret = await SendAsync(secretPath, HttpMethod.Get, null, ct);
+            getSecret.EnsureSuccessStatusCode();
+            var secret = await getSecret.Content.ReadFromJsonAsync<SlotSecret>(ct);
+            if (secret?.Metadata.ResourceVersion is not { Length: > 0 } secretVersion ||
+                SlotPasswords.Any(key => !secret.Data.ContainsKey(key))) return Results.Conflict();
+            var allocation = id.ToString();
+            if (!await IsSlotPhaseAsync(anchor, id, Preparing, ct)) return Results.StatusCode(503);
+            if (secret.Metadata.Annotations?.GetValueOrDefault(Allocation) != allocation)
+            {
+                if (!await PatchAsync(secretPath, new
+                {
+                    metadata = new { resourceVersion = secretVersion, annotations = new Dictionary<string, string>
+                        { [Allocation] = allocation } },
+                    data = SlotPasswords.ToDictionary(key => key, _ => EncodeSecret(
+                        Convert.ToHexString(RandomNumberGenerator.GetBytes(24))))
+                        .Append(KeyValuePair.Create("allocation-id", EncodeSecret(allocation)))
+                        .ToDictionary()
+                }, ct)) return Results.StatusCode(503);
+            }
+            if (await IsSlotPhaseAsync(anchor, id, Preparing, ct))
+                await PatchAsync(database, new
+                {
+                    metadata = new { resourceVersion = db.Metadata.ResourceVersion, annotations = new Dictionary<string, string>
+                        { [Allocation] = allocation } },
+                    spec = AllocationPodSpec(id)
+                }, ct);
+            return Results.StatusCode(503);
+        }
+
+        if (db.Spec.Replicas != 1 || db.Metadata.Annotations?.GetValueOrDefault(Allocation) != id.ToString() ||
+            db.Metadata.Generation != db.Status?.ObservedGeneration || db.Status.ReadyReplicas != 1)
+            return Results.StatusCode(503);
+        using var updated = await SendAsync(anchor, HttpMethod.Patch, JsonContent.Create(new
+        {
+            metadata = new { resourceVersion = state.Metadata.ResourceVersion, annotations = new Dictionary<string, string?>
+                { [Cleanup] = null } },
+            spec = AllocationPodSpec(id)
+        }, new MediaTypeHeaderValue("application/merge-patch+json")), ct);
+        if (updated.StatusCode == HttpStatusCode.Conflict) return Results.StatusCode(503);
+        return Describe(id, host, await ReadAsync(updated, ct));
+    }
+
+    private static string EncodeSecret(string value) =>
+        Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(value));
+
+    private static object AllocationPodSpec(Guid id) => new
+    {
+        replicas = 1,
+        template = new { metadata = new { annotations = new Dictionary<string, string> { [Allocation] = id.ToString() } } }
+    };
+
+    private sealed record SlotSecret(SlotSecretMetadata Metadata, Dictionary<string, string> Data);
+    private sealed record SlotSecretMetadata(string ResourceVersion, Dictionary<string, string>? Annotations);
 
     private sealed record Confirmation(
         [property: System.Text.Json.Serialization.JsonPropertyName("confirmation")] string ConfirmationHost);

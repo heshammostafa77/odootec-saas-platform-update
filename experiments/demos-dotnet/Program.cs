@@ -74,6 +74,12 @@ if (args is ["--worker"])
     host.Services.AddSingleton(queue!);
     host.Services.AddHostedService<DemoWorker>();
     if (expiryFixture || registeredExpiry is not null) host.Services.AddHostedService<ExpiryWorker>();
+    if (registeredExpiry is not null &&
+        ExpiryWarningSettings.Read(host.Configuration, registeredExpiry) is { } warningSettings)
+    {
+        host.Services.AddSingleton(warningSettings);
+        host.Services.AddHostedService<ExpiryWarningWorker>();
+    }
     await host.Build().RunAsync();
     return;
 }

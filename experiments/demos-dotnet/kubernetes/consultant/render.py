@@ -108,6 +108,35 @@ def render_capacity(directory, expiry=False):
             marked = []
             for doc in odoo.split("\n---\n"):
                 if "kind: StatefulSet\n" in doc:
+                    if "  replicas: 1\n" in doc:
+                        doc = replace_once(doc, "  replicas: 1\n", "  replicas: 0\n")
+                    workload = next(line.split(": ", 1)[1] for line in doc.splitlines()
+                                    if line.startswith("  name: "))
+                    runtime = workload.removesuffix("-postgres") + "-runtime"
+                    guard = f"""        - name: verify-allocation
+          image: localhost/demos-pilot-postgres:17.12-v1
+          imagePullPolicy: Never
+          command: ["/bin/sh", "-ec", 'test -n "$EXPECTED_ALLOCATION" && test "$EXPECTED_ALLOCATION" = "$SECRET_ALLOCATION"']
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {{drop: ["ALL"]}}
+          env:
+            - name: EXPECTED_ALLOCATION
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.annotations['demos.odootec.com/allocation']
+            - name: SECRET_ALLOCATION
+              valueFrom:
+                secretKeyRef: {{name: {runtime}, key: allocation-id}}
+          resources:
+            requests: {{cpu: 10m, memory: 8Mi}}
+            limits: {{cpu: 100m, memory: 24Mi}}
+"""
+                    if "      initContainers:\n" in doc:
+                        doc = replace_once(doc, "      initContainers:\n", "      initContainers:\n" + guard)
+                    else:
+                        doc = replace_once(doc, "      containers:\n",
+                                           "      initContainers:\n" + guard + "      containers:\n")
                     doc = replace_once(doc, "metadata:\n  name:",
                                        'metadata:\n  labels: {demos.odootec.com/disposable: "true"}\n  name:')
                     doc = replace_once(doc, "    - metadata:\n        name:",
@@ -132,7 +161,11 @@ def render_capacity(directory, expiry=False):
   - apiGroups: [apps]
     resources: [statefulsets]
     resourceNames: [odoo-c-postgres, odoo-d-postgres]
-    verbs: [get, delete]
+    verbs: [get, patch]
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [odoo-c-runtime, odoo-d-runtime]
+    verbs: [get, patch]
   - apiGroups: [""]
     resources: [pods]
     resourceNames: [odoo-c-0, odoo-d-0, odoo-c-postgres-0, odoo-d-postgres-0]
@@ -147,7 +180,23 @@ def render_capacity(directory, expiry=False):
         worker = replace_once(worker, '            - name: DemosEngine__BaseUrl',
                               f'            - {{name: DemosEngine__ConsultantNamespace, value: {CAPACITY_NAMESPACE}}}\n'
                               '            - name: DemosEngine__BaseUrl')
-        (directory / "worker.yaml").write_text(with_expiry(worker) if expiry else worker)
+        if expiry:
+            warning_mail = {
+                "DemosEngine__WarningSeconds": "lead-seconds",
+                "DemosRegistration__Smtp__Host": "host",
+                "DemosRegistration__Smtp__Port": "port",
+                "DemosRegistration__Smtp__From": "sender",
+                "DemosRegistration__Smtp__Username": "username",
+                "DemosRegistration__Smtp__Password": "password",
+            }
+            warning_env = "\n".join(
+                f"            - name: {name}\n"
+                f"              valueFrom:\n"
+                f"                secretKeyRef: {{name: expiry-warning-smtp, key: {key}, optional: true}}"
+                for name, key in warning_mail.items()
+            )
+            worker = replace_once(with_expiry(worker), "          env:\n", "          env:\n" + warning_env + "\n")
+        (directory / "worker.yaml").write_text(worker)
         migration = dotnet_image(scope((stage / "migration.yaml").read_text()))
         (directory / "migration.yaml").write_text(migration)
 

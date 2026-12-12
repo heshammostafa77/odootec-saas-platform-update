@@ -161,6 +161,17 @@ internal sealed partial class OdooEngine(HttpClient kubernetes, Func<string> rea
                 var owner = annotations?.GetValueOrDefault(Owner);
                 var fingerprint = annotations?.GetValueOrDefault(Digest);
                 var cleanup = annotations?.GetValueOrDefault(Cleanup);
+                if (PreviewRemovalEnabled && digest is not null && ConsultantCapacity.RegisteredSlot(id) is { } registered)
+                {
+                    if (cleanup == Preparing)
+                        return owner == id.ToString() && digest == fingerprint
+                            ? await PrepareSlotAsync(resource, registered, id, host, state, deadline.Token)
+                            : Results.Conflict();
+                    if ((owner is null && fingerprint is null && cleanup is null) ||
+                        (cleanup == "completed" && Guid.TryParse(owner, out var previous) &&
+                         ConsultantCapacity.IsNewerOrder(id, previous)))
+                        return await ClaimSlotAsync(resource, id, digest, state, deadline.Token);
+                }
                 if (cleanup == "completed") return Results.NotFound();
                 if (cleanup is not null && (target is not null || digest is not null)) return Results.Conflict();
                 var version = state.Metadata.ResourceVersion;

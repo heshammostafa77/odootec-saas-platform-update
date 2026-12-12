@@ -13,7 +13,7 @@ export default function Administrator({ overview, section = 'overview' }) {
   const [error, setError] = useState('')
 
   const transitioning = overview?.demos?.some(demo => ['suspending', 'resuming'].includes(demo.status))
-  const showActions = overview?.demos?.some(demo => demo.lifecycleAction ||
+  const showActions = overview?.demos?.some(demo => demo.lifecycleAction || demo.restartUntil ||
     ['suspending', 'resuming'].includes(demo.status))
 
   useEffect(() => {
@@ -22,18 +22,21 @@ export default function Administrator({ overview, section = 'overview' }) {
     return () => clearInterval(timer)
   }, [transitioning, router])
 
-  async function changeLifecycle(demo) {
+  async function changeLifecycle(demo, days) {
     setBusy(true)
     setError('')
     try {
-      const response = await fetch('/api/admin/demos/' + demo.id + '/lifecycle', {
+      const extension = days !== undefined
+      const path = extension ? 'extend' : 'lifecycle'
+      const requestId = crypto.randomUUID()
+      const response = await fetch('/api/admin/demos/' + demo.id + '/' + path, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ requestId: crypto.randomUUID(), action: demo.lifecycleAction })
+        body: JSON.stringify(extension ? { requestId, days } : { requestId, action: demo.lifecycleAction })
       })
       if (response.status === 401) return location.replace('/admin')
       if (response.ok) return location.reload()
-      setError(response.status === 409 ? 'This demo already has a lifecycle action in progress.' :
+      setError(response.status === 409 ? 'This action is no longer available. Refresh to see the current status.' :
         'Could not change the demo state. Try again.')
     } catch {
       setError('Connection lost. Please try again.')
@@ -130,7 +133,14 @@ export default function Administrator({ overview, section = 'overview' }) {
               <td>{demo.consultant}</td><td className="id">{demo.id}</td><td className="admin-status">{demo.status}</td>
               {showActions && <td>{demo.lifecycleAction && <button disabled={busy} onClick={() => changeLifecycle(demo)}>
                 {demo.lifecycleAction === 'suspend' ? 'Suspend' : 'Resume'}
-              </button>}</td>}
+              </button>}
+              {demo.restartUntil && <form onSubmit={event => {
+                event.preventDefault()
+                changeLifecycle(demo, Number(new FormData(event.currentTarget).get('days')))
+              }}>
+                <label>Extend by days <input name="days" type="number" min="1" max="30" defaultValue="1" required /></label>
+                <button disabled={busy} type="submit">Extend and restart</button>
+              </form>}</td>}
             </tr>)}</tbody>
           </table>
         </div> : <p>No demos have been requested.</p>}

@@ -5,6 +5,8 @@ namespace Demos.Pilot;
 internal sealed record ExpiryRequest(int ExpiresAfterSeconds, int GraceSeconds);
 internal sealed record ExpiryState(Guid Id, string Phase, int Attempts, int ExpiresAfterSeconds,
     int GraceSeconds, DateTime ExpiresAt, DateTime? SuspendedAt, DateTime? DeleteAfter, DateTime? DeletedAt);
+internal sealed record ExpiryNotice(Guid Id, string Email, DateTime ExpiresAt, int Attempt);
+internal sealed record AdminExtension(Guid RequestId, int Days);
 internal sealed record ExpiryClaim(Guid Id, string Phase, string Host, int Attempts);
 
 internal sealed partial class DemoQueue
@@ -34,6 +36,14 @@ internal sealed partial class DemoQueue
         ALTER TABLE pilot_expiry DROP CONSTRAINT IF EXISTS pilot_expiry_grace_seconds_check;
         ALTER TABLE pilot_expiry ADD CONSTRAINT pilot_expiry_grace_seconds_check
             CHECK (grace_seconds BETWEEN 1 AND 2592000);
+        CREATE TABLE IF NOT EXISTS pilot_expiry_notices (
+            demo_id uuid NOT NULL REFERENCES pilot_expiry(demo_id),
+            expires_at timestamptz NOT NULL,
+            attempts integer NOT NULL DEFAULT 0,
+            retry_at timestamptz NOT NULL DEFAULT now(),
+            sent_at timestamptz,
+            PRIMARY KEY (demo_id, expires_at)
+        );
         CREATE INDEX IF NOT EXISTS pilot_expiry_due ON pilot_expiry (due_at, demo_id)
             WHERE phase NOT IN ('deleted','failed');
         """;
@@ -105,18 +115,124 @@ internal sealed partial class DemoQueue
         return await cmd.ExecuteScalarAsync(ct) is DateTime due ? due : null;
     }
 
-    public async Task<ExpiryClaim?> ClaimExpiryAsync(CancellationToken ct)
+    public async Task<ExpiryNotice?> ClaimExpiryNoticeAsync(int leadSeconds, CancellationToken ct)
     {
         await using var cmd = db.CreateCommand("""
+            WITH candidate AS (
+                SELECT d.id, d.owner_email, e.expires_at
+                FROM pilot_expiry e JOIN pilot_demos d ON d.id = e.demo_id
+                JOIN pilot_consultants c ON c.email = d.owner_email AND c.status = 'active'
+                LEFT JOIN pilot_expiry_notices n ON n.demo_id = d.id AND n.expires_at = e.expires_at
+                WHERE e.phase = 'waiting' AND d.status = 'ready' AND e.expires_at > statement_timestamp()
+                    AND e.expires_at <= statement_timestamp() + make_interval(secs => $1)
+                    AND (n.demo_id IS NULL OR
+                        (n.attempts < 4 AND n.sent_at IS NULL AND n.retry_at <= statement_timestamp()))
+                ORDER BY e.expires_at LIMIT 1 FOR UPDATE OF e SKIP LOCKED
+            ), claimed AS (
+                INSERT INTO pilot_expiry_notices (demo_id, expires_at, attempts, retry_at)
+                SELECT id, expires_at, 1, statement_timestamp() + interval '15 seconds' FROM candidate
+                ON CONFLICT (demo_id, expires_at) DO UPDATE
+                SET attempts = pilot_expiry_notices.attempts + 1,
+                    retry_at = statement_timestamp() + interval '15 seconds'
+                WHERE pilot_expiry_notices.sent_at IS NULL AND pilot_expiry_notices.attempts < 4
+                    AND pilot_expiry_notices.retry_at <= statement_timestamp()
+                RETURNING demo_id, expires_at, attempts
+            )
+            SELECT c.demo_id, d.owner_email, c.expires_at, c.attempts
+            FROM claimed c JOIN candidate d ON d.id = c.demo_id
+            """);
+        cmd.Parameters.AddWithValue(leadSeconds);
+        await using var row = await cmd.ExecuteReaderAsync(ct);
+        return await row.ReadAsync(ct)
+            ? new(row.GetGuid(0), row.GetString(1), row.GetDateTime(2), row.GetInt32(3)) : null;
+    }
+
+    public async Task<bool> IsExpiryNoticeCurrentAsync(ExpiryNotice notice, CancellationToken ct)
+    {
+        await using var cmd = db.CreateCommand("""
+            SELECT 1 FROM pilot_expiry e JOIN pilot_demos d ON d.id = e.demo_id
+            JOIN pilot_consultants c ON c.email = d.owner_email AND c.status = 'active'
+            WHERE e.demo_id = $1 AND e.expires_at = $2 AND e.phase = 'waiting'
+                AND e.expires_at > statement_timestamp() AND d.owner_email = $3
+            """);
+        cmd.Parameters.AddWithValue(notice.Id);
+        cmd.Parameters.AddWithValue(notice.ExpiresAt);
+        cmd.Parameters.AddWithValue(notice.Email);
+        return await cmd.ExecuteScalarAsync(ct) is not null;
+    }
+
+    public async Task MarkExpiryNoticeSentAsync(ExpiryNotice notice, CancellationToken ct)
+    {
+        await using var cmd = db.CreateCommand("""
+            UPDATE pilot_expiry_notices SET sent_at = statement_timestamp()
+            WHERE demo_id = $1 AND expires_at = $2 AND attempts = $3 AND sent_at IS NULL
+            """);
+        cmd.Parameters.AddWithValue(notice.Id);
+        cmd.Parameters.AddWithValue(notice.ExpiresAt);
+        cmd.Parameters.AddWithValue(notice.Attempt);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<LifecycleOperation?> RestartExpiredDemoAsync(Guid id, AdminExtension request, CancellationToken ct)
+    {
+        if (registeredExpiry is null || ConsultantCapacity.RegisteredSlot(id) is null ||
+            request.RequestId == Guid.Empty || request.Days is < 1 or > 30) return null;
+
+        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await using var gate = new NpgsqlCommand("SELECT 1 FROM pilot_demos WHERE id = $1 AND status = 'ready' FOR UPDATE",
+            connection, transaction);
+        gate.Parameters.AddWithValue(id);
+        if (await gate.ExecuteScalarAsync(ct) is null) return null;
+
+        await using var cmd = new NpgsqlCommand("""
+            WITH restart AS (
+                INSERT INTO pilot_lifecycle (demo_id, request_id, action, extension_days)
+                SELECT $1, $2, 'resume', $3 FROM pilot_expiry e
+                WHERE e.demo_id = $1 AND e.phase = 'suspended' AND e.delete_after > clock_timestamp()
+                    AND NOT EXISTS (SELECT FROM pilot_lifecycle l WHERE demo_id = $1 AND status IN ('queued', 'verifying'))
+                ON CONFLICT (request_id) DO NOTHING
+                RETURNING demo_id
+            )
+            UPDATE pilot_expiry e
+            SET phase = 'waiting', attempts = 0, suspended_at = NULL, delete_after = NULL,
+                expires_at = statement_timestamp() + make_interval(days => $3),
+                due_at = statement_timestamp() + make_interval(days => $3)
+            FROM restart WHERE e.demo_id = restart.demo_id
+            """, connection, transaction);
+        cmd.Parameters.AddWithValue(id);
+        cmd.Parameters.AddWithValue(request.RequestId);
+        cmd.Parameters.AddWithValue(request.Days);
+        await cmd.ExecuteNonQueryAsync(ct);
+
+        await using var replay = new NpgsqlCommand("""
+            SELECT action, status, attempts FROM pilot_lifecycle
+            WHERE demo_id = $1 AND request_id = $2 AND extension_days = $3
+            """, connection, transaction);
+        replay.Parameters.AddWithValue(id);
+        replay.Parameters.AddWithValue(request.RequestId);
+        replay.Parameters.AddWithValue(request.Days);
+        await using var row = await replay.ExecuteReaderAsync(ct);
+        var operation = await row.ReadAsync(ct)
+            ? new LifecycleOperation(id, request.RequestId, row.GetString(0), row.GetString(1), row.GetInt32(2))
+            : null;
+        await row.CloseAsync();
+        await transaction.CommitAsync(ct);
+        return operation;
+    }
+
+    public async Task<ExpiryClaim?> ClaimExpiryAsync(CancellationToken ct)
+    {
+        var scope = registeredExpiry is not null
+            ? "d.capacity_slot IS NOT NULL AND NOT EXISTS (SELECT FROM pilot_lifecycle WHERE demo_id = d.id AND status IN ('queued','verifying'))"
+            : "d.template ~ '^demo:expiry-pilot@[a-f0-9]{40}$' AND NOT EXISTS (SELECT FROM pilot_lifecycle WHERE demo_id = d.id)";
+        await using var cmd = db.CreateCommand($"""
             WITH candidate AS (
                 SELECT e.demo_id, d.host FROM pilot_expiry e JOIN pilot_demos d ON d.id = e.demo_id
                 WHERE e.phase NOT IN ('deleted','failed') AND e.due_at <= now()
                   AND e.expires_at <= now() AND (e.delete_after IS NULL OR e.delete_after <= now())
                   AND d.status = 'ready'
-                  AND (CASE WHEN $1 THEN d.id IN ($2, $3) AND NOT EXISTS
-                       (SELECT FROM pilot_lifecycle WHERE demo_id = d.id AND status IN ('queued','verifying'))
-                       ELSE d.template ~ '^demo:expiry-pilot@[a-f0-9]{40}$'
-                       AND NOT EXISTS (SELECT FROM pilot_lifecycle WHERE demo_id = d.id) END)
+                  AND {scope}
                 ORDER BY e.due_at, e.demo_id LIMIT 1 FOR UPDATE OF e, d SKIP LOCKED
             )
             UPDATE pilot_expiry e SET attempts = attempts + 1, due_at = clock_timestamp() + interval '15 seconds',
@@ -124,9 +240,6 @@ internal sealed partial class DemoQueue
             FROM candidate c WHERE e.demo_id = c.demo_id
             RETURNING e.demo_id, e.phase, c.host, e.attempts
             """);
-        cmd.Parameters.AddWithValue(registeredExpiry is not null);
-        cmd.Parameters.AddWithValue(ConsultantCapacity.Registered[0].OrderId);
-        cmd.Parameters.AddWithValue(ConsultantCapacity.Registered[1].OrderId);
         await using var row = await cmd.ExecuteReaderAsync(ct);
         return await row.ReadAsync(ct)
             ? new(row.GetGuid(0), row.GetString(1), row.GetString(2), row.GetInt32(3)) : null;
@@ -141,7 +254,7 @@ internal sealed partial class DemoQueue
             or ("confirming-removal", "deleted")))
             throw new InvalidOperationException("Invalid expiry transition.");
 
-        await using var cmd = db.CreateCommand("""
+        const string update = """
             UPDATE pilot_expiry SET phase = $4,
                 suspended_at = CASE WHEN $4 = 'suspended' THEN statement_timestamp() ELSE suspended_at END,
                 delete_after = CASE WHEN $4 = 'suspended'
@@ -150,7 +263,12 @@ internal sealed partial class DemoQueue
                 due_at = statement_timestamp() + make_interval(secs =>
                     CASE WHEN $4 = 'suspended' THEN grace_seconds ELSE $5::integer END)
             WHERE demo_id = $1 AND attempts = $2 AND phase = $3 AND due_at > clock_timestamp()
-            """);
+            """;
+        await using var cmd = db.CreateCommand(registeredExpiry is not null && phase == "deleted" ? $"""
+            WITH removed AS ({update} RETURNING demo_id, deleted_at)
+            UPDATE pilot_demos SET retired_at = removed.deleted_at
+            FROM removed WHERE id = removed.demo_id AND capacity_slot IS NOT NULL
+            """ : update);
         cmd.Parameters.AddWithValue(claim.Id);
         cmd.Parameters.AddWithValue(claim.Attempts);
         cmd.Parameters.AddWithValue(claim.Phase);

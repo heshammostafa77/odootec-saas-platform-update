@@ -38,6 +38,23 @@ internal static class ConsultantCapacity
             ? value : throw new InvalidOperationException("Unknown consultant namespace.");
     }
 
-    internal static ConsultantSlot? RegisteredSlot(Guid orderId) =>
-        Registered.SingleOrDefault(slot => slot.OrderId == orderId);
+    internal static Guid NextOrder(ConsultantSlot slot) =>
+        Guid.ParseExact(slot.Name + Guid.CreateVersion7().ToString("N")[1..], "N");
+
+    internal static ConsultantSlot? RegisteredSlot(Guid orderId)
+    {
+        var key = orderId.ToString("N");
+        return Registered.SingleOrDefault(slot => slot.OrderId == orderId ||
+            (orderId.Version == 7 && key[0] == slot.Name[0]));
+    }
+
+    internal static bool IsNewerOrder(Guid candidate, Guid previous)
+    {
+        var slot = RegisteredSlot(candidate);
+        if (slot is null || RegisteredSlot(previous) != slot || candidate.Version != 7) return false;
+        // UUIDv7 puts the allocation timestamp before the random portion. An
+        // older create replay may never reclaim a tombstoned generation.
+        return previous == slot.OrderId || string.CompareOrdinal(
+            candidate.ToString("N")[1..12], previous.ToString("N")[1..12]) > 0;
+    }
 }

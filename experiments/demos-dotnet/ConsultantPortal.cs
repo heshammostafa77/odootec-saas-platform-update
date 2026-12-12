@@ -137,7 +137,7 @@ internal static class ConsultantPortal
                             "failed" => demo.LifecycleAction,
                             _ => null
                         };
-                        demos.Add(new(view.Id, demo.Owner, view.Status, action));
+                        demos.Add(new(view.Id, demo.Owner, view.Status, action, demo.RestartUntil));
                     }
                 }
                 return demos.ToArray();
