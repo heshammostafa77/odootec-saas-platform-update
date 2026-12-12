@@ -123,77 +123,52 @@ The images are `localhost/demos-pilot-dotnet:consultant-https-v1` and
 Kubernetes TLS Secret named `consultant-lab-tls`. Its leaf certificate
 needs all three DNS names. The preview uses a short-lived lab certificate.
 
-### FortiGate handoff
-
-The existing public wildcard currently resolves these names to an existing
-address. The HTTPS preview leaves it in place. From an authenticated
-FortiGate session, identify the test VPN source group, then configure a
-dedicated private path and split DNS for the three hostnames. The private
-edge needs a routable address reachable from the FortiGate; the ClusterIP
-alone is internal to K3s. Keep the existing WAN 443 forward and live
-Kubernetes ingress outside this change. Install a certificate trusted by
-the test browsers, then verify VPN DNS, TCP 443, and each consultant's own
-and foreign Odoo URLs from the laptop.
-
-### Verification on 2026-12-12
-
-A laptop-local port forward tested the HTTPS edge with certificate and
-hostname validation against the lab CA. Both accounts signed in, saw
-only their assigned order, opened their assigned Odoo database, and
-received HTTP 404 on the other hostname. Both received HTTP 401 on
-their own gateway after portal logout. VM 100 and live HMLAB matched
-their baselines. The FortiGate route, split DNS, browser-trusted certificate
-and browser test through the VPN remain pending.
+The earlier private preview verified the lab certificate and both accounts
+through a laptop-local port forward.
 
 ## Direct FortiGate publication
 
-The requested public hostname is `portal.demos.dev.erpunity.com`.
-Its two Odoo hosts are `a.portal.demos.dev.erpunity.com` and
-`b.portal.demos.dev.erpunity.com`. The HTTPS frontend and API keep the
-consultant cookie within this dedicated hostname subtree. The two
-gateways check ownership on every request.
+The public Next.js portal runs on `hmlab-dotnet-dev` in `demos-consultant`.
+Cloudflare DNS-only A records in `erpunity.com` point to the dedicated
+FortiGate address. The consultant cookie is scoped to the portal hostname
+subtree. The two Odoo gateways check ownership on every request.
 
-The FortiGate inspection found no use of the proposed `41.32.30.27` in
-interface addresses, Virtual IPs or IP Pools. The existing Kubernetes
-HTTPS VIP uses `41.32.30.29`. The PBX VIPs use `41.32.30.28`. Check the
-spare address's ISP assignment and exercise it from an external network
-when the new rule is authorized.
+| Hostname | DNS-only A record |
+| --- | --- |
+| `portal.demos.dev.erpunity.com` | `41.32.30.27` |
+| `a.portal.demos.dev.erpunity.com` | `41.32.30.27` |
+| `b.portal.demos.dev.erpunity.com` | `41.32.30.27` |
 
-The isolated lab preview has been rendered and verified for the exact
-three names with:
+Render the deployed HTTPS profile with this command.
 
 ```sh
 python3 -B experiments/demos-dotnet/kubernetes/consultant/render_https.py \
   --hostname portal.demos.dev.erpunity.com --node-port > /tmp/consultant-portal.json
 ```
 
-The HTTPS service listens on the worker's NodePort 31443 and the policy
-allows the hmlab2 private bridge address `172.31.250.1`. The proposed
-[relay unit](erpunity-demos-relay.service) binds `10.0.0.70:10443`,
-accepts the FortiGate LAN address only, and passes TLS through unchanged.
-The proposed FortiGate rule maps `41.32.30.27:443` to that relay. Its
-source NAT must use `10.0.0.1` to match the relay restriction. Confirm
-the tester source policy and decide whether LAN hairpin is needed before
-saving any WAN rule.
+FortiGate policy 19 (`WAN-to-ERPUNITY-Demos`) permits HTTPS from the
+internet through the `ERPUNITY-Demos-HTTPS` VIP. It forwards TCP 443 on
+`41.32.30.27` to `10.0.0.70:10443`. Source NAT uses the FortiGate LAN
+address `10.0.0.1`. The [relay unit](erpunity-demos-relay.service) on
+hmlab2 accepts only that source and passes TLS through to the worker
+at `172.31.250.3:31443`. The K3s network policy accepts relay traffic
+from the hmlab2 private bridge address `172.31.250.1`.
 
-Add only these DNS-only A records in the Cloudflare `erpunity.com` zone
-when ready to publish.
+Let's Encrypt issued one DNS-01 certificate for the three names. It expires
+March 12, 2027. Renewal is manual. Use a Cloudflare token scoped to the
+`erpunity.com` zone with DNS Edit and Zone Read for DNS-01. Load the renewed
+certificate chain and private key into `demos-consultant/consultant-portal-tls`,
+restart only the `demos-edge-https` deployment, then verify HTTPS for all
+three names with normal certificate validation.
 
-| Cloudflare record name | Address |
-| --- | --- |
-| `portal.demos.dev` | `41.32.30.27` |
-| `a.portal.demos.dev` | `41.32.30.27` |
-| `b.portal.demos.dev` | `41.32.30.27` |
+To withdraw public access, disable only FortiGate policy 19. Keep the live
+Kubernetes HTTPS VIP on `41.32.30.29` and the PBX VIPs on `41.32.30.28`
+outside this operation.
 
-Issue one Let's Encrypt certificate for the three names using DNS-01.
-For automation, scope the DNS token to the `erpunity.com` zone with
-DNS Edit and Zone Read. Manual TXT validation is also supported. Put
-the certificate chain and private key in the `consultant-portal-tls`
-Secret, then restart `demos-edge-https` so Node loads the new keypair.
-
-The exact-host preview has a short-lived test CA certificate. A laptop
-test through hmlab2's private connector verified both consultant logins,
-their assigned Odoo databases, HTTP 404 on the other gateway, and HTTP
-401 after sign-out. The A records, publicly trusted certificate, LAN
-relay service, public FortiGate VIP and external browser tests remain
-pending.
+On December 12, 2026, Chrome on the laptop reached the public hostname
+directly using normal certificate validation. Both consultant profiles
+signed in, saw and opened their own Odoo demo, received HTTP 404 on the
+other consultant's detail, launch and gateway, and received HTTP 401
+after signing out. VM 100's configuration and original Odoo record and
+attachment matched the baseline. Live HMLAB release revisions matched
+their baselines.

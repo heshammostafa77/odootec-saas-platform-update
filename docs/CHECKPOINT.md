@@ -86,12 +86,15 @@ database PVCs and filestore PVCs. Earlier lab demos, VM 100 and live HMLAB
 matched their baselines. See the
 [consultant runbook](../experiments/demos-dotnet/kubernetes/consultant/README.md).
 
-The ERPUnity-themed Next.js HTTPS preview runs beside the loopback
-consultant pilot on `hmlab-dotnet-dev`. A laptop-local port forward verified
-TLS hostname validation, both consultant logins, owned Odoo access and
-foreign-account denial. The FortiGate route, private DNS and browser-trusted
-certificate remain pending. VM 100 and live HMLAB matched their baselines.
-See the [FortiGate handoff](../experiments/demos-dotnet/kubernetes/consultant/README.md#fortigate-handoff).
+The ERPUnity-themed Next.js HTTPS portal is published on the separate
+`hmlab-dotnet-dev` cluster. Three exact DNS-only records point to
+`41.32.30.27`, and FortiGate policy 19 forwards HTTPS to the lab relay.
+Both laptop Chrome profiles passed sign-in, ownership, Odoo access and
+logout checks on the public hostname. VM 100's configuration and Odoo
+data and the live HMLAB release revisions matched their baselines.
+The Let's Encrypt certificate expires March 12, 2027.
+See the
+[direct publication runbook](../experiments/demos-dotnet/kubernetes/consultant/README.md#direct-fortigate-publication).
 
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 

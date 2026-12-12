@@ -45,12 +45,13 @@ demo and received HTTP 404 for foreign detail, launch and direct gateway
 requests. Both earlier lab demos stayed ready. See the
 [consultant runbook](experiments/demos-dotnet/kubernetes/consultant/README.md).
 
-The ERPUnity-themed Next.js consultant HTTPS preview is running on
-`hmlab-dotnet-dev` alongside the loopback pilot. A laptop-local tunnel
-verified both accounts and cross-account denial over validated test TLS.
-FortiGate access, private DNS and a browser-trusted certificate are pending
-to publish the names. See the
-[FortiGate handoff](experiments/demos-dotnet/kubernetes/consultant/README.md#fortigate-handoff).
+The ERPUnity-themed Next.js consultant portal is published at
+[portal.demos.dev.erpunity.com](https://portal.demos.dev.erpunity.com) via
+the dedicated FortiGate HTTPS rule on `41.32.30.27`. Both Chrome profiles
+verified their own demo logins and cross-account denial from the laptop.
+The Let's Encrypt certificate expires March 12, 2027, and renewal is manual.
+See the
+[direct publication runbook](experiments/demos-dotnet/kubernetes/consultant/README.md#direct-fortigate-publication).
 
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
