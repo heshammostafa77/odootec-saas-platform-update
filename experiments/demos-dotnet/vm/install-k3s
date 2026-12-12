@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+seed=$(blkid -L cidata)
+mkdir -p /mnt/demos-dotnet-seed
+mount -o ro "$seed" /mnt/demos-dotnet-seed
+trap 'umount /mnt/demos-dotnet-seed' EXIT
+cd /mnt/demos-dotnet-seed
+sha256sum --check k3s.sha256
+install -D -m 0755 k3s /usr/local/bin/k3s
+install -D -m 0644 k3s-airgap-images-amd64.tar.zst /var/lib/rancher/k3s/agent/images/k3s-airgap-images-amd64.tar.zst
+install -D -m 0644 k3s-config.yaml /etc/rancher/k3s/config.yaml
+printf 'nameserver 192.0.2.101\n' >/etc/rancher/k3s/pilot-resolv.conf
+install -D -m 0644 k3s-pilot.service /etc/systemd/system/k3s-pilot.service
+cd /
+systemctl daemon-reload
+systemctl enable --now k3s-pilot.service
+k3s kubectl wait --for=condition=Ready node/demos-dotnet-pilot --timeout=150s
+k3s kubectl -n kube-system rollout status deployment/coredns --timeout=120s
+printf 'DEMOS_DOTNET_PILOT_K3S=READY\n' >/dev/ttyS0

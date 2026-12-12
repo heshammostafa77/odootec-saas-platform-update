@@ -3,6 +3,15 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Isolated Demos .NET pilot (pilot branch, 2026-12-12)
+
+Created isolated VM 100 on `hmlab2` and initialized the .NET API scaffold and
+demo engine contract probe on `codex/demos-dotnet`. The /healthz bootstrap and
+offline K3s configuration are documented in the
+[pilot runbook](../experiments/demos-dotnet/README.md). The synthetic contract
+test passes including retry after the engine accepts a create request and drops
+the response. Existing HMLAB Helm release revisions were verified separately.
+
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 
 - **PR 786 (`5c730e6`):** brings the Store up to the Demos portal: at most 3 password reset mails per account per hour

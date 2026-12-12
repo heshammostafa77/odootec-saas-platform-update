@@ -1,0 +1,19 @@
+[Unit]
+Description=Single-node K3s for the disconnected OdooTec Demos pilot
+After=local-fs.target
+
+[Service]
+Type=notify
+ExecStartPre=/bin/sh -c 'ip link show pilot0 >/dev/null 2>&1 || ip link add pilot0 type dummy'
+ExecStartPre=/usr/sbin/ip address replace 192.0.2.100/31 dev pilot0
+ExecStartPre=/usr/sbin/ip link set pilot0 up
+ExecStartPre=/usr/sbin/ip route replace default via 192.0.2.101 dev pilot0 metric 1000
+ExecStart=/usr/local/bin/k3s server
+KillMode=process
+Delegate=yes
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target

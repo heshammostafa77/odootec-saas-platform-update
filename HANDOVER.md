@@ -1,5 +1,12 @@
 # HMLAB Odoo platform handover
 
+## Isolated Demos .NET pilot (pilot branch, 2026-12-12)
+
+The `codex/demos-dotnet` branch starts the .NET migration in
+[`experiments/demos-dotnet`](experiments/demos-dotnet/README.md). The pilot VM
+100 runs on `hmlab2` with no Proxmox NIC. The build and synthetic engine
+contract check are independent of the serving portal releases.
+
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Pull `codex/proxmox-monitoring` and start with
