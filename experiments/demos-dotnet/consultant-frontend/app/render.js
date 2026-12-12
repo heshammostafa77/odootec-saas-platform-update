@@ -9,7 +9,10 @@ export async function renderPortal(id) {
   let session, order
   try {
     const response = await callApi('session', jar)
-    if (response.status === 401) return <Portal />
+    if (response.status === 401) {
+      const registration = await callApi('registration', jar).catch(() => null)
+      return <Portal registrationEnabled={registration?.ok} />
+    }
     if (!response.ok) throw new Error()
     session = await response.json()
     if (id) {

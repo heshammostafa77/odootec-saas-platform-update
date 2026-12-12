@@ -16,7 +16,7 @@ function Status({ value }) {
   return <span className={'pill ' + value}><span className="dot" />{statuses[value] || 'Unavailable'}</span>
 }
 
-export default function Portal({ session, order }) {
+export default function Portal({ session, order, registrationEnabled }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const pending = ['queued', 'provisioning'].includes(order?.status ?? session?.status)
@@ -37,7 +37,11 @@ export default function Portal({ session, order }) {
       })
       if (response.ok || (response.status === 401 && action !== 'login') || response.status === 409)
         return location.replace('/')
-      setError(response.status === 401 ? 'Check your email and password.' : 'Could not complete your request. Try again.')
+      const result = response.status === 403 ? await response.json().catch(() => null) : null
+      setError(result?.status === 'pending' ? 'Your account is waiting for administrator approval.' :
+        result?.status === 'unverified' ? 'Verify your work email before signing in.' :
+        result?.status === 'declined' ? 'Your access request was declined.' :
+        response.status === 401 ? 'Check your email and password.' : 'Could not complete your request. Try again.')
     } catch {
       setError('Connection lost. Please try again.')
     }
@@ -64,6 +68,7 @@ export default function Portal({ session, order }) {
         <label>Password<input type="password" name="password" required autoComplete="current-password" /></label>
         {error && <p role="alert">{error}</p>}
         <button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        {registrationEnabled && <a href="/register">Request a consultant account</a>}
       </form>
     </div>
   </main>
@@ -97,7 +102,8 @@ export default function Portal({ session, order }) {
       </> : <>
         <p className="eyebrow">Consultant portal · Isolated pilot</p>
         <h1>My demos</h1>
-        {!session.orders.length && session.status === 'new' && <div className="empty">
+        {session.canRequest === false && <p>No demos have been assigned to your account.</p>}
+        {session.canRequest !== false && !session.orders.length && session.status === 'new' && <div className="empty">
           <h2>Request your first demo</h2>
           <p>You can return here while Odoo is being set up.</p>
           <button id="request" disabled={busy} onClick={() => submit('request')}>Request a demo</button>

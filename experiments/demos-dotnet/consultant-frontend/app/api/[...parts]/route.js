@@ -6,25 +6,37 @@ async function proxy(request, { params }) {
   const post = request.method === 'POST'
   const launch = parts.length === 3 && parts[2] === 'launch'
   const order = parts[0] === 'orders' && validId(parts[1]) && (parts.length === 2 || launch)
+  const review = parts.length === 4 && parts[0] === 'admin' && parts[1] === 'consultants' &&
+    validId(parts[2]) && parts[3] === 'decision'
   const allowed = post
-    ? ['login', 'request', 'logout', 'admin/sign-in', 'admin/sign-out'].includes(action)
-    : order || ['session', 'orders', 'admin/overview'].includes(action)
+    ? review || ['login', 'request', 'logout', 'registration', 'registration/verify', 'admin/sign-in', 'admin/sign-out'].includes(action)
+    : order || ['session', 'orders', 'registration', 'admin/overview', 'admin/consultants'].includes(action)
   if (!allowed) return new Response(null, { status: 404 })
   if (request.headers.get('host') !== authority ||
       ((post || request.headers.has('origin')) && request.headers.get('origin') !== origin))
     return new Response(null, { status: 403 })
 
   let body
-  if (action === 'login' || action === 'admin/sign-in') {
+  if (review || ['login', 'admin/sign-in', 'registration', 'registration/verify'].includes(action)) {
     if (request.headers.get('content-type')?.split(';')[0] !== 'application/json')
       return new Response(null, { status: 415 })
     const data = await request.json().catch(() => null)
-    if (typeof data?.email !== 'string' || typeof data.password !== 'string')
-      return new Response(null, { status: 400 })
-    if (action === 'admin/sign-in' && (typeof data.code !== 'string' || !/^\d{6}$/.test(data.code)))
-      return new Response(null, { status: 400 })
-    body = JSON.stringify({ email: data.email, password: data.password,
-      ...(action === 'admin/sign-in' && { code: data.code }) })
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return new Response(null, { status: 400 })
+    if (review) {
+      body = JSON.stringify({ decision: data.decision })
+    } else {
+      if (typeof data.password !== 'string' || data.password.length > 256) return new Response(null, { status: 400 })
+      if (action !== 'registration/verify' && (typeof data.email !== 'string' || data.email.length > 254))
+        return new Response(null, { status: 400 })
+      if (action === 'admin/sign-in' && (typeof data.code !== 'string' || !/^\d{6}$/.test(data.code)))
+        return new Response(null, { status: 400 })
+      body = JSON.stringify({
+        ...(action !== 'registration/verify' && { email: data.email }),
+        ...(action === 'registration' && { fullName: data.fullName }),
+        ...((action === 'admin/sign-in' || action === 'registration/verify') && { code: data.code }),
+        password: data.password
+      })
+    }
   }
 
   const headers = new Headers({ 'cache-control': 'no-store' })
@@ -39,7 +51,9 @@ async function proxy(request, { params }) {
         return new Response(null, { status: 502, headers })
       headers.set('location', location)
     }
-    if (!post && response.ok) return Response.json(await response.json(), { headers })
+    const returnBody = !post && response.ok || action.startsWith('registration') || action === 'login' && response.status === 403
+    if (returnBody && response.headers.get('content-type')?.startsWith('application/json'))
+      return Response.json(await response.json(), { headers, status: response.status })
     return new Response(null, { status: response.status, headers })
   } catch {
     return new Response(null, { status: 502, headers })

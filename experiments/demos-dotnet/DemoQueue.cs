@@ -22,7 +22,7 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
             CHECK ((owner_email = 'consultant-a@example.test' AND id = '{OdooEngine.ConsultantAId}')
                 OR (owner_email = 'consultant-b@example.test' AND id = '{OdooEngine.ConsultantBId}'));
         CREATE UNIQUE INDEX IF NOT EXISTS consultant_owner ON pilot_demos(owner_email);
-        """ + "\n" + AdministratorSessionStore.Schema;
+        """ + "\n" + AdministratorSessionStore.Schema + "\n" + ConsultantAccounts.Schema;
 
     public async Task MigrateAsync()
     {

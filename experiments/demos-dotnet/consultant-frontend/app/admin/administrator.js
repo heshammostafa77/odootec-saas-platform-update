@@ -6,7 +6,7 @@ function Brand() {
   return <strong className="brand">ERP<span>Unity</span></strong>
 }
 
-export default function Administrator({ overview }) {
+export default function Administrator({ overview, section = 'overview' }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -22,6 +22,23 @@ export default function Administrator({ overview }) {
       if (response.ok || (action === 'sign-out' && response.status === 401)) return location.replace('/admin')
       setError(response.status === 429 ? 'Too many attempts. Try again in a minute.' :
         response.status === 401 ? 'Check your email, password and authenticator code.' : 'Could not complete your request.')
+    } catch {
+      setError('Connection lost. Please try again.')
+    }
+    setBusy(false)
+  }
+
+  async function review(id, decision) {
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/api/admin/consultants/' + id + '/decision', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision })
+      })
+      if (response.ok || response.status === 401) return location.reload()
+      setError(response.status === 409 ? 'This application has already been reviewed.' : 'Could not save the decision.')
     } catch {
       setError('Connection lost. Please try again.')
     }
@@ -48,16 +65,31 @@ export default function Administrator({ overview }) {
   return <>
     <header className="top">
       <Brand />
-      <nav aria-label="Administration"><a href="/admin" aria-current="page">Overview</a></nav>
+      <nav aria-label="Administration">
+        <a href="/admin" aria-current={section === 'overview' ? 'page' : undefined}>Overview</a>
+        {(overview.registrationEnabled || section === 'consultants') &&
+          <a href="/admin/consultants" aria-current={section === 'consultants' ? 'page' : undefined}>Consultants</a>}
+      </nav>
       <div className="account">
         <span className="email">{overview.email}</span>
         <button disabled={busy} onClick={() => submit('sign-out')}>Sign out</button>
       </div>
     </header>
     <main className="page">
-      <h1>Overview</h1>
+      <h1>{section === 'consultants' ? 'Consultants' : 'Overview'}</h1>
       {error && <p role="alert">{error}</p>}
-      <section className="card admin-panel" aria-labelledby="all-demos">
+      {section === 'consultants' ? <section className="card admin-panel" aria-label="Consultant applications">
+        {overview.consultants.length ? <div className="admin-table"><table>
+          <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Status</th><th scope="col">Decision</th></tr></thead>
+          <tbody>{overview.consultants.map(person => <tr key={person.id}>
+            <td>{person.fullName}</td><td>{person.email}</td><td className="admin-status">{person.status}</td>
+            <td>{person.status === 'pending' && <div className="review-actions">
+              <button disabled={busy} onClick={() => review(person.id, 'approve')}>Approve</button>
+              <button disabled={busy} onClick={() => review(person.id, 'decline')}>Decline</button>
+            </div>}</td>
+          </tr>)}</tbody>
+        </table></div> : <p>No verified applications yet.</p>}
+      </section> : <section className="card admin-panel" aria-labelledby="all-demos">
         <h2 id="all-demos">All demos</h2>
         {overview.demos.length ? <div className="admin-table">
           <table>
@@ -67,7 +99,7 @@ export default function Administrator({ overview }) {
             </tr>)}</tbody>
           </table>
         </div> : <p>No demos have been requested.</p>}
-      </section>
+      </section>}
     </main>
   </>
 }

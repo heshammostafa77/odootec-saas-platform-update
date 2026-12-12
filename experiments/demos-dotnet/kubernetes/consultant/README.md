@@ -200,3 +200,34 @@ The two existing Odoo worker metrics tests that require Linux passed
 unchanged on isolated worker VM 131 under Ubuntu and Python 3.12. The
 administrator PostgreSQL regression check also passed on a disposable pod
 on the same worker, including concurrency, replay, logout and expiry.
+
+## Consultant registration and approval candidate
+
+The production Next.js build and ASP.NET Core API passed registration,
+one-use email verification, pending sign-in denial, administrator review,
+approved sign-in and account isolation with a test mailbox and a disposable
+PostgreSQL pod on the isolated worker. The same API integration also
+exercised decline, concurrent decision handling and sign-out.
+
+Registration is opt-in. The registration schema Job completed on the
+isolated cluster and the candidate images are staged on VM 131. The public
+API and frontend still use the administrator release. The registration
+profile changes only those two deployments.
+The Odoo slots, edge and gateway keep their existing configuration.
+
+```sh
+renderer=experiments/demos-dotnet/kubernetes/consultant/render_https.py
+python3 -B "$renderer" --hostname portal.demos.dev.erpunity.com --registration-migration
+python3 -B "$renderer" --hostname portal.demos.dev.erpunity.com --registration --node-port
+```
+
+The opt-in Secret `erpunity-consultant-registration` supplies
+`enabled`, `email-domain`, `smtp-host`, `smtp-port`, `smtp-from`, and,
+when required by the sender, `smtp-username` and `smtp-password`.
+Configure a dedicated SMTP sender that supports STARTTLS and scope
+the API pod's egress to that endpoint. Leave registration disabled until
+the sender and signup domain have been confirmed and delivery tested.
+
+A newly approved account can sign in and see its own list. Fresh demo
+requests for those accounts need separate provisioning capacity and a
+gateway route before the request button can appear.

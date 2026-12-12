@@ -89,6 +89,14 @@ builder.WebHost.ConfigureKestrel(server =>
 });
 builder.Services.AddHealthChecks();
 var administrator = AdministratorPortal.Configure(builder, consultant ? new AdministratorSessionStore(database!) : null);
+var registration = ConsultantRegistration.Configure(builder, consultant ? new ConsultantAccounts(database!) : null);
+if (registration is not null && administrator is null)
+    throw new InvalidOperationException("Consultant registration requires the administrator review workflow.");
+if (registration is not null)
+{
+    await using var check = database!.CreateCommand("SELECT 1 FROM pilot_consultants LIMIT 0");
+    await check.ExecuteNonQueryAsync();
+}
 
 if (administrator is not null)
 {
@@ -107,7 +115,7 @@ if (odooEngine)
 }
 if (consultant)
 {
-    ConsultantPortal.Map(app, queue!.FindOwnedAsync, queue!.EnqueueOwnedAsync, administrator);
+    ConsultantPortal.Map(app, queue!.FindOwnedAsync, queue!.EnqueueOwnedAsync, administrator, registration);
     await app.RunAsync();
     return;
 }

@@ -37,6 +37,26 @@ class ConsultantRenderTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             objects(administrator=True)
 
+    def test_registration_only_changes_api_and_frontend(self):
+        current = objects(PORTAL_DOMAIN, node_port=True, administrator=True)
+        candidate = objects(PORTAL_DOMAIN, node_port=True, registration=True)
+        self.assertEqual(len(current), len(candidate))
+        changed = [(new["kind"], new["metadata"]["name"]) for old, new in zip(current, candidate) if old != new]
+        self.assertEqual(changed, [("Deployment", API), ("Deployment", PORTAL)])
+        api = next(item for item in candidate if item["kind"] == "Deployment" and item["metadata"]["name"] == API)
+        container = api["spec"]["template"]["spec"]["containers"][0]
+        self.assertTrue(container["image"].endswith(":consultant-registration-v1"))
+        settings = [entry["valueFrom"]["secretKeyRef"] for entry in container["env"]
+                    if entry["name"].startswith("DemosRegistration__")]
+        self.assertTrue(all(item["name"] == "erpunity-consultant-registration" and item["optional"] for item in settings))
+        self.assertEqual({item["key"] for item in settings}, {
+            "enabled", "email-domain", "smtp-host", "smtp-port", "smtp-from", "smtp-username", "smtp-password"
+        })
+        migration = administrator_migration(registration=True)
+        self.assertEqual(migration["metadata"]["name"], "erpunity-registration-schema-v1")
+        with self.assertRaises(ValueError):
+            objects(registration=True)
+
     def test_administrator_schema_job_has_only_database_credentials(self):
         job = administrator_migration()
         self.assertEqual(job["kind"], "Job")

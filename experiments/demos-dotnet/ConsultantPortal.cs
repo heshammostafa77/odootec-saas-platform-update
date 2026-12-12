@@ -13,7 +13,8 @@ internal static class ConsultantPortal
     private static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
 
     internal static void Map(WebApplication app, Func<string, Guid, CancellationToken, Task<DemoState?>> find,
-        Func<string, PilotOrder, CancellationToken, Task<bool>> enqueue, AdministratorPortal? administrator = null)
+        Func<string, PilotOrder, CancellationToken, Task<bool>> enqueue, AdministratorPortal? administrator = null,
+        ConsultantRegistration? registration = null)
     {
         var publicHost = Environment.GetEnvironmentVariable("CONSULTANT_PUBLIC_HOST");
         if (publicHost is not (null or "demos-lab.erpunity.com" or "portal.demos.dev.erpunity.com"))
@@ -89,9 +90,10 @@ internal static class ConsultantPortal
             await next();
         });
 
+        if (administrator is not null || registration is not null)
+            app.UseRateLimiter();
         if (administrator is not null)
         {
-            app.UseRateLimiter();
             app.UseAuthentication();
             app.UseAuthorization();
             administrator.Map(app, async ct =>
@@ -103,32 +105,55 @@ internal static class ConsultantPortal
                         demos.Add(new(demo.Id, account.Email, demo.Status));
                 }
                 return demos.ToArray();
-            });
+            }, registration?.Accounts);
         }
+        registration?.Map(app);
 
-        app.MapPost("/api/login", IResult (Login login, HttpResponse response) =>
+        Task<string?> Registered(HttpRequest request, CancellationToken ct) =>
+            registration is not null && request.Cookies[Cookie] is { Length: 64 } token
+                ? registration.Accounts.GetSessionAsync(Hash(token), ct) : Task.FromResult<string?>(null);
+
+        var signIn = app.MapPost("/api/login", async Task<IResult> (Login login, HttpResponse response, CancellationToken ct) =>
         {
             var account = accounts.SingleOrDefault(a => a.Email == login.Email);
-            if (account == null || !CryptographicOperations.FixedTimeEquals(account.PasswordHash, Hash(login.Password ?? "")))
-                return Results.Unauthorized();
-            var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-            lock (sessions) sessions[account] = (Hash(token), DateTimeOffset.UtcNow + lifetime);
+            string token;
+            if (account is not null)
+            {
+                if (!CryptographicOperations.FixedTimeEquals(account.PasswordHash, Hash(login.Password ?? "")))
+                    return Results.Unauthorized();
+                token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+                lock (sessions) sessions[account] = (Hash(token), DateTimeOffset.UtcNow + lifetime);
+            }
+            else
+            {
+                if (registration is null) return Results.Unauthorized();
+                var result = await registration.SignInAsync(login.Email, login.Password, ct);
+                if (result.Session is not { } session)
+                    return result.Status is { } status
+                        ? Results.Json(new { status }, statusCode: StatusCodes.Status403Forbidden) : Results.Unauthorized();
+                token = session;
+            }
             var options = SessionCookie();
             options.MaxAge = lifetime;
             response.Cookies.Append(Cookie, token, options);
             return Results.NoContent();
         });
+        if (registration is not null) signIn.RequireRateLimiting(ConsultantRegistration.SignInLimit);
 
-        app.MapPost("/api/logout", IResult (HttpContext context) =>
+        app.MapPost("/api/logout", async Task<IResult> (HttpContext context, CancellationToken ct) =>
         {
-            if (Authenticate(context.Request, logout: true) == null) return Results.Unauthorized();
+            if (Authenticate(context.Request, logout: true) == null &&
+                (registration is null || context.Request.Cookies[Cookie] is not { Length: 64 } token ||
+                    !await registration.Accounts.EndSessionAsync(Hash(token), ct))) return Results.Unauthorized();
             context.Response.Cookies.Delete(Cookie, SessionCookie());
             return Results.NoContent();
         });
 
         app.MapPost("/api/request", async Task<IResult> (HttpRequest request, CancellationToken ct) =>
         {
-            if (Authenticate(request) is not { } account) return Results.Unauthorized();
+            if (Authenticate(request) is not { } account)
+                return await Registered(request, ct) is null
+                    ? Results.Unauthorized() : Results.Conflict(new { error = "New demo provisioning is unavailable." });
             return await enqueue(account.Email, account.Order, ct) ? Results.NoContent() : Results.Conflict();
         });
 
@@ -137,26 +162,32 @@ internal static class ConsultantPortal
 
         app.MapGet("/api/session", async Task<IResult> (HttpRequest request, CancellationToken ct) =>
         {
-            if (Authenticate(request) is not { } account) return Results.Unauthorized();
+            if (Authenticate(request) is not { } account)
+                return await Registered(request, ct) is { } email
+                    ? Results.Ok(new { email, status = "new", orders = Array.Empty<OrderView>(), canRequest = false })
+                    : Results.Unauthorized();
             var orders = await Orders(account, ct);
             return Results.Ok(new { account.Email, status = orders.SingleOrDefault()?.Status ?? "new", orders });
         });
 
         app.MapGet("/api/orders", async Task<IResult> (HttpRequest request, CancellationToken ct) =>
         {
-            if (Authenticate(request) is not { } account) return Results.Unauthorized();
+            if (Authenticate(request) is not { } account)
+                return await Registered(request, ct) is null ? Results.Unauthorized() : Results.Ok(Array.Empty<OrderView>());
             return Results.Ok(await Orders(account, ct));
         });
 
         const string detail = "/api/orders/{id:guid}";
         app.MapGet(detail, async Task<IResult> (Guid id, HttpRequest request, CancellationToken ct) =>
         {
-            if (Authenticate(request) is not { } account) return Results.Unauthorized();
+            if (Authenticate(request) is not { } account)
+                return await Registered(request, ct) is null ? Results.Unauthorized() : Results.NotFound();
             return await Owned(account, id, ct) is { } order ? Results.Ok(order) : Results.NotFound();
         });
         app.MapGet(detail + "/launch", async Task<IResult> (Guid id, HttpRequest request, CancellationToken ct) =>
         {
-            if (Authenticate(request) is not { } account) return Results.Unauthorized();
+            if (Authenticate(request) is not { } account)
+                return await Registered(request, ct) is null ? Results.Unauthorized() : Results.NotFound();
             if (await Owned(account, id, ct) is not { } order) return Results.NotFound();
             if (order.Status != "ready") return Results.Conflict();
             return Results.Redirect(publicHost == null
@@ -165,7 +196,8 @@ internal static class ConsultantPortal
         });
         app.MapGet("/api/access/{slot}", async Task<IResult> (string slot, HttpRequest request, CancellationToken ct) =>
         {
-            if (Authenticate(request) is not { } account) return Results.Unauthorized();
+            if (Authenticate(request) is not { } account)
+                return await Registered(request, ct) is null ? Results.Unauthorized() : Results.NotFound();
             return slot == account.Slot && await Owned(account, account.Order.Id, ct) is { Status: "ready" }
                 ? Results.NoContent() : Results.NotFound();
         });

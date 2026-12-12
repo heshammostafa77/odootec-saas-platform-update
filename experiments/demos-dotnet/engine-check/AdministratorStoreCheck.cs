@@ -52,6 +52,7 @@ internal static class AdministratorStoreCheck
         await expire.ExecuteNonQueryAsync(ct);
         Require(!await restarted.IsActiveAsync(email, winner, ct), "Expired session remained active");
         Console.WriteLine("PASS  PostgreSQL migration, concurrent MFA replay fence, restart, rotation, logout and expiry");
+        await ConsultantRegistrationCheck.RunAsync(database, ct);
     }
 
     private static void Require(bool condition, string error)

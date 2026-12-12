@@ -13,6 +13,8 @@ GATEWAY = "demos-gateway-https"
 EDGE = "demos-edge-https"
 ADMIN_VERSION = "consultant-admin-v1"
 ADMIN_SECRET = "erpunity-administrator"
+REGISTRATION_VERSION = "consultant-registration-v1"
+REGISTRATION_SECRET = "erpunity-consultant-registration"
 
 
 def resource(kind, name, spec):
@@ -82,9 +84,10 @@ def allow(peer_field, peers, *ports):
             "ports": [{"port": port, "protocol": "TCP"} for port in ports]}
 
 
-def administrator_migration():
+def administrator_migration(registration=False):
+    version = REGISTRATION_VERSION if registration else ADMIN_VERSION
     container = {
-        "name": "migrate", "image": f"localhost/demos-pilot-dotnet:{ADMIN_VERSION}", "imagePullPolicy": "Never",
+        "name": "migrate", "image": f"localhost/demos-pilot-dotnet:{version}", "imagePullPolicy": "Never",
         "command": ["dotnet", "/pilot/Demos.Pilot.dll", "--migrate"],
         "env": [
             env("DEMOS_PILOT_CLUSTER", "1"), env("DEMOS_PILOT_CONSULTANT", "1"),
@@ -102,14 +105,16 @@ def administrator_migration():
                             "seccompProfile": {"type": "RuntimeDefault"}},
         "containers": [container],
     }
-    return resource("Job", "erpunity-administrator-schema-v1", {
+    job = "erpunity-registration-schema-v1" if registration else "erpunity-administrator-schema-v1"
+    return resource("Job", job, {
         "backoffLimit": 1, "activeDeadlineSeconds": 90,
         "template": {"metadata": {"labels": {"pilot-client": "dotnet"}}, "spec": pod},
     })
 
 
-def objects(domain=LAB, node_port=False, administrator=False):
+def objects(domain=LAB, node_port=False, administrator=False, registration=False):
     requested = domain == PORTAL_DOMAIN
+    administrator = administrator or registration
     if administrator and not requested:
         raise ValueError("Administrator configuration requires the exact ERPUnity HTTPS profile.")
     admin_variables = [
@@ -120,9 +125,16 @@ def objects(domain=LAB, node_port=False, administrator=False):
     dotnet = DOTNET.replace("consultant-https-v1", "consultant-portal-v1") if requested else DOTNET
     next_image = NEXT.replace("consultant-https-v1", "consultant-portal-v1") if requested else NEXT
     relay_image = next_image
+    registration_variables = [
+        reference("DemosRegistration__" + field, "secretKeyRef", REGISTRATION_SECRET, key, optional=True)
+        for field, key in (("Enabled", "enabled"), ("EmailDomain", "email-domain"), ("Smtp__Host", "smtp-host"),
+                           ("Smtp__Port", "smtp-port"), ("Smtp__From", "smtp-from"),
+                           ("Smtp__Username", "smtp-username"), ("Smtp__Password", "smtp-password"))
+    ] if registration else []
     if administrator:
-        dotnet = f"localhost/demos-pilot-dotnet:{ADMIN_VERSION}"
-        next_image = f"localhost/demos-pilot-next:{ADMIN_VERSION}"
+        version = REGISTRATION_VERSION if registration else ADMIN_VERSION
+        dotnet = f"localhost/demos-pilot-dotnet:{version}"
+        next_image = f"localhost/demos-pilot-next:{version}"
     tls_secret = "consultant-portal-tls" if requested else "consultant-lab-tls"
     dns = {"to": [{
         "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
@@ -137,6 +149,7 @@ def objects(domain=LAB, node_port=False, administrator=False):
             reference("DemosConsultant__PasswordB", "secretKeyRef", "consultant-runtime", "consultant-b-password"),
             reference("ConnectionStrings__Demos", "secretKeyRef", "consultant-runtime", "database-connection"),
             *admin_variables,
+            *registration_variables,
         ], domain, ["dotnet", "/pilot/Demos.Pilot.dll"]),
         *app(PORTAL, next_image, 1001, [3000], [
             api_url, env("HOSTNAME", "0.0.0.0"), env("PORT", "3000"), env("NEXT_TELEMETRY_DISABLED", "1"),
@@ -173,11 +186,15 @@ if __name__ == "__main__":
     profiles = parser.add_mutually_exclusive_group()
     profiles.add_argument("--administrator", action="store_true", help="use the administrator-capable images")
     profiles.add_argument("--administrator-migration", action="store_true", help="print only the schema Job")
+    profiles.add_argument("--registration", action="store_true", help="use the consultant registration images")
+    profiles.add_argument("--registration-migration", action="store_true", help="print only the registration schema Job")
     args = parser.parse_args()
-    if (args.administrator or args.administrator_migration) and args.hostname != PORTAL_DOMAIN:
-        parser.error("the administrator profile requires --hostname " + PORTAL_DOMAIN)
-    manifest = administrator_migration() if args.administrator_migration else {
+    if any((args.administrator, args.administrator_migration, args.registration, args.registration_migration)) and args.hostname != PORTAL_DOMAIN:
+        parser.error("the selected profile requires --hostname " + PORTAL_DOMAIN)
+    manifest = administrator_migration(registration=args.registration_migration) if (
+        args.administrator_migration or args.registration_migration
+    ) else {
         "apiVersion": "v1", "kind": "List",
-        "items": objects(args.hostname, args.node_port, administrator=args.administrator),
+        "items": objects(args.hostname, args.node_port, administrator=args.administrator, registration=args.registration),
     }
     print(json.dumps(manifest, indent=2))

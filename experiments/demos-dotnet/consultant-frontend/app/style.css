@@ -105,3 +105,5 @@ dd { margin: 0 }
 .admin-table table { border-collapse: collapse; width: 100%; text-align: left }
 .admin-table th, .admin-table td { border-bottom: 1px solid var(--line); padding: 12px }
 .admin-status { text-transform: capitalize }
+
+.review-actions { display: flex; flex-wrap: wrap; gap: 8px }

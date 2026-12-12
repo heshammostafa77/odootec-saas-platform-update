@@ -25,6 +25,7 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
     private readonly string accountKey = email.ToLowerInvariant();
 
     private sealed record Login(string? Email, string? Password, string? Code);
+    private sealed record Review(string? Decision);
 
     internal static AdministratorPortal? Configure(WebApplicationBuilder builder, IAdministratorSessionStore? sessions)
     {
@@ -119,7 +120,8 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
         return null;
     }
 
-    internal void Map(WebApplication app, Func<CancellationToken, Task<AdministratorDemo[]>> listDemos)
+    internal void Map(WebApplication app, Func<CancellationToken, Task<AdministratorDemo[]>> listDemos,
+        ConsultantAccounts? consultants = null)
     {
         var endpoints = app.MapGroup("/api/admin");
         endpoints.MapPost("/sign-in", async Task<IResult> (Login login, HttpContext context) =>
@@ -141,7 +143,22 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
         }).RequireRateLimiting(LoginPolicy);
 
         var authorized = endpoints.MapGroup("").RequireAuthorization(Role);
-        authorized.MapGet("/overview", async (CancellationToken ct) => new { email, demos = await listDemos(ct) });
+        authorized.MapGet("/overview", async (CancellationToken ct) => new {
+            email, demos = await listDemos(ct), registrationEnabled = consultants is not null
+        });
+        if (consultants is not null)
+        {
+            authorized.MapGet("/consultants", async (CancellationToken ct) =>
+                new { email, consultants = await consultants.ListAsync(ct) });
+            authorized.MapPost("/consultants/{id:guid}/decision", async Task<IResult> (
+                Guid id, Review review, HttpContext context, CancellationToken ct) =>
+            {
+                if (review.Decision is not ("approve" or "decline")) return Results.UnprocessableEntity();
+                var status = review.Decision == "approve" ? "active" : "declined";
+                var reviewer = context.User.FindFirstValue(ClaimTypes.Email)!;
+                return await consultants.ReviewAsync(id, status, reviewer, ct) ? Results.NoContent() : Results.Conflict();
+            });
+        }
         authorized.MapPost("/sign-out", async (HttpContext context) =>
         {
             if (Guid.TryParseExact(context.User.FindFirstValue(ClaimTypes.Sid), "N", out var session))

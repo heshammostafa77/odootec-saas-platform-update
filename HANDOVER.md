@@ -60,6 +60,13 @@ owner's first enrollment. The consultant flow continues on the public
 hostname. Both Linux worker-metrics tests passed unchanged on VM 131.
 See the [enrollment runbook](experiments/demos-dotnet/kubernetes/consultant/README.md#first-erpunity-administrator).
 
+The consultant onboarding candidate passed isolated Next.js, .NET and
+PostgreSQL verification with a test mailbox. It adds self-registration,
+verification, administrator review and consultant sign-in. Public
+activation needs an ERPUnity SMTP sender. New consultant demo provisioning
+needs capacity separate from the two fixed slots. See the
+[registration runbook](experiments/demos-dotnet/kubernetes/consultant/README.md#consultant-registration-and-approval-candidate).
+
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Pull `codex/proxmox-monitoring` and start with
