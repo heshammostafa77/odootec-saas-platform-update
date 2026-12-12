@@ -1,0 +1,26 @@
+#cloud-config
+preserve_hostname: true
+ssh_pwauth: false
+disable_root: true
+ssh_deletekeys: false
+package_update: false
+package_upgrade: false
+output: {all: '| tee -a /var/log/cloud-init-output.log'}
+runcmd:
+  - |
+    set -eu
+    seed=$(blkid -L cidata)
+    mkdir -p /mnt/demos-odoo-seed
+    mount -o ro "$seed" /mnt/demos-odoo-seed
+    install -m 0755 /mnt/demos-odoo-seed/deploy-offline-odoo /usr/local/sbin/deploy-demos-odoo-pilot
+    umount /mnt/demos-odoo-seed
+    /usr/local/sbin/deploy-demos-odoo-pilot >/var/log/demos-odoo-pilot.log 2>&1 && result=0 || result=$?
+    grep -E 'ODOO_PILOT_|Error from server|error:|Error:|timed out|failed' /var/log/demos-odoo-pilot.log | tail -20 >/dev/ttyS0 || true
+    if [ "$result" -eq 0 ]; then
+      echo ODOO_PILOT_STAGE=VERIFIED >/dev/ttyS0
+    else
+      /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n demos-odoo get pods >/dev/ttyS0 2>&1 || true
+      /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n demos-odoo logs odoo-test-0 -c initialize --tail=20 >/dev/ttyS0 2>&1 || true
+      echo ODOO_PILOT_STAGE=FAILED >/dev/ttyS0
+    fi
+    exit "$result"

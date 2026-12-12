@@ -85,6 +85,58 @@ three claims, two create requests and one synthetic instance. The terminal
 422 failed after one claim. Verification completed with the VM still running
 and no Proxmox network adapter.
 
+## Real Odoo 19 test slot
+
+The real engine owns one preconfigured StatefulSet, `demos-odoo/odoo-test`.
+The workload starts with zero replicas. A validated .NET Demos order atomically
+records its UUID and a request fingerprint as annotations and sets the desired
+replica count to one. Replaying that order returns the existing state and a
+second order gets HTTP 409. Readiness requires Kubernetes to observe the
+current StatefulSet generation and report a ready replica. The engine's
+service account can read and patch this one StatefulSet.
+
+The test uses the official Odoo 19 Community image, a separate PostgreSQL
+database, and persistent storage for the database and Odoo filestore. The
+initialization container creates `odoo_pilot` with a generated test login and
+without demo data. The web instance serves only that database. Access is by
+ClusterIP or a guest-loopback port-forward, with no ingress. The provisioning
+script removes the application's temporary PostgreSQL database-creation
+permission after verification.
+
+Build the pinned Linux amd64 image archives for offline import:
+
+```sh
+sh experiments/demos-dotnet/kubernetes/odoo/build-real-images.sh /tmp/demos-real-odoo-images
+```
+
+Build a NoCloud ISO labeled `cidata` using `odoo.tar`, `odoo-dotnet.tar`, the
+files in `kubernetes/odoo/` except the image build script, and the existing
+`vm/network-config`. Include a `workload.sha256` manifest covering those
+files. Attach it to VM 100 alone. The script uses the existing isolated
+Demos API, its PostgreSQL queue, and the already imported PostgreSQL image.
+It deploys the second engine, switches the pilot worker to it, and submits the
+fixed synthetic order through the .NET API. It generates credentials inside
+the guest and leaves them in Kubernetes Secrets. Results go to serial console
+0, and the detailed deployment log is `/var/log/demos-odoo-pilot.log`.
+
+Rerunning the same seed after a new instance ID keeps the Odoo StatefulSet
+and the existing order. Use the same pinned template and UUID for this slot.
+The verification checks replica count, the login form, authenticated Odoo
+session, engine replay, and rejection of a second order.
+
+Verified on VM 100 on 2026-12-12. The .NET order started one Odoo 19 pod
+from zero replicas. Odoo returned HTTP 200 for the login form and authenticated
+the generated test account against `odoo_pilot`. Replaying the order preserved
+the StatefulSet and a new order was rejected. The PostgreSQL app role no
+longer has database-creation rights. VM 100 still has no Proxmox NIC.
+
+Run the in-memory engine regression checks without a cluster:
+
+```sh
+dotnet restore experiments/demos-dotnet/engine-check/OdooEngine.Check.csproj --locked-mode
+dotnet run --project experiments/demos-dotnet/engine-check/OdooEngine.Check.csproj --no-restore
+```
+
 ## Demos migration sequence
 
 1. Establish the Node.js baseline in the same disconnected lab with a synthetic

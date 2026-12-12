@@ -9,10 +9,11 @@ if (args is ["--verify-engine-contract", var address])
 }
 
 var cluster = Environment.GetEnvironmentVariable("DEMOS_PILOT_CLUSTER") == "1";
-if (args is not [] && !(cluster && args is ["--worker" or "--migrate"]))
-    throw new ArgumentException("Worker and migration modes require DEMOS_PILOT_CLUSTER=1.");
+if (args is not [] && !(cluster && args is ["--worker" or "--migrate" or "--odoo-engine"]))
+    throw new ArgumentException("Worker, migration and Odoo engine modes require DEMOS_PILOT_CLUSTER=1.");
 
-await using var database = cluster ? NpgsqlDataSource.Create(
+var odooEngine = args is ["--odoo-engine"];
+await using var database = cluster && !odooEngine ? NpgsqlDataSource.Create(
     Environment.GetEnvironmentVariable("ConnectionStrings__Demos")
         ?? throw new InvalidOperationException("Missing pilot database connection.")) : null;
 var queue = database is null ? null : new DemoQueue(database);
@@ -46,6 +47,13 @@ builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 app.MapHealthChecks("/healthz");
+if (odooEngine)
+{
+    using var kubernetes = OdooEngine.CreateKubernetesClient();
+    OdooEngine.FromEnvironment(kubernetes).MapEndpoints(app);
+    await app.RunAsync();
+    return;
+}
 if (queue is not null)
 {
     app.MapPost("/api/pilot/demos", async Task<IResult> (PilotOrder order, CancellationToken ct) =>

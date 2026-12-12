@@ -20,6 +20,13 @@ a previous ready order after VM reboot, a lost-response worker restart
 with two create requests and one synthetic instance, and a terminal 422
 without retry. No actual Odoo workload was provisioned.
 
+The next pilot run provisioned exactly one real Odoo 19 Community instance
+via the .NET Demos API and worker in VM 100. The typed Odoo engine scaled the
+fixed `demos-odoo/odoo-test` slot from zero to one and recorded its order.
+The verification checked HTTP 200, successful login to `odoo_pilot`, no
+mutation on order replay, and rejection of another order. The workload and
+its database remain inside the no-NIC pilot VM.
+
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 
 - **PR 786 (`5c730e6`):** brings the Store up to the Demos portal: at most 3 password reset mails per account per hour

@@ -7,26 +7,28 @@ namespace Demos.Pilot;
 internal sealed class DemoWorker(DemoQueue queue, ILogger<DemoWorker> logger) : BackgroundService
 {
     private const string FakeEngine = "http://fake-engine.demos-pilot.svc.cluster.local:8080/";
-    private readonly string token = ReadToken();
+    private const string OdooEngine = "http://odoo-engine.demos-pilot.svc.cluster.local:8080/";
+    private readonly (Uri Address, string Token) engineConfig = ReadConfig();
 
-    private static string ReadToken()
+    private static (Uri, string) ReadConfig()
     {
         var token = Environment.GetEnvironmentVariable("DemosEngine__Token");
-        if (Environment.GetEnvironmentVariable("DemosEngine__BaseUrl") != FakeEngine ||
+        var address = Environment.GetEnvironmentVariable("DemosEngine__BaseUrl");
+        if (address is not (FakeEngine or OdooEngine) ||
             string.IsNullOrWhiteSpace(token))
-            throw new InvalidOperationException("The pilot requires its isolated fake engine and token.");
+            throw new InvalidOperationException("The pilot requires an isolated pilot engine and token.");
 
-        return token;
+        return (new Uri(address), token);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false })
         {
-            BaseAddress = new Uri(FakeEngine),
+            BaseAddress = engineConfig.Address,
             MaxResponseContentBufferSize = 16 * 1024
         };
-        var engine = new DemoEngineClient(http, token);
+        var engine = new DemoEngineClient(http, engineConfig.Token);
         while (!stoppingToken.IsCancellationRequested)
         {
             try

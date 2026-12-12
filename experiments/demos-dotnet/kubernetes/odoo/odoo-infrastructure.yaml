@@ -1,0 +1,142 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: odoo-postgres
+  namespace: demos-odoo
+spec:
+  clusterIP: None
+  selector:
+    app: odoo-postgres
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: odoo-postgres
+  namespace: demos-odoo
+spec:
+  serviceName: odoo-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: odoo-postgres
+  template:
+    metadata:
+      labels:
+        app: odoo-postgres
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: postgres
+          image: localhost/demos-pilot-postgres:17.12-v1
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          env:
+            - {name: POSTGRES_DB, value: postgres}
+            - {name: POSTGRES_USER, value: pilotdb_admin}
+            - {name: POSTGRES_INITDB_ARGS, value: "--auth-host=scram-sha-256"}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: odoo-test-runtime, key: postgres-admin}
+            - name: ODOO_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: odoo-test-runtime, key: database-password}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports:
+            - {containerPort: 5432}
+          readinessProbe:
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, pilotdb_admin, -d, postgres]
+            periodSeconds: 3
+          resources:
+            requests: {cpu: 150m, memory: 128Mi}
+            limits: {cpu: "1", memory: 768Mi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: db-init, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+      volumes:
+        - name: db-init
+          configMap: {name: odoo-test-db-init}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        storageClassName: local-path
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: 4Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: odoo-test
+  namespace: demos-odoo
+spec:
+  selector:
+    app: odoo-test
+  ports:
+    - {port: 8069}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: demos-odoo
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: odoo-postgres-from-app
+  namespace: demos-odoo
+spec:
+  podSelector:
+    matchLabels:
+      app: odoo-postgres
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: odoo-test
+      ports:
+        - {port: 5432, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: odoo-to-database-and-dns
+  namespace: demos-odoo
+spec:
+  podSelector:
+    matchLabels:
+      app: odoo-test
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: odoo-postgres
+      ports:
+        - {port: 5432, protocol: TCP}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
