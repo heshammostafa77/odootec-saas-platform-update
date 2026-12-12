@@ -41,6 +41,16 @@ internal sealed partial class DemoQueue
         if (await gate.ExecuteScalarAsync(ct) is not string creation) return (false, null);
         if (creation != "ready") return (true, null);
 
+        if (registeredExpiry is not null)
+        {
+            await using var expiryGate = new NpgsqlCommand("""
+                SELECT 1 FROM pilot_expiry WHERE demo_id = $1
+                    AND (phase <> 'waiting' OR expires_at <= clock_timestamp())
+                """, connection, transaction);
+            expiryGate.Parameters.AddWithValue(id);
+            if (await expiryGate.ExecuteScalarAsync(ct) is not null) return (true, null);
+        }
+
         // A fresh statement after the row lock sees any preceding admission.
         // After an uncertain failure only retry the same desired state with a new key.
         await using var insert = new NpgsqlCommand("""

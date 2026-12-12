@@ -59,7 +59,8 @@ if (database is not null && (expiryFixture || browser || nextPortal || consultan
     if (!Equals(await check.ExecuteScalarAsync(), consultant ? "demos_consultant" : nextPortal ? "demos_next" : browser ? "demos_browser" : "demos_expiry"))
         throw new InvalidOperationException("Unexpected pilot database.");
 }
-var queue = database is null ? null : new DemoQueue(database, expiryFixture, consultant);
+var registeredExpiry = ConsultantCapacity.ExpiryPolicy();
+var queue = database is null ? null : new DemoQueue(database, expiryFixture, consultant, registeredExpiry);
 
 if (args is ["--migrate"])
 {
@@ -72,7 +73,7 @@ if (args is ["--worker"])
     var host = Host.CreateApplicationBuilder();
     host.Services.AddSingleton(queue!);
     host.Services.AddHostedService<DemoWorker>();
-    if (expiryFixture) host.Services.AddHostedService<ExpiryWorker>();
+    if (expiryFixture || registeredExpiry is not null) host.Services.AddHostedService<ExpiryWorker>();
     await host.Build().RunAsync();
     return;
 }

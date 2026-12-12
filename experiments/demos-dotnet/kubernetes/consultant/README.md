@@ -300,7 +300,7 @@ The isolated .NET and Next.js work uses the following order.
 | --- | --- | --- |
 | Accounts | Verified signup, review, profile editing, password reset and MFA | Verified signup and review passed privately; administrator MFA is in place. Profile editing, reset and consultant MFA are pending. |
 | Request and access | Templates, company, language, address and per-account and global limits. Consultants can open, copy or reset Odoo credentials. | One pinned Odoo template, one demo per owner, a two-slot preview pool and owner-only browser launch. The request form, settings and credential workflows are pending. |
-| Demo lifecycle | An expiry warning, automatic suspension, a grace period before removal, and extensions that can restart a stopped demo | The private overview provides MFA-protected suspend and resume for the two additional slots. Scheduled expiry, extensions and real Odoo cleanup need a dedicated integration. |
+| Demo lifecycle | An expiry warning, automatic suspension, a grace period before removal, and extensions that can restart a stopped demo | The private preview provides MFA-protected suspend and resume, automatic expiry and grace cleanup on real Odoo, and one owner extension before expiry. Warning emails, configurable lifetime and restart by administrative extension remain pending. |
 | Administration | Consultant management, CSV export, admin invitations, demo logs and retry, template sources and testing, settings and activity | Private approval and demo overview. Remaining tools stay with the current portal. |
 
 A suspended preview demo keeps its database and filestore. The owner sees
@@ -327,3 +327,28 @@ false 404 as deletion proof, one removal after grace and two absent reads.
 The unscheduled control retained its files. This fixture did not delete
 an Odoo database or filestore. The public ERPUnity deployments did not
 receive this preview.
+
+
+### Real Odoo expiry preview
+
+Add `--expiry-preview` to both capacity render commands to enable the
+disposable real Odoo expiry fixture. It starts the countdown when an order
+becomes Ready. The fixture uses a 90-second lifetime and 30 seconds of
+grace after confirmed suspension. The owner can extend a running demo once
+by one to five days. These are preview settings and are independent of
+the current portal policy.
+
+Only the expiry engine in `erpunity-consultant-capacity` can remove the
+two named database StatefulSets and four named PVCs. Cleanup requires a
+labelled disposable resource, the matching order and host, and a confirmed
+zero-replica Odoo state. The engine fences the suspended order before
+removal and keeps its StatefulSet as the retired slot record. The worker
+records deletion after two absent observations. The retired slot is
+unavailable for reuse in this preview.
+
+Chrome verified that two approved consultants could launch separate real
+Odoo demos. A test contact and attachment survived the target's grace
+period. After grace, both PVCs and their backing PVs disappeared. The
+extended control stayed Ready with its contact and the same volumes.
+Foreign and repeat extension attempts were rejected. Public signup and
+the existing Odoo A and B workloads were unaffected.

@@ -13,9 +13,10 @@ internal sealed record PilotOrder(Guid Id, string Template, string Label)
 
 internal sealed record DemoState(Guid Id, string Status, int Attempts, string? Host);
 internal sealed record Claim(DemoOrder Order, string Status, int Attempt);
-internal sealed record RegisteredDemo(string Owner, DemoState State, string? LifecycleAction);
+internal sealed record RegisteredDemo(string Owner, DemoState State, string? LifecycleAction, DateTime? ExpiresAt, bool CanExtend);
 
-internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture = false, bool consultant = false)
+internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture = false, bool consultant = false,
+    RegisteredExpiryPolicy? registeredExpiry = null)
 {
     private static string ConsultantSchema => $"""
         ALTER TABLE pilot_demos ADD COLUMN IF NOT EXISTS owner_email text NOT NULL;
@@ -47,7 +48,7 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
             );
             CREATE INDEX IF NOT EXISTS pilot_due ON pilot_demos (due_at, id)
                 WHERE status IN ('queued','provisioning');
-            """ + "\n" + LifecycleSchema + (consultant ? "\n" + ConsultantSchema : "") + (expiryFixture ? "\n" + ExpirySchema : ""), connection, transaction);
+            """ + "\n" + LifecycleSchema + (consultant ? "\n" + ConsultantSchema : "") + (expiryFixture || consultant ? "\n" + ExpirySchema : ""), connection, transaction);
         await cmd.ExecuteNonQueryAsync();
         await transaction.CommitAsync();
     }
@@ -102,11 +103,18 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
     {
         await using var cmd = db.CreateCommand("""
             SELECT d.owner_email, d.id,
-                CASE WHEN l.status IN ('queued','verifying')
-                    THEN CASE l.action WHEN 'suspend' THEN 'suspending' ELSE 'resuming' END
-                    ELSE coalesce(l.status, d.status) END,
-                d.attempts, d.host, l.action
+                CASE
+                    WHEN e.phase IN ('verifying-removal','confirming-removal') THEN 'removing'
+                    WHEN e.phase <> 'waiting' THEN e.phase
+                    WHEN l.status IN ('queued','verifying')
+                        THEN CASE l.action WHEN 'suspend' THEN 'suspending' ELSE 'resuming' END
+                    ELSE coalesce(l.status, d.status)
+                END,
+                d.attempts, d.host, l.action, e.expires_at,
+                coalesce(e.phase = 'waiting' AND e.extensions_used = 0
+                         AND e.expires_at > statement_timestamp() AND coalesce(l.status,d.status) = 'ready', false)
             FROM pilot_demos d
+            LEFT JOIN pilot_expiry e ON e.demo_id = d.id
             LEFT JOIN LATERAL (
                 SELECT action, status FROM pilot_lifecycle
                 WHERE demo_id = d.id ORDER BY sequence_id DESC LIMIT 1
@@ -121,7 +129,8 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
         await using var row = await cmd.ExecuteReaderAsync(ct);
         while (await row.ReadAsync(ct))
             result.Add(new(row.GetString(0), new(row.GetGuid(1), row.GetString(2), row.GetInt32(3),
-                row.IsDBNull(4) ? null : row.GetString(4)), row.IsDBNull(5) ? null : row.GetString(5)));
+                row.IsDBNull(4) ? null : row.GetString(4)), row.IsDBNull(5) ? null : row.GetString(5),
+                row.IsDBNull(6) ? null : row.GetDateTime(6), row.GetBoolean(7)));
         return result.ToArray();
     }
 
@@ -198,16 +207,30 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
     // Each claim increments attempts atomically. Late replies cannot overwrite a newer claim.
     public async Task FinishAsync(Claim claim, string status, string? host, int delaySeconds, CancellationToken ct)
     {
-        await using var cmd = db.CreateCommand("""
+        const string update = """
             UPDATE pilot_demos SET status = $3, host = $4, due_at = now() + make_interval(secs => $5)
             WHERE id = $1 AND attempts = $2 AND due_at > clock_timestamp() AND status = $6
-            """);
+            """;
+        var schedule = registeredExpiry is not null && status == "ready" &&
+            ConsultantCapacity.RegisteredSlot(claim.Order.Id) is not null;
+        await using var cmd = db.CreateCommand(schedule ? $"""
+            WITH ready AS ({update} RETURNING id)
+            INSERT INTO pilot_expiry (demo_id, expires_after_seconds, grace_seconds, expires_at, due_at)
+            SELECT id, $7, $8, deadline, deadline FROM ready
+            CROSS JOIN (SELECT statement_timestamp() + make_interval(secs => $7::integer) AS deadline) t
+            ON CONFLICT (demo_id) DO NOTHING
+            """ : update);
         cmd.Parameters.AddWithValue(claim.Order.Id);
         cmd.Parameters.AddWithValue(claim.Attempt);
         cmd.Parameters.AddWithValue(status);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)host ?? DBNull.Value);
         cmd.Parameters.AddWithValue(delaySeconds);
         cmd.Parameters.AddWithValue(claim.Status);
+        if (schedule)
+        {
+            cmd.Parameters.AddWithValue(registeredExpiry!.LifetimeSeconds);
+            cmd.Parameters.AddWithValue(registeredExpiry.GraceSeconds);
+        }
         await cmd.ExecuteNonQueryAsync(ct);
     }
 }

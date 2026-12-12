@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
 
 namespace Demos.Pilot;
 
@@ -9,7 +10,10 @@ internal static class ConsultantPortal
     private const string Cookie = "demos_consultant";
     private sealed record Login(string? Email, string? Password);
     private sealed record Account(string Email, byte[] PasswordHash, PilotOrder Order, string Slot, string Host, int Port);
-    private sealed record OrderView(Guid Id, string Status);
+    private sealed record ExtensionRequest(int Days);
+    private sealed record OrderView(Guid Id, string Status,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTime? ExpiresAt = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanExtend = false);
     private static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
 
     internal static void Map(WebApplication app, Func<string, Guid, CancellationToken, Task<DemoState?>> find,
@@ -75,16 +79,17 @@ internal static class ConsultantPortal
         static OrderView View(DemoState state, string expectedHost) => new(state.Id, state.Status switch
         {
             "queued" or "provisioning" => state.Status,
-            "ready" or "suspending" or "suspended" or "resuming" or "failed"
+            "ready" or "suspending" or "suspended" or "resuming" or "removing" or "deleted" or "failed"
                 when state.Host == expectedHost => state.Status,
             _ => "unavailable"
         });
 
         async Task<(OrderView? Order, string? Slot)> RegisteredOrder(string email, CancellationToken ct)
         {
-            if (capacity && (await queue!.ListRegisteredAsync(email, ct)).SingleOrDefault() is { State: var state } &&
-                ConsultantCapacity.RegisteredSlot(state.Id) is { } slot)
-                return (View(state, slot.Host(clusterNamespace)), slot.Name);
+            if (capacity && (await queue!.ListRegisteredAsync(email, ct)).SingleOrDefault() is { } demo &&
+                ConsultantCapacity.RegisteredSlot(demo.State.Id) is { } slot)
+                return (View(demo.State, slot.Host(clusterNamespace)) with
+                    { ExpiresAt = demo.ExpiresAt, CanExtend = demo.CanExtend }, slot.Name);
             return (null, null);
         }
 
@@ -125,7 +130,7 @@ internal static class ConsultantPortal
                     {
                         var slot = ConsultantCapacity.RegisteredSlot(demo.State.Id)!;
                         var view = View(demo.State, slot.Host(clusterNamespace));
-                        var action = view.Status switch
+                        var action = demo.ExpiresAt is DateTime deadline && deadline <= DateTime.UtcNow ? null : view.Status switch
                         {
                             "ready" => "suspend",
                             "suspended" => "resume",
@@ -224,6 +229,20 @@ internal static class ConsultantPortal
             if (session.Email is null) return Results.Unauthorized();
             return session.Order is { } order && order.Id == id ? Results.Ok(order) : Results.NotFound();
         });
+        if (capacity)
+        {
+            app.MapPost(detail + "/extend", async Task<IResult> (
+                Guid id, ExtensionRequest request, HttpRequest http, CancellationToken ct) =>
+            {
+                if (await Registered(http, ct) is not { } owner) return Results.Unauthorized();
+                var (order, _) = await RegisteredOrder(owner, ct);
+                if (order?.Id != id) return Results.NotFound();
+                if (request.Days is < 1 or > 5) return Results.BadRequest();
+                return await queue!.ExtendRegisteredExpiryAsync(owner, id, request.Days, ct) is { } expiresAt
+                    ? Results.Ok(new { expiresAt })
+                    : Results.Conflict(new { error = "This demo has no extension available." });
+            });
+        }
         app.MapGet(detail + "/launch", async Task<IResult> (Guid id, HttpRequest request, CancellationToken ct) =>
         {
             var session = await Session(request, ct);

@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from render import HERE, render
+from render import HERE, render, render_capacity
 from render_https import (API, CAPACITY_NAMESPACE, EDGE, GATEWAY, PORTAL, PORTAL_DOMAIN,
                           administrator_migration, capacity_preview, objects)
 
@@ -69,6 +69,22 @@ class ConsultantRenderTest(unittest.TestCase):
         self.assertEqual({peer["podSelector"]["matchLabels"]["app"]
                           for peer in policies["https-gateway-egress"]["egress"][1]["to"]}, {"odoo-c", "odoo-d"})
         self.assertNotIn("https-edge-hmlab2-ingress", policies)
+
+    def test_expiry_is_only_enabled_for_the_disposable_capacity_profile(self):
+        stage = self.stage.parent / "expiry"
+        render_capacity(stage, expiry=True)
+        engine = (stage / "engine.yaml").read_text()
+        odoo = (stage / "odoo.yaml").read_text()
+        self.assertIn("demos.odootec.com/disposable", odoo)
+        self.assertEqual(odoo.count('demos.odootec.com/disposable: "true"'), 8)
+        self.assertIn("resourceNames: [odoo-c-postgres, odoo-d-postgres]", engine)
+        self.assertIn("resourceNames: [filestore-odoo-c-0, filestore-odoo-d-0, data-odoo-c-postgres-0, data-odoo-d-postgres-0]", engine)
+        self.assertNotIn("resourceNames: [odoo-a", engine)
+        self.assertEqual(engine.count("verbs: [get, delete]"), 2)
+        self.assertIn("DemosEngine__RegisteredExpiry", (stage / "worker.yaml").read_text())
+        self.assertNotIn("DemosEngine__RegisteredExpiry", self.read("engine.yaml"))
+        self.assertNotIn("DemosEngine__RegisteredExpiry", str(capacity_preview()))
+        self.assertIn("DemosEngine__RegisteredExpiry", str(capacity_preview(expiry=True)))
 
     def test_administrator_schema_job_has_only_database_credentials(self):
         job = administrator_migration()

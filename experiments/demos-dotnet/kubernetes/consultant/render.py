@@ -5,7 +5,7 @@ import runpy
 import shutil
 import tempfile
 
-from render_https import CAPACITY_DOTNET_VERSION, CAPACITY_NAMESPACE
+from render_https import CAPACITY_DOTNET_VERSION, CAPACITY_NAMESPACE, expiry_preview_settings
 
 HERE = Path(__file__).resolve().parent
 NEXT = runpy.run_path(str(HERE.parent / "next" / "render.py"))
@@ -77,7 +77,7 @@ def render(directory):
         shutil.copytree(stage, directory)
 
 
-def render_capacity(directory):
+def render_capacity(directory, expiry=False):
     """Render the isolated queue, worker, engine and two additional slots."""
     def scope(text):
         return text.replace("demos-consultant", CAPACITY_NAMESPACE)
@@ -92,13 +92,29 @@ def render_capacity(directory):
         return text.replace("localhost/demos-pilot-dotnet:consultant-v1",
                             f"localhost/demos-pilot-dotnet:{CAPACITY_DOTNET_VERSION}")
 
+    def with_expiry(text):
+        settings = "\n".join(f'            - {{name: {item["name"]}, value: "{item["value"]}"}}'
+                             for item in expiry_preview_settings())
+        return replace_once(text, "          env:\n", "          env:\n" + settings + "\n")
+
     with tempfile.TemporaryDirectory() as temp:
         stage = Path(temp) / "stage"
         render(stage)
         directory.mkdir()
         for filename in ("namespace.yaml", "queue.yaml", "db-init.sh", "odoo-template.txt"):
             (directory / filename).write_text(scope((stage / filename).read_text()))
-        (directory / "odoo.yaml").write_text(capacity_slots(scope((stage / "odoo.yaml").read_text())))
+        odoo = capacity_slots(scope((stage / "odoo.yaml").read_text()))
+        if expiry:
+            marked = []
+            for doc in odoo.split("\n---\n"):
+                if "kind: StatefulSet\n" in doc:
+                    doc = replace_once(doc, "metadata:\n  name:",
+                                       'metadata:\n  labels: {demos.odootec.com/disposable: "true"}\n  name:')
+                    doc = replace_once(doc, "    - metadata:\n        name:",
+                                       '    - metadata:\n        labels: {demos.odootec.com/disposable: "true"}\n        name:')
+                marked.append(doc)
+            odoo = "\n---\n".join(marked)
+        (directory / "odoo.yaml").write_text(odoo)
         for previous, added in zip(SLOTS, ("c", "d")):
             (directory / f"odoo-{added}.py").write_text(
                 capacity_slots(scope((stage / f"odoo-{previous}.py").read_text())))
@@ -111,18 +127,40 @@ def render_capacity(directory):
                               '            - {name: DEMOS_PILOT_CONSULTANT, value: "1"}\n'
                               '            - {name: DemosEngine__RegisteredCapacity, value: "1"}\n'
                               f'            - {{name: DemosEngine__ConsultantNamespace, value: {CAPACITY_NAMESPACE}}}')
-        (directory / "engine.yaml").write_text(engine)
+        if expiry:
+            extra_rules = """
+  - apiGroups: [apps]
+    resources: [statefulsets]
+    resourceNames: [odoo-c-postgres, odoo-d-postgres]
+    verbs: [get, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    resourceNames: [odoo-c-0, odoo-d-0, odoo-c-postgres-0, odoo-d-postgres-0]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    resourceNames: [filestore-odoo-c-0, filestore-odoo-d-0, data-odoo-c-postgres-0, data-odoo-d-postgres-0]
+    verbs: [get, delete]""".rstrip()
+            engine = replace_once(engine, "    verbs: [get, patch]", "    verbs: [get, patch]" + extra_rules)
+        (directory / "engine.yaml").write_text(with_expiry(engine) if expiry else engine)
         worker = dotnet_image(scope((stage / "dotnet.yaml").read_text().rsplit("\n---\n", 1)[-1]))
         worker = replace_once(worker, '            - name: DemosEngine__BaseUrl',
                               f'            - {{name: DemosEngine__ConsultantNamespace, value: {CAPACITY_NAMESPACE}}}\n'
                               '            - name: DemosEngine__BaseUrl')
-        (directory / "worker.yaml").write_text(worker)
-        (directory / "migration.yaml").write_text(dotnet_image(scope((stage / "migration.yaml").read_text())))
+        (directory / "worker.yaml").write_text(with_expiry(worker) if expiry else worker)
+        migration = dotnet_image(scope((stage / "migration.yaml").read_text()))
+        (directory / "migration.yaml").write_text(migration)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="new directory outside the repository")
     parser.add_argument("--capacity-preview", action="store_true", help="render the private capacity fixture")
+    parser.add_argument("--expiry-preview", action="store_true", help="enable expiry only for the disposable capacity fixture")
     args = parser.parse_args()
-    (render_capacity if args.capacity_preview else render)(args.directory)
+    if args.expiry_preview and not args.capacity_preview:
+        parser.error("expiry requires --capacity-preview")
+    if args.capacity_preview:
+        render_capacity(args.directory, expiry=args.expiry_preview)
+    else:
+        render(args.directory)

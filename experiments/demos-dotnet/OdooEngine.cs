@@ -9,8 +9,8 @@ using System.Text.Json.Serialization;
 namespace Demos.Pilot;
 
 // Each preconfigured StatefulSet is both the capacity limit and the durable order record.
-internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, string template, string bearer, bool browser = false, bool nextPortal = false, bool consultant = false,
-    string consultantNamespace = "demos-consultant", bool registeredCapacity = false)
+internal sealed partial class OdooEngine(HttpClient kubernetes, Func<string> readToken, string template, string bearer, bool browser = false, bool nextPortal = false, bool consultant = false,
+    string consultantNamespace = "demos-consultant", bool registeredCapacity = false, bool disposableExpiry = false)
 {
     private const string ServiceAccount = "/var/run/secrets/kubernetes.io/serviceaccount/";
     internal static readonly Guid ConsultantAId = new("81fa07d0-1cd0-49ec-a008-b93d4b5d1b90");
@@ -70,7 +70,7 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
             Environment.GetEnvironmentVariable("DEMOS_PILOT_BROWSER") == "1",
             Environment.GetEnvironmentVariable("DEMOS_PILOT_NEXT") == "1",
             Environment.GetEnvironmentVariable("DEMOS_PILOT_CONSULTANT") == "1",
-            ConsultantCapacity.Namespace(), ConsultantCapacity.Enabled);
+            ConsultantCapacity.Namespace(), ConsultantCapacity.Enabled, ConsultantCapacity.ExpiryPolicy() is not null);
     }
 
     public void MapEndpoints(WebApplication app)
@@ -78,6 +78,7 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
         app.MapPost(Managed, CreateAsync);
         app.MapPost(Managed + "/managed-{id}/lifecycle", LifecycleAsync);
         app.MapGet(Managed + "/managed-{id}", GetAsync);
+        if (PreviewRemovalEnabled) app.MapPost(Managed + "/managed-{id}/remove", RemoveDisposableAsync);
     }
 
     private static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
@@ -159,6 +160,9 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
                 var annotations = state.Metadata.Annotations;
                 var owner = annotations?.GetValueOrDefault(Owner);
                 var fingerprint = annotations?.GetValueOrDefault(Digest);
+                var cleanup = annotations?.GetValueOrDefault(Cleanup);
+                if (cleanup == "completed") return Results.NotFound();
+                if (cleanup is not null && (target is not null || digest is not null)) return Results.Conflict();
                 var version = state.Metadata.ResourceVersion;
                 var replicas = target ?? 1;
                 object patch;
@@ -236,7 +240,8 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
     private sealed record Order(Guid Id, string Template, string Company, string CustomerEmail,
         string OdooSubdomain, int Term, int Seats);
     private sealed record StatefulSet(Metadata Metadata, Spec Spec, Status? Status);
-    private sealed record Metadata(string ResourceVersion, long Generation, Dictionary<string, string>? Annotations);
+    private sealed record Metadata(string ResourceVersion, long Generation, Dictionary<string, string>? Annotations,
+        Dictionary<string, string>? Labels);
     private sealed record Spec(int? Replicas);
     private sealed record Status(long ObservedGeneration, int? Replicas, int ReadyReplicas);
 }

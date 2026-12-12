@@ -16,8 +16,8 @@ internal sealed partial class DemoQueue
                 'waiting','suspending','suspended','removing','verifying-removal',
                 'confirming-removal','deleted','failed')),
             attempts integer NOT NULL DEFAULT 0,
-            expires_after_seconds integer NOT NULL CHECK (expires_after_seconds BETWEEN 1 AND 86400),
-            grace_seconds integer NOT NULL CHECK (grace_seconds BETWEEN 1 AND 86400),
+            expires_after_seconds integer NOT NULL CHECK (expires_after_seconds BETWEEN 1 AND 5184000),
+            grace_seconds integer NOT NULL CHECK (grace_seconds BETWEEN 1 AND 2592000),
             expires_at timestamptz NOT NULL,
             suspended_at timestamptz,
             delete_after timestamptz,
@@ -27,6 +27,13 @@ internal sealed partial class DemoQueue
             CHECK (phase IN ('waiting','suspending','failed') OR
                 (suspended_at IS NOT NULL AND delete_after IS NOT NULL))
         );
+        ALTER TABLE pilot_expiry ADD COLUMN IF NOT EXISTS extensions_used integer NOT NULL DEFAULT 0;
+        ALTER TABLE pilot_expiry DROP CONSTRAINT IF EXISTS pilot_expiry_expires_after_seconds_check;
+        ALTER TABLE pilot_expiry ADD CONSTRAINT pilot_expiry_expires_after_seconds_check
+            CHECK (expires_after_seconds BETWEEN 1 AND 5184000);
+        ALTER TABLE pilot_expiry DROP CONSTRAINT IF EXISTS pilot_expiry_grace_seconds_check;
+        ALTER TABLE pilot_expiry ADD CONSTRAINT pilot_expiry_grace_seconds_check
+            CHECK (grace_seconds BETWEEN 1 AND 2592000);
         CREATE INDEX IF NOT EXISTS pilot_expiry_due ON pilot_expiry (due_at, demo_id)
             WHERE phase NOT IN ('deleted','failed');
         """;
@@ -78,6 +85,26 @@ internal sealed partial class DemoQueue
             : null;
     }
 
+    public async Task<DateTime?> ExtendRegisteredExpiryAsync(string owner, Guid id, int days, CancellationToken ct)
+    {
+        if (registeredExpiry is null || ConsultantCapacity.RegisteredSlot(id) is null || days is < 1 or > 5)
+            return null;
+        await using var cmd = db.CreateCommand("""
+            UPDATE pilot_expiry e SET expires_at = e.expires_at + make_interval(days => $3),
+                due_at = e.expires_at + make_interval(days => $3), extensions_used = e.extensions_used + 1
+            FROM pilot_demos d
+            WHERE d.id = e.demo_id AND d.id = $1 AND d.owner_email = $2 AND d.status = 'ready'
+                AND e.phase = 'waiting' AND e.expires_at > clock_timestamp() AND e.extensions_used = 0
+                AND coalesce((SELECT l.status FROM pilot_lifecycle l WHERE l.demo_id = d.id
+                    ORDER BY l.sequence_id DESC LIMIT 1), 'ready') = 'ready'
+            RETURNING e.expires_at
+            """);
+        cmd.Parameters.AddWithValue(id);
+        cmd.Parameters.AddWithValue(owner);
+        cmd.Parameters.AddWithValue(days);
+        return await cmd.ExecuteScalarAsync(ct) is DateTime due ? due : null;
+    }
+
     public async Task<ExpiryClaim?> ClaimExpiryAsync(CancellationToken ct)
     {
         await using var cmd = db.CreateCommand("""
@@ -85,15 +112,21 @@ internal sealed partial class DemoQueue
                 SELECT e.demo_id, d.host FROM pilot_expiry e JOIN pilot_demos d ON d.id = e.demo_id
                 WHERE e.phase NOT IN ('deleted','failed') AND e.due_at <= now()
                   AND e.expires_at <= now() AND (e.delete_after IS NULL OR e.delete_after <= now())
-                  AND d.status = 'ready' AND d.template ~ '^demo:expiry-pilot@[a-f0-9]{40}$'
-                  AND NOT EXISTS (SELECT FROM pilot_lifecycle WHERE demo_id = d.id)
-                ORDER BY e.due_at, e.demo_id LIMIT 1 FOR UPDATE OF e SKIP LOCKED
+                  AND d.status = 'ready'
+                  AND (CASE WHEN $1 THEN d.id IN ($2, $3) AND NOT EXISTS
+                       (SELECT FROM pilot_lifecycle WHERE demo_id = d.id AND status IN ('queued','verifying'))
+                       ELSE d.template ~ '^demo:expiry-pilot@[a-f0-9]{40}$'
+                       AND NOT EXISTS (SELECT FROM pilot_lifecycle WHERE demo_id = d.id) END)
+                ORDER BY e.due_at, e.demo_id LIMIT 1 FOR UPDATE OF e, d SKIP LOCKED
             )
             UPDATE pilot_expiry e SET attempts = attempts + 1, due_at = clock_timestamp() + interval '15 seconds',
                 phase = CASE WHEN phase = 'suspended' THEN 'removing' ELSE phase END
             FROM candidate c WHERE e.demo_id = c.demo_id
             RETURNING e.demo_id, e.phase, c.host, e.attempts
             """);
+        cmd.Parameters.AddWithValue(registeredExpiry is not null);
+        cmd.Parameters.AddWithValue(ConsultantCapacity.Registered[0].OrderId);
+        cmd.Parameters.AddWithValue(ConsultantCapacity.Registered[1].OrderId);
         await using var row = await cmd.ExecuteReaderAsync(ct);
         return await row.ReadAsync(ct)
             ? new(row.GetGuid(0), row.GetString(1), row.GetString(2), row.GetInt32(3)) : null;

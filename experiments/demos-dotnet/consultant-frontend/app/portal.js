@@ -9,6 +9,8 @@ const statuses = {
   suspending: 'Suspending',
   suspended: 'Suspended',
   resuming: 'Resuming',
+  removing: 'Cleaning up',
+  deleted: 'Expired and removed',
   failed: 'Lifecycle action failed'
 }
 
@@ -23,14 +25,14 @@ function Status({ value }) {
 export default function Portal({ session, order, registrationEnabled }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const pending = ['queued', 'provisioning', 'suspending', 'resuming'].includes(order?.status ?? session?.status)
+  const pending = ['queued', 'provisioning', 'suspending', 'resuming', 'removing'].includes(order?.status ?? session?.status)
   useEffect(() => {
     if (!pending || busy || error) return
     const timer = setTimeout(() => location.reload(), 4000)
     return () => clearTimeout(timer)
   }, [pending, busy, error])
 
-  async function submit(action, data) {
+  async function submit(action, data, destination = '/') {
     setBusy(true)
     setError('')
     try {
@@ -40,9 +42,9 @@ export default function Portal({ session, order, registrationEnabled }) {
         body: data && JSON.stringify(data)
       })
       if (response.ok || (response.status === 401 && action !== 'login'))
-        return location.replace('/')
+        return location.replace(destination)
       const result = [403, 409].includes(response.status) ? await response.json().catch(() => null) : null
-      if (response.status === 409 && !result?.error) return location.replace('/')
+      if (response.status === 409 && !result?.error) return location.replace(destination)
       setError(result?.error ?? (result?.status === 'pending' ? 'Your account is waiting for administrator approval.' :
         result?.status === 'unverified' ? 'Verify your work email before signing in.' :
         result?.status === 'declined' ? 'Your access request was declined.' :
@@ -98,7 +100,17 @@ export default function Portal({ session, order, registrationEnabled }) {
           <dl>
             <dt>Order ID</dt><dd className="id">{order.id}</dd>
             <dt>Status</dt><dd><Status value={order.status} /></dd>
+            {order.expiresAt && <><dt>Expiry</dt>
+              <dd><time dateTime={order.expiresAt}>{order.expiresAt.slice(0, 16).replace('T', ' ')} UTC</time></dd></>}
           </dl>
+          {order.canExtend && <form onSubmit={event => {
+            event.preventDefault()
+            const days = Number(new FormData(event.currentTarget).get('days'))
+            submit('orders/' + order.id + '/extend', { days }, '/orders/' + order.id)
+          }}>
+            <label>Extension days<input name="days" type="number" min="1" max="5" defaultValue="1" required /></label>
+            <button type="submit" disabled={busy}>Extend demo</button>
+          </form>}
           {order.status === 'ready' && <>
             <p>Use your Odoo credentials to sign in.</p>
             <a id="launch" href={'/api/orders/' + order.id + '/launch'} target="_blank" rel="noopener">Open Odoo ↗</a>

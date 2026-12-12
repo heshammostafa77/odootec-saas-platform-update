@@ -6,7 +6,7 @@ namespace Demos.Pilot;
 
 internal sealed class ExpiryWorker(DemoQueue queue, ILogger<ExpiryWorker> logger) : BackgroundService
 {
-    private readonly PilotEngine fixture = PilotEngine.ReadConfig(requireFixture: true);
+    private readonly PilotEngine fixture = PilotEngine.ReadConfig(requireFixture: ConsultantCapacity.ExpiryPolicy() is null);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

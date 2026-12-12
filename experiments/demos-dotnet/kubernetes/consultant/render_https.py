@@ -16,8 +16,8 @@ ADMIN_SECRET = "erpunity-administrator"
 REGISTRATION_VERSION = "consultant-registration-v1"
 REGISTRATION_SECRET = "erpunity-consultant-registration"
 CAPACITY_NAMESPACE = "erpunity-consultant-capacity"
-CAPACITY_VERSION = "consultant-capacity-v3"
-CAPACITY_DOTNET_VERSION = "consultant-capacity-v3"
+CAPACITY_VERSION = "consultant-capacity-v4"
+CAPACITY_DOTNET_VERSION = "consultant-capacity-v5"
 
 
 def resource(kind, name, spec):
@@ -183,7 +183,13 @@ def objects(domain=LAB, node_port=False, administrator=False, registration=False
 
 
 
-def capacity_preview():
+def expiry_preview_settings():
+    # Deliberately short deadlines for the disposable verification profile.
+    return [env("DemosEngine__RegisteredExpiry", "1"), env("DemosEngine__ExpirySeconds", "90"),
+            env("DemosEngine__GraceSeconds", "30")]
+
+
+def capacity_preview(expiry=False):
     """Render the private browser services for the two-slot capacity fixture."""
     items = objects(PORTAL_DOMAIN, registration=True)
     for item in items:
@@ -201,6 +207,8 @@ def capacity_preview():
                     env("DemosEngine__RegisteredCapacity", "1"),
                     env("DemosEngine__ConsultantNamespace", CAPACITY_NAMESPACE),
                 ])
+                if expiry:
+                    container["env"].extend(expiry_preview_settings())
             else:
                 container["env"].extend([
                     env("CONSULTANT_REGISTERED_CAPACITY", "1"),
@@ -233,7 +241,10 @@ if __name__ == "__main__":
     profiles.add_argument("--registration", action="store_true", help="use the consultant registration images")
     profiles.add_argument("--registration-migration", action="store_true", help="print only the registration schema Job")
     profiles.add_argument("--capacity-preview", action="store_true", help="render private capacity fixture services")
+    parser.add_argument("--expiry-preview", action="store_true", help="enable expiry on the disposable capacity preview")
     args = parser.parse_args()
+    if args.expiry_preview and not args.capacity_preview:
+        parser.error("expiry requires --capacity-preview")
     if args.capacity_preview and args.node_port:
         parser.error("the capacity preview is private")
     if any((args.capacity_preview, args.administrator, args.administrator_migration, args.registration, args.registration_migration)) and args.hostname != PORTAL_DOMAIN:
@@ -242,7 +253,7 @@ if __name__ == "__main__":
         args.administrator_migration or args.registration_migration
     ) else {
         "apiVersion": "v1", "kind": "List",
-        "items": capacity_preview() if args.capacity_preview else objects(
+        "items": capacity_preview(expiry=args.expiry_preview) if args.capacity_preview else objects(
             args.hostname, args.node_port, administrator=args.administrator, registration=args.registration),
     }
     print(json.dumps(manifest, indent=2))

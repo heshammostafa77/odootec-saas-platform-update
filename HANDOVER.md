@@ -78,6 +78,11 @@ resuming real Odoo on VM 131. A separate synthetic automatic expiry and
 cleanup regression also passed on VM 131. See the
 [parity comparison and verification](experiments/demos-dotnet/kubernetes/consultant/README.md#comparison-with-the-current-demos-portal).
 
+The real Odoo expiry preview on VM 131 verified automatic suspension,
+database and filestore retention during grace, removal of both target PVCs
+and PVs after grace, and a one-time owner extension that preserved the
+control demo. See the [expiry preview](experiments/demos-dotnet/kubernetes/consultant/README.md#real-odoo-expiry-preview).
+
 ERPUnity Postfix and Dovecot run on isolated worker VM 131. Private delivery,
 IMAPS and the public FortiGate SMTP route passed verification. Cloudflare
 has the lab MX. Brevo TLS and SMTP authentication passed from the mail pod.
