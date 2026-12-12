@@ -1,3 +1,4 @@
+import { publicHost as lab } from './public-host.mjs'
 import { createServer, request } from 'node:http'
 import { pathToFileURL } from 'node:url'
 
@@ -8,8 +9,6 @@ const select = (headers, names) => Object.fromEntries(names.filter(name => heade
 // The listener determines both the access check and the destination. No request
 // header, path, or query parameter can select a service or an account.
 export function gateway(slot, port, api, upstream) {
-  const lab = process.env.CONSULTANT_PUBLIC_HOST
-  if (lab !== undefined && lab !== 'demos-lab.erpunity.com') throw new Error('Unsupported consultant public host')
   const host = lab ? slot + '.' + lab : '127.0.0.1:' + port
   const origin = (lab ? 'https://' : 'http://') + host
   const prefix = 'consultant_' + slot + '_'

@@ -16,7 +16,7 @@ internal static class ConsultantPortal
         Func<string, PilotOrder, CancellationToken, Task<bool>> enqueue)
     {
         var publicHost = Environment.GetEnvironmentVariable("CONSULTANT_PUBLIC_HOST");
-        if (publicHost is not (null or "demos-lab.erpunity.com"))
+        if (publicHost is not (null or "demos-lab.erpunity.com" or "portal.demos.dev.erpunity.com"))
             throw new InvalidOperationException("Unsupported consultant public host.");
         var origin = publicHost == null ? "http://127.0.0.1:18580" : $"https://{publicHost}";
         CookieOptions SessionCookie() => new()

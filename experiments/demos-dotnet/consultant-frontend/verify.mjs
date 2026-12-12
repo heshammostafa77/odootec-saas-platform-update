@@ -29,7 +29,7 @@ const api = createServer(async (req, res) => {
     for await (const chunk of req) raw += chunk
     assert.deepEqual(JSON.parse(raw), { email, password: 'dummy' })
     active = true
-    res.setHeader('Set-Cookie', token + '; Path=/; HttpOnly; SameSite=Strict')
+    res.setHeader('Set-Cookie', token + '; Path=/; HttpOnly; SameSite=Strict' + (lab ? '; Secure; Domain=' + lab : ''))
     return res.writeHead(204).end()
   }
   if (req.headers.cookie === 'demos_consultant=test-b') return res.writeHead(404).end()
@@ -107,7 +107,10 @@ try {
   const login = await call('/api/login', 'POST', { origin, 'content-type': 'application/json' },
     JSON.stringify({ email, password: 'dummy' }))
   assert.equal(login.status, 204)
-  assert.match(login.headers['set-cookie'][0], /HttpOnly/i)
+  const session = login.headers['set-cookie'][0].toLowerCase().split('; ')
+  assert.ok(session.includes('httponly'))
+  assert.equal(session.includes('secure'), Boolean(lab))
+  assert.equal(session.find(attr => attr.startsWith('domain=')), lab ? 'domain=' + lab : undefined)
   assert.match((await call('/')).text, /Request a demo/)
   assert.equal((await call('/api/request', 'POST', { origin })).status, 204)
   assert.match((await call('/')).text, /Request queued/)

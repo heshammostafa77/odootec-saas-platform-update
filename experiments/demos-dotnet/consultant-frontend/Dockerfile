@@ -6,7 +6,7 @@ FROM base AS build
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts --no-fund --no-audit
 COPY next.config.mjs ./
-COPY gateway.mjs edge.mjs ./
+COPY gateway.mjs edge.mjs public-host.mjs ./
 COPY app ./app
 RUN npm run build
 

@@ -144,3 +144,56 @@ received HTTP 404 on the other hostname. Both received HTTP 401 on
 their own gateway after portal logout. VM 100 and live HMLAB matched
 their baselines. The FortiGate route, split DNS, browser-trusted certificate
 and browser test through the VPN remain pending.
+
+## Direct FortiGate publication
+
+The requested public hostname is `portal.demos.dev.erpunity.com`.
+Its two Odoo hosts are `a.portal.demos.dev.erpunity.com` and
+`b.portal.demos.dev.erpunity.com`. The HTTPS frontend and API keep the
+consultant cookie within this dedicated hostname subtree. The two
+gateways check ownership on every request.
+
+The FortiGate inspection found no use of the proposed `41.32.30.27` in
+interface addresses, Virtual IPs or IP Pools. The existing Kubernetes
+HTTPS VIP uses `41.32.30.29`. The PBX VIPs use `41.32.30.28`. Check the
+spare address's ISP assignment and exercise it from an external network
+when the new rule is authorized.
+
+The isolated lab preview has been rendered and verified for the exact
+three names with:
+
+```sh
+python3 -B experiments/demos-dotnet/kubernetes/consultant/render_https.py \
+  --hostname portal.demos.dev.erpunity.com --node-port > /tmp/consultant-portal.json
+```
+
+The HTTPS service listens on the worker's NodePort 31443 and the policy
+allows the hmlab2 private bridge address `172.31.250.1`. The proposed
+[relay unit](erpunity-demos-relay.service) binds `10.0.0.70:10443`,
+accepts the FortiGate LAN address only, and passes TLS through unchanged.
+The proposed FortiGate rule maps `41.32.30.27:443` to that relay. Its
+source NAT must use `10.0.0.1` to match the relay restriction. Confirm
+the tester source policy and decide whether LAN hairpin is needed before
+saving any WAN rule.
+
+Add only these DNS-only A records in the Cloudflare `erpunity.com` zone
+when ready to publish.
+
+| Cloudflare record name | Address |
+| --- | --- |
+| `portal.demos.dev` | `41.32.30.27` |
+| `a.portal.demos.dev` | `41.32.30.27` |
+| `b.portal.demos.dev` | `41.32.30.27` |
+
+Issue one Let's Encrypt certificate for the three names using DNS-01.
+For automation, scope the DNS token to the `erpunity.com` zone with
+DNS Edit and Zone Read. Manual TXT validation is also supported. Put
+the certificate chain and private key in the `consultant-portal-tls`
+Secret, then restart `demos-edge-https` so Node loads the new keypair.
+
+The exact-host preview has a short-lived test CA certificate. A laptop
+test through hmlab2's private connector verified both consultant logins,
+their assigned Odoo databases, HTTP 404 on the other gateway, and HTTP
+401 after sign-out. The A records, publicly trusted certificate, LAN
+relay service, public FortiGate VIP and external browser tests remain
+pending.

@@ -11,6 +11,7 @@ internal static class ConsultantCheck
         {
             await CheckProfile(template, null);
             await CheckProfile(template, "demos-lab.erpunity.com");
+            await CheckProfile(template, "portal.demos.dev.erpunity.com");
         }
         finally { Environment.SetEnvironmentVariable("CONSULTANT_PUBLIC_HOST", previous); }
     }
@@ -74,6 +75,11 @@ internal static class ConsultantCheck
         await Send(null, "login", 401, loginA with { password = passwordB });
         await Send(null, "login", 403, loginA, "http://127.0.0.1:18480");
         await Send(null, "login", 403, loginA, lab == null ? "https://demos-lab.erpunity.com" : "http://127.0.0.1:18580");
+        if (lab != null)
+        {
+            var otherHost = lab == "demos-lab.erpunity.com" ? "portal.demos.dev.erpunity.com" : "demos-lab.erpunity.com";
+            await Send(null, "login", 403, loginA, $"https://{otherHost}");
+        }
         await Send(null, "request", 401);
         await Send(null, "access/a", 401);
         var a = await Send(null, "login", 204, loginA);

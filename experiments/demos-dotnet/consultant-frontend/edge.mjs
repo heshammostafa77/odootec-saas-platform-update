@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { createServer } from 'node:https'
+import { publicHost } from './public-host.mjs'
 
-const host = 'demos-lab.erpunity.com'
+const host = publicHost ?? 'demos-lab.erpunity.com'
 const routes = new Map([
   [host, {hostname: 'demos-consultant-https', port: 3000}],
   ['a.' + host, {hostname: 'demos-gateway-https', port: 18569}],

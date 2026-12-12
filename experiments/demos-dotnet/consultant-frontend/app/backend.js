@@ -1,6 +1,5 @@
+import { publicHost as lab } from '../public-host.mjs'
 const backend = process.env.API_INTERNAL_URL || 'http://127.0.0.1:18581'
-const lab = process.env.CONSULTANT_PUBLIC_HOST
-if (lab !== undefined && lab !== 'demos-lab.erpunity.com') throw new Error('Unsupported consultant public host')
 export const authority = lab ?? '127.0.0.1:18580'
 export const origin = (lab ? 'https://' : 'http://') + authority
 export const launchUrls = lab
