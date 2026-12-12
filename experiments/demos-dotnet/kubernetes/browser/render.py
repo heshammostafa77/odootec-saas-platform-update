@@ -28,9 +28,30 @@ def save(directory, name, docs):
     (directory / name).write_text("\n---\n".join(docs) + "\n")
 
 
-def render(directory):
+def dev_resource(doc):
+    if re.search(r"^kind: (Deployment|Job|StatefulSet)$", doc, re.M):
+        if doc.count("\n    spec:\n") != 1 or "nodeSelector:" in doc:
+            raise ValueError("Unexpected pod template")
+        doc = doc.replace("\n    spec:\n", "\n    spec:\n      nodeSelector: {kubernetes.io/hostname: hmlab-dotnet-w01}\n")
+    if "  name: odoo-engine-to-kube-api\n" in doc:
+        for old, new in (("10.43.0.1/32", "10.232.0.1/32"), ("192.0.2.100/32", "172.31.250.2/32")):
+            if doc.count(old) != 1:
+                raise ValueError("Unexpected API policy")
+            doc = doc.replace(old, new)
+    return doc
+
+
+def render(directory, target="vm100"):
+    if target not in ("vm100", "hmlab-dotnet-dev"):
+        raise ValueError("Unknown target")
+    dev = target == "hmlab-dotnet-dev"
+
+    def emit(name, docs):
+        save(directory, name, [dev_resource(doc) for doc in docs] if dev else docs)
+
     directory.mkdir()
-    for script in ("deploy-offline", "restrict-role", "guard.sh"):
+    shutil.copy(HERE / ("guard-dev.sh" if dev else "guard.sh"), directory / "guard.sh")
+    for script in ("deploy-offline", "restrict-role"):
         shutil.copy(HERE / script, directory)
     for source in ("db-init.sh", "odoo-template.txt"):
         shutil.copy(SOURCE / "odoo" / source, directory)
@@ -46,7 +67,7 @@ def render(directory):
     deny, ingress, _, egress, _ = documents("expiry/policies.yaml")
     if "  name: postgres\n" not in postgres or "  name: postgres\n" not in database:
         raise ValueError("Unexpected queue database")
-    save(directory, "queue.yaml", [
+    emit("queue.yaml", [
         s.replace("demos-expiry", NAMESPACE).replace("demos_expiry", "demos_browser")
         .replace("expiry-runtime", "browser-runtime") for s in (postgres, database)
     ])
@@ -58,17 +79,17 @@ def render(directory):
     if "  replicas: 0\n" not in slot:
         raise ValueError("Odoo slot must start unclaimed")
     slot = slot.replace("odoo_pilot", "odoo_browser")
-    save(directory, "odoo.yaml", [s.replace("demos-odoo", NAMESPACE) for s in (pg, db, service, slot)])
+    emit("odoo.yaml", [s.replace("demos-odoo", NAMESPACE) for s in (pg, db, service, slot)])
 
     engine = documents("odoo/engine.yaml")
     policies = [deny, ingress, egress, pg_ingress, app_egress, *engine[5:]]
     if len(policies) != 8 or any("kind: NetworkPolicy\n" not in s for s in policies):
         raise ValueError("Unexpected pilot policies")
-    save(directory, "policies.yaml", [
+    emit("policies.yaml", [
         s.replace("demos-expiry", NAMESPACE).replace("demos-odoo", NAMESPACE)
         .replace("demos-pilot", NAMESPACE) for s in policies
     ])
-    save(directory, "engine.yaml", [
+    emit("engine.yaml", [
         s.replace("namespace: demos-pilot", "namespace: demos-browser")
         .replace("namespace: demos-odoo", "namespace: demos-browser")
         .replace("localhost/demos-pilot-dotnet:odoo-v1", IMAGE)
@@ -96,11 +117,13 @@ def render(directory):
               valueFrom:
                 secretKeyRef: {name: browser-runtime, key: browser-password}
             - name: ConnectionStrings__Demos""")
-    save(directory, "dotnet.yaml", [workload(s) for s in (service, api, worker)])
-    save(directory, "migration.yaml", [workload(s) for s in documents("expiry/migration.yaml")])
+    emit("dotnet.yaml", [workload(s) for s in (service, api, worker)])
+    emit("migration.yaml", [workload(s) for s in documents("expiry/migration.yaml")])
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="new output directory outside the repository")
-    render(parser.parse_args().directory)
+    parser.add_argument("--target", choices=("vm100", "hmlab-dotnet-dev"), default="vm100")
+    args = parser.parse_args()
+    render(args.directory, args.target)

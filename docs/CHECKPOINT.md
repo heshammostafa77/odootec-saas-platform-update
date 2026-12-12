@@ -58,6 +58,16 @@ matched the baseline, and live HMLAB release revisions matched. No VM restart
 was needed. See the
 [browser runbook](../experiments/demos-dotnet/kubernetes/browser/README.md).
 
+The separate two-node K3s cluster `hmlab-dotnet-dev` now runs the browser
+pilot in `demos-browser`, using VM 130 as its control plane and VM 131 for
+all pilot workloads and storage. Chrome requested the first demo from an
+empty Odoo slot, opened the launch link and signed in to the fresh
+`odoo_browser` database. The order database contained one ready order.
+VM 100's configuration, original Odoo login, test record and attachment
+checksum matched the baseline. Live HMLAB release revisions matched.
+See the
+[two-node runbook](../experiments/demos-dotnet/kubernetes/browser/README.md#deploy-on-the-isolated-hmlab-dotnet-dev-cluster).
+
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 
 - **PR 786 (`5c730e6`):** brings the Store up to the Demos portal: at most 3 password reset mails per account per hour

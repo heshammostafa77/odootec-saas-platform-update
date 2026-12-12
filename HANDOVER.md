@@ -25,6 +25,13 @@ launch link and signed in to `odoo_browser`. The original demo passed the
 record and attachment check, and VM 100 needed no restart. See the
 [browser runbook](experiments/demos-dotnet/kubernetes/browser/README.md).
 
+The same browser flow passed on the new `hmlab-dotnet-dev` K3s cluster
+with control plane VM 130 and worker VM 131. Chrome created one fresh demo
+and signed in to its `odoo_browser` database through laptop-local port
+forwards. VM 100's original demo and live HMLAB passed their baseline
+checks. See the
+[two-node runbook](experiments/demos-dotnet/kubernetes/browser/README.md#deploy-on-the-isolated-hmlab-dotnet-dev-cluster).
+
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Pull `codex/proxmox-monitoring` and start with

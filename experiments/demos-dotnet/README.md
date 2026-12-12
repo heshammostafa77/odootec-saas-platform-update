@@ -237,6 +237,12 @@ and login to that demo on VM 100 without a reboot. The pilot has one account,
 one template and one durable order. The original Odoo demo kept its own
 storage and passed its login and attachment checks.
 
+The same browser pilot also passed on the separate two-node
+`hmlab-dotnet-dev` cluster. Its workloads run on VM 131 and its dedicated
+Kubernetes API is on VM 130. Chrome used laptop-local port forwards to
+provision and sign in to a fresh Odoo database. See the
+[two-node lab runbook](kubernetes/browser/README.md#deploy-on-the-isolated-hmlab-dotnet-dev-cluster).
+
 ## Demos migration sequence
 
 1. Establish the Node.js baseline in the same disconnected lab with a synthetic

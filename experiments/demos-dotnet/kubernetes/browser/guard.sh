@@ -9,3 +9,6 @@ kube get --raw=/readyz >/dev/null
 nodes=$(kube get nodes -o name)
 test "$nodes" = node/demos-dotnet-pilot || { echo 'Unexpected node inventory' >&2; exit 1; }
 kube wait --for=condition=Ready node/demos-dotnet-pilot --timeout=120s
+offline_images() {
+  /usr/local/bin/k3s ctr -n k8s.io images list -q
+}

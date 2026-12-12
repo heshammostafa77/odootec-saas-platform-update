@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 . ./guard.sh
 kube -n kube-system rollout status deployment/coredns --timeout=120s
 kube -n kube-system rollout status deployment/local-path-provisioner --timeout=120s
-images=$(/usr/local/bin/k3s ctr -n k8s.io images list -q)
+images=$(offline_images)
 for tag in postgres:17.12-v1 odoo:19-v1 dotnet:browser-v1; do
   printf '%s\n' "$images" | grep -Fxq "localhost/demos-pilot-$tag" || {
     echo "Missing offline image for $tag" >&2
