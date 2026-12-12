@@ -89,3 +89,58 @@ volumes and filestores were independently bound. The earlier development
 demos stayed ready with their original StatefulSet identities. VM 100's
 configuration and original Odoo data matched the baseline. Live HMLAB
 release revisions matched.
+
+## ERPUnity HTTPS preview
+
+The ERPUnity theme keeps the current Demos portal navigation, account
+controls, tables and sign-in layout, with an indigo palette and bundled
+fonts. The HTTPS profile runs alongside the loopback portal in
+`demos-consultant` and reuses the two existing consultant orders and demo
+volumes. It uses its own API sessions.
+
+| HTTPS hostname | Internal destination |
+| --- | --- |
+| `demos-lab.erpunity.com` | `demos-consultant-https:3000` |
+| `a.demos-lab.erpunity.com` | `demos-gateway-https:18569` |
+| `b.demos-lab.erpunity.com` | `demos-gateway-https:18570` |
+
+The edge service `demos-edge-https` is a ClusterIP on port 8443. It
+requires matching TLS SNI and HTTP Host and routes only these three hosts.
+The consultant session cookie is Secure, HttpOnly and scoped to the
+dedicated `demos-lab.erpunity.com` subtree. Keep that whole subtree
+dedicated to the portal and Odoo gateways. The gateways check the owner's
+session for each request and scope Odoo cookies to the assigned hostname.
+
+Render only the HTTPS resources from the repository root.
+
+```sh
+python3 -B experiments/demos-dotnet/kubernetes/consultant/render_https.py > /tmp/consultant-https.json
+```
+
+Use the named development-cluster guard before creating these resources.
+The images are `localhost/demos-pilot-dotnet:consultant-https-v1` and
+`localhost/demos-pilot-next:consultant-https-v1`. The edge mounts a
+Kubernetes TLS Secret named `consultant-lab-tls`. Its leaf certificate
+needs all three DNS names. The preview uses a short-lived lab certificate.
+
+### FortiGate handoff
+
+The existing public wildcard currently resolves these names to an existing
+address. The HTTPS preview leaves it in place. From an authenticated
+FortiGate session, identify the test VPN source group, then configure a
+dedicated private path and split DNS for the three hostnames. The private
+edge needs a routable address reachable from the FortiGate; the ClusterIP
+alone is internal to K3s. Keep the existing WAN 443 forward and live
+Kubernetes ingress outside this change. Install a certificate trusted by
+the test browsers, then verify VPN DNS, TCP 443, and each consultant's own
+and foreign Odoo URLs from the laptop.
+
+### Verification on 2026-12-12
+
+A laptop-local port forward tested the HTTPS edge with certificate and
+hostname validation against the lab CA. Both accounts signed in, saw
+only their assigned order, opened their assigned Odoo database, and
+received HTTP 404 on the other hostname. Both received HTTP 401 on
+their own gateway after portal logout. VM 100 and live HMLAB matched
+their baselines. The FortiGate route, split DNS, browser-trusted certificate
+and browser test through the VPN remain pending.

@@ -6,6 +6,19 @@ internal static class ConsultantCheck
 {
     internal static async Task RunAsync(string template)
     {
+        var previous = Environment.GetEnvironmentVariable("CONSULTANT_PUBLIC_HOST");
+        try
+        {
+            await CheckProfile(template, null);
+            await CheckProfile(template, "demos-lab.erpunity.com");
+        }
+        finally { Environment.SetEnvironmentVariable("CONSULTANT_PUBLIC_HOST", previous); }
+    }
+
+    private static async Task CheckProfile(string template, string? lab)
+    {
+        Environment.SetEnvironmentVariable("CONSULTANT_PUBLIC_HOST", lab);
+        var portalOrigin = lab == null ? "http://127.0.0.1:18580" : $"https://{lab}";
         var passwordA = Guid.NewGuid().ToString("N");
         var passwordB = Guid.NewGuid().ToString("N");
         Environment.SetEnvironmentVariable("DemosConsultant__PasswordA", passwordA);
@@ -26,23 +39,27 @@ internal static class ConsultantCheck
         await app.StartAsync();
         using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false })
             { BaseAddress = new Uri(app.Urls.Single()) };
-        http.DefaultRequestHeaders.Host = "demos-api:8080";
 
-        async Task<string> Send(string? cookie, string path, int status, object? body = null, string origin = "http://127.0.0.1:18580")
+
+        async Task<string> Send(string? cookie, string path, int status, object? body = null, string? origin = null)
         {
             var post = path is "login" or "logout" or "request";
             using var request = new HttpRequestMessage(post ? HttpMethod.Post : HttpMethod.Get, "/api/" + path);
-            if (post) request.Headers.Add("Origin", origin);
+            if (post) request.Headers.Add("Origin", origin ?? portalOrigin);
             if (cookie != null) request.Headers.Add("Cookie", cookie);
             if (body != null) request.Content = JsonContent.Create(body);
             using var response = await http.SendAsync(request);
             if ((int)response.StatusCode != status || response.Headers.CacheControl?.NoStore != true)
                 throw new Exception($"Unexpected response to {path}, received {response.StatusCode} and expected {status} with no-store.");
-            if (path == "login" && status == 204)
+            if ((path is "login" or "logout") && status == 204)
             {
                 var header = response.Headers.GetValues("Set-Cookie").Single();
                 if (!header.StartsWith("demos_consultant=") || !header.Contains("httponly", StringComparison.OrdinalIgnoreCase)
                     || !header.Contains("samesite=strict", StringComparison.OrdinalIgnoreCase)) throw new Exception("Incorrect cookie.");
+                var attributes = header.ToLowerInvariant().Split(';', StringSplitOptions.TrimEntries);
+                if (attributes.Contains("secure") != (lab != null) ||
+                    attributes.SingleOrDefault(a => a.StartsWith("domain=")) != (lab == null ? null : $"domain={lab}"))
+                    throw new Exception("Unexpected consultant cookie scope.");
                 return header.Split(';')[0];
             }
             return response.Headers.Location?.AbsoluteUri ?? await response.Content.ReadAsStringAsync();
@@ -51,8 +68,12 @@ internal static class ConsultantCheck
         const string emailA = "consultant-a@example.test", emailB = "consultant-b@example.test";
         var loginA = new { email = emailA, password = passwordA };
         var loginB = new { email = emailB, password = passwordB };
+        http.DefaultRequestHeaders.Host = lab == null ? "demos-api-https:8080" : "demos-api:8080";
+        await Send(null, "login", 403, loginA);
+        http.DefaultRequestHeaders.Host = lab == null ? "demos-api:8080" : "demos-api-https:8080";
         await Send(null, "login", 401, loginA with { password = passwordB });
         await Send(null, "login", 403, loginA, "http://127.0.0.1:18480");
+        await Send(null, "login", 403, loginA, lab == null ? "https://demos-lab.erpunity.com" : "http://127.0.0.1:18580");
         await Send(null, "request", 401);
         await Send(null, "access/a", 401);
         var a = await Send(null, "login", 204, loginA);
@@ -73,13 +94,14 @@ internal static class ConsultantCheck
         foreach (var (token, email, id, other, slot, foreign, port) in new[] {
             (a, emailA, idA, idB, "a", "b", 18569), (b, emailB, idB, idA, "b", "a", 18570) })
         {
+            var launch = lab == null ? $"http://127.0.0.1:{port}/web/login" : $"https://{slot}.{lab}/web/login";
             var detail = JsonSerializer.Serialize(new { id, status = "ready" });
             var session = JsonSerializer.Deserialize<JsonElement>(await Send(token, "session", 200));
             if (session.GetProperty("email").GetString() != email ||
                 session.GetProperty("orders").GetRawText() != $"[{detail}]" ||
                 await Send(token, "orders", 200) != $"[{detail}]" ||
                 await Send(token, $"orders/{id}", 200) != detail ||
-                await Send(token, $"orders/{id}/launch", 302) != $"http://127.0.0.1:{port}/web/login")
+                await Send(token, $"orders/{id}/launch", 302) != launch)
                 throw new Exception("Incorrect owner view or launch URL.");
             await Send(token, "access/" + slot, 204);
             await Send(token, "access/" + foreign, 404);

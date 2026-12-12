@@ -45,6 +45,13 @@ demo and received HTTP 404 for foreign detail, launch and direct gateway
 requests. Both earlier lab demos stayed ready. See the
 [consultant runbook](experiments/demos-dotnet/kubernetes/consultant/README.md).
 
+The ERPUnity-themed Next.js consultant HTTPS preview is running on
+`hmlab-dotnet-dev` alongside the loopback pilot. A laptop-local tunnel
+verified both accounts and cross-account denial over validated test TLS.
+FortiGate access, private DNS and a browser-trusted certificate are pending
+to publish the names. See the
+[FortiGate handoff](experiments/demos-dotnet/kubernetes/consultant/README.md#fortigate-handoff).
+
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Pull `codex/proxmox-monitoring` and start with

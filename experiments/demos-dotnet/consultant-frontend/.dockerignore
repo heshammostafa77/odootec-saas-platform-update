@@ -2,5 +2,6 @@
 !package*.json
 !next.config.mjs
 !gateway.mjs
+!edge.mjs
 !app/
 !app/**

@@ -8,6 +8,14 @@ const statuses = {
   ready: 'Ready'
 }
 
+function Brand() {
+  return <strong className="brand">ERP<span>Unity</span></strong>
+}
+
+function Status({ value }) {
+  return <span className={'pill ' + value}><span className="dot" />{statuses[value] || 'Unavailable'}</span>
+}
+
 export default function Portal({ session, order }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -36,45 +44,75 @@ export default function Portal({ session, order }) {
     setBusy(false)
   }
 
-  if (!session) return <article>
-    <small>Consultant portal</small>
-    <h1>Sign in to Demos</h1>
-    <form method="post" onSubmit={event => {
-      event.preventDefault()
-      submit('login', Object.fromEntries(new FormData(event.currentTarget)))
-    }}>
-      <label>Email<input type="email" name="email" required autoComplete="username" /></label>
-      <label>Password<input type="password" name="password" required autoComplete="current-password" /></label>
-      {error && <p role="alert">{error}</p>}
-      <button type="submit" disabled={busy}>Sign in</button>
-    </form>
-  </article>
-
-  return <article>
-    <div className="account">{session.email}
-      <button id="logout" disabled={busy} onClick={() => submit('logout')}>Sign out</button>
+  if (!session) return <main className="auth">
+    <div className="hero">
+      <Brand />
+      <div>
+        <h2>Your Odoo demos</h2>
+        <p>Request a demo, track setup and open Odoo from your consultant account.</p>
+      </div>
+      <small>Isolated pilot</small>
     </div>
-    {error && <p role="alert">{error}</p>}
-    {order ? <>
-      <a className="back" href="/">← My demos</a>
-      <h1>Demo details</h1>
-      <small>Order ID</small><p className="id">{order.id}</p>
-      <small>Status</small><p>{statuses[order.status] || 'Unavailable'}</p>
-      {order.status === 'ready' && <>
-        <p>Use your Odoo credentials to sign in.</p>
-        <a id="launch" href={'/api/orders/' + order.id + '/launch'} target="_blank" rel="noopener">Open Odoo ↗</a>
+    <div className="form">
+      <form method="post" onSubmit={event => {
+        event.preventDefault()
+        submit('login', Object.fromEntries(new FormData(event.currentTarget)))
+      }}>
+        <p className="eyebrow">Consultant portal</p>
+        <h1>Sign in to Demos</h1>
+        <label>Email<input type="email" name="email" required autoComplete="username" /></label>
+        <label>Password<input type="password" name="password" required autoComplete="current-password" /></label>
+        {error && <p role="alert">{error}</p>}
+        <button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+      </form>
+    </div>
+  </main>
+
+  return <>
+    <header className="top">
+      <Brand /><small>Demos</small>
+      <nav aria-label="Main"><a href="/" aria-current={order ? undefined : 'page'}>My demos</a></nav>
+      <div className="account">
+        <span className="avatar" aria-hidden="true">{session.email.slice(0, 1).toUpperCase()}</span>
+        <span className="email">{session.email}</span>
+        <button id="logout" disabled={busy} onClick={() => submit('logout')}>Sign out</button>
+      </div>
+    </header>
+    <main className="page">
+      {error && <p role="alert">{error}</p>}
+      {order ? <>
+        <a className="back" href="/">← My demos</a>
+        <h1>Demo details</h1>
+        <article className="card detail">
+          <h2>Odoo demo</h2>
+          <dl>
+            <dt>Order ID</dt><dd className="id">{order.id}</dd>
+            <dt>Status</dt><dd><Status value={order.status} /></dd>
+          </dl>
+          {order.status === 'ready' && <>
+            <p>Use your Odoo credentials to sign in.</p>
+            <a id="launch" href={'/api/orders/' + order.id + '/launch'} target="_blank" rel="noopener">Open Odoo ↗</a>
+          </>}
+        </article>
+      </> : <>
+        <p className="eyebrow">Consultant portal · Isolated pilot</p>
+        <h1>My demos</h1>
+        {!session.orders.length && session.status === 'new' && <div className="empty">
+          <h2>Request your first demo</h2>
+          <p>You can return here while Odoo is being set up.</p>
+          <button id="request" disabled={busy} onClick={() => submit('request')}>Request a demo</button>
+        </div>}
+        <div className="grid">
+          {session.orders.map(item => <a className="order card" key={item.id} data-order-id={item.id} href={'/orders/' + item.id}>
+            <div className="art"><Status value={item.status} /></div>
+            <div className="body">
+              <strong>Odoo demo →</strong>
+              <div className="id">{item.id}</div>
+            </div>
+          </a>)}
+        </div>
       </>}
-    </> : <>
-      <h1>My demos</h1>
-      {!session.orders.length && session.status === 'new' && <>
-        <p>Request your own Odoo demo. You can return here while it’s being set up.</p>
-        <button id="request" disabled={busy} onClick={() => submit('request')}>Request a demo</button>
-      </>}
-      {session.orders.map(item => <a className="order" key={item.id} data-order-id={item.id} href={'/orders/' + item.id}>
-        <strong>Odoo demo →</strong><span>{statuses[item.status] || 'Unavailable'}</span>
-        <div className="id">{item.id}</div>
-      </a>)}
-    </>}
-    {pending && <p role="status">This page updates automatically.</p>}
-  </article>
+      {pending && <p role="status">This page updates automatically.</p>}
+    </main>
+  </>
 }

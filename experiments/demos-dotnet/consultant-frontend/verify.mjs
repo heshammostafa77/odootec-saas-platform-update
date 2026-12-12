@@ -7,15 +7,17 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { gateway } from './.next/standalone/gateway.mjs'
 
 const hostname = '127.0.0.1'
-const portal = hostname + ':18580'
-const origin = 'http://' + portal
-const first = hostname + ':18569'
+const lab = process.env.CONSULTANT_PUBLIC_HOST
+const portal = lab ?? hostname + ':18580'
+const scheme = lab ? 'https://' : 'http://'
+const origin = scheme + portal
+const first = lab ? 'a.' + lab : hostname + ':18569'
 const id = '11111111-1111-1111-1111-111111111111'
 const other = '22222222-2222-2222-2222-222222222222'
 const email = 'consultant-a@example.test'
 const token = 'demos_consultant=test-a'
 const cookies = 'consultant_a_session_id=one; consultant_b_session_id=two; other=ignored'
-const location = 'http://' + first + '/web/login'
+let location = scheme + first + '/web/login'
 let active = false
 let status = 'new'
 const api = createServer(async (req, res) => {
@@ -55,8 +57,11 @@ const odoo = createServer((req, res) => {
   assert.equal(req.headers.cookie, 'session_id=one')
   assert.equal(req.headers.authorization, undefined)
   assert.equal(req.url, '/web/login')
+  assert.equal(req.headers['x-forwarded-host'], lab ? first : undefined)
+  assert.equal(req.headers['x-forwarded-proto'], lab ? 'https' : undefined)
   visits++
-  res.setHeader('Set-Cookie', 'session_id=rotated; HttpOnly; Path=/')
+  res.setHeader('Set-Cookie', 'session_id=rotated; HttpOnly; Path=/; Domain=erpunity.com')
+  if (lab) res.setHeader('Location', 'http://' + first + '/web')
   res.end('ok')
 })
 async function listen(server) {
@@ -73,7 +78,7 @@ const gate = gateway('a', 18569, apiUrl, upstream)
 const gatewayPort = await listen(gate)
 const app = spawn(process.execPath, ['.next/standalone/server.js'], {
   env: { PATH: process.env.PATH, PORT: String(port), HOSTNAME: hostname,
-    API_INTERNAL_URL: apiUrl, NEXT_TELEMETRY_DISABLED: '1' }, stdio: 'inherit'
+    CONSULTANT_PUBLIC_HOST: lab, API_INTERNAL_URL: apiUrl, NEXT_TELEMETRY_DISABLED: '1' }, stdio: 'inherit'
 })
 async function call(path, method = 'GET', headers = {}, body, target = port) {
   const req = request({ hostname, port: target, path, method,
@@ -90,6 +95,8 @@ try {
     if ((await call('/healthz').catch(() => null))?.status === 200) break
     await delay(50)
   }
+  assert.equal((await call('/api/session', 'GET', { host: first })).status, 403)
+  assert.equal((await call('/api/session', 'GET', { origin: scheme + first })).status, 403)
   const page = await call('/')
   assert.match(page.text, /Sign in to Demos/)
   const asset = page.text.match(/src="(\/_next\/static\/[^"]+\.js)"/)[1]
@@ -112,16 +119,23 @@ try {
   assert.deepEqual(JSON.parse((await call('/api/orders')).text), [{ id, status }])
   assert.match((await call('/orders/' + id)).text, /Open Odoo/)
   assert.equal((await call('/api/orders/' + id + '/launch')).headers.location, location)
+  location = 'https://invalid.example/web/login'
+  assert.equal((await call('/api/orders/' + id + '/launch')).status, 502)
   for (const path of ['/api/access/a', '/api/orders/' + other, '/api/orders/' + other + '/launch', '/orders/' + other])
     assert.equal((await call(path)).status, 404, path)
   assert.equal((await direct({ host: portal })).status, 403)
   assert.equal((await direct({ origin }, 'POST')).status, 403)
   assert.equal((await direct({ cookie: cookies + '; demos_consultant=test-b' })).status, 404)
   assert.equal(visits, 0)
-  const open = await direct({ authorization: 'ignored' })
+  const open = await direct({ authorization: 'ignored', 'x-forwarded-host': portal, 'x-forwarded-proto': 'http' })
   assert.equal(open.status, 200)
   assert.match(open.headers['set-cookie'][0], /^consultant_a_session_id=rotated; HttpOnly/)
-  assert.equal((await direct({ origin: 'http://' + first }, 'POST')).status, 200)
+  assert.doesNotMatch(open.headers['set-cookie'][0], /domain=/i)
+  if (lab) {
+    assert.match(open.headers['set-cookie'][0], /; secure/i)
+    assert.equal(open.headers.location, scheme + first + '/web')
+  }
+  assert.equal((await direct({ origin: scheme + first }, 'POST')).status, 200)
   assert.equal((await call('/api/logout', 'POST', { origin })).status, 204)
   assert.equal((await direct()).status, 401)
   assert.equal(visits, 2)

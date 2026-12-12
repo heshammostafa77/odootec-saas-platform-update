@@ -2,7 +2,7 @@
   "name": "odootec-consultant-demos",
   "private": true,
   "scripts": {
-    "build": "next build && cp -R .next/static .next/standalone/.next/ && cp gateway.mjs .next/standalone/",
+    "build": "next build && cp -R .next/static .next/standalone/.next/ && cp gateway.mjs edge.mjs .next/standalone/",
     "start": "HOSTNAME=127.0.0.1 PORT=18580 node .next/standalone/server.js"
   },
   "dependencies": {

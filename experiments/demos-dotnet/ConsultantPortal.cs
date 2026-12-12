@@ -15,6 +15,16 @@ internal static class ConsultantPortal
     internal static void Map(WebApplication app, Func<string, Guid, CancellationToken, Task<DemoState?>> find,
         Func<string, PilotOrder, CancellationToken, Task<bool>> enqueue)
     {
+        var publicHost = Environment.GetEnvironmentVariable("CONSULTANT_PUBLIC_HOST");
+        if (publicHost is not (null or "demos-lab.erpunity.com"))
+            throw new InvalidOperationException("Unsupported consultant public host.");
+        var origin = publicHost == null ? "http://127.0.0.1:18580" : $"https://{publicHost}";
+        CookieOptions SessionCookie() => new()
+        {
+            Domain = publicHost, Secure = publicHost != null, HttpOnly = true,
+            SameSite = SameSiteMode.Strict, Path = "/"
+        };
+
         var template = Environment.GetEnvironmentVariable("DemosEngine__Template") ?? "";
         Account Create(string slot, Guid id, string host, int port)
         {
@@ -67,8 +77,11 @@ internal static class ConsultantPortal
             var request = context.Request;
             if (request.Path == "/healthz") { await next(); return; }
             context.Response.Headers.CacheControl = "no-store";
-            if (request.Host.Value is not ("demos-api:8080" or "127.0.0.1:18581") ||
-                HttpMethods.IsPost(request.Method) && request.Headers.Origin != "http://127.0.0.1:18580")
+            var validHost = publicHost == null
+                ? request.Host.Value is "demos-api:8080" or "127.0.0.1:18581"
+                : request.Host.Value == "demos-api-https:8080";
+            if (!validHost ||
+                HttpMethods.IsPost(request.Method) && request.Headers.Origin != origin)
             {
                 context.Response.StatusCode = 403;
                 return;
@@ -83,17 +96,16 @@ internal static class ConsultantPortal
                 return Results.Unauthorized();
             var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             lock (sessions) sessions[account] = (Hash(token), DateTimeOffset.UtcNow + lifetime);
-            response.Cookies.Append(Cookie, token, new CookieOptions
-            {
-                HttpOnly = true, SameSite = SameSiteMode.Strict, Path = "/", MaxAge = lifetime
-            });
+            var options = SessionCookie();
+            options.MaxAge = lifetime;
+            response.Cookies.Append(Cookie, token, options);
             return Results.NoContent();
         });
 
         app.MapPost("/api/logout", IResult (HttpContext context) =>
         {
             if (Authenticate(context.Request, logout: true) == null) return Results.Unauthorized();
-            context.Response.Cookies.Delete(Cookie, new CookieOptions { Path = "/" });
+            context.Response.Cookies.Delete(Cookie, SessionCookie());
             return Results.NoContent();
         });
 
@@ -129,7 +141,10 @@ internal static class ConsultantPortal
         {
             if (Authenticate(request) is not { } account) return Results.Unauthorized();
             if (await Owned(account, id, ct) is not { } order) return Results.NotFound();
-            return order.Status == "ready" ? Results.Redirect($"http://127.0.0.1:{account.Port}/web/login") : Results.Conflict();
+            if (order.Status != "ready") return Results.Conflict();
+            return Results.Redirect(publicHost == null
+                ? $"http://127.0.0.1:{account.Port}/web/login"
+                : $"https://{account.Slot}.{publicHost}/web/login");
         });
         app.MapGet("/api/access/{slot}", async Task<IResult> (string slot, HttpRequest request, CancellationToken ct) =>
         {

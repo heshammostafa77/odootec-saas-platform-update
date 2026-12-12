@@ -86,6 +86,13 @@ database PVCs and filestore PVCs. Earlier lab demos, VM 100 and live HMLAB
 matched their baselines. See the
 [consultant runbook](../experiments/demos-dotnet/kubernetes/consultant/README.md).
 
+The ERPUnity-themed Next.js HTTPS preview runs beside the loopback
+consultant pilot on `hmlab-dotnet-dev`. A laptop-local port forward verified
+TLS hostname validation, both consultant logins, owned Odoo access and
+foreign-account denial. The FortiGate route, private DNS and browser-trusted
+certificate remain pending. VM 100 and live HMLAB matched their baselines.
+See the [FortiGate handoff](../experiments/demos-dotnet/kubernetes/consultant/README.md#fortigate-handoff).
+
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 
 - **PR 786 (`5c730e6`):** brings the Store up to the Demos portal: at most 3 password reset mails per account per hour

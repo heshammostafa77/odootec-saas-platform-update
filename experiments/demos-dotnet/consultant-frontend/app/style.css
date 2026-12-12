@@ -1,26 +1,101 @@
+/* The Demos console's local fonts and layout, with the ERPUnity lab palette. */
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('./fonts/plus-jakarta-sans-latin-wght.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-weight: 600;
+  font-display: swap;
+  src: url('./fonts/cormorant-garamond-latin-600.woff2') format('woff2');
+}
+:root {
+  --accent: #394ac4;
+  --accent-soft: #e9edff;
+  --ink: #192544;
+  --muted: #52607b;
+  --line: #d8dfed;
+  --display: 'Cormorant Garamond', Georgia, serif;
+}
 * { box-sizing: border-box }
-body { margin: 0; background: #f2f6f7; color: #162d3a; font: 16px/1.55 system-ui, sans-serif }
-header, .account { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap }
-header { background: #142d39; padding: 20px 6%; font-size: 20px; color: white }
-header span, header small { color: #a5e6db }
-main { max-width: 500px; margin: 10vh auto; padding: 0 16px }
-article { background: white; padding: clamp(22px, 5vw, 40px); border: 1px solid #dae3e7; border-radius: 20px; box-shadow: 0 15px 44px #1136450d }
-small { color: #006c65; font-size: 12px; letter-spacing: 2px; font-weight: 700; text-transform: uppercase }
-h1 { font-size: 30px; line-height: 1.2; margin: 8px 0 24px; letter-spacing: -1px }
-label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 20px }
-input, button, a { display: block; width: 100%; font: inherit; font-size: 16px; border: 1px solid #b4c8cf; border-radius: 9px; padding: 12px; margin-top: 6px }
-button, a { cursor: pointer; background: #006e67; color: white; font-weight: 600; border: 0; text-align: center; text-decoration: none }
-button:hover, a:hover { background: #00554f }
+body { margin: 0; color: var(--ink); background: #f7f9fe; font: 14px/1.55 'Plus Jakarta Sans', system-ui, sans-serif }
+h1, h2 { margin: 0; font: 600 40px/1.1 var(--display) }
+h1 { margin-bottom: 24px }
+h2 { font-size: 30px }
+p, dt, small { color: var(--muted) }
+a { color: var(--accent) }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px }
+.brand { font-size: 24px; font-weight: 800; letter-spacing: -.055em }
+.brand span { color: var(--accent) }
+small, .eyebrow { font-size: 12px; font-weight: 750; text-transform: uppercase; letter-spacing: .14em }
+.eyebrow { color: var(--accent); margin: 0 0 6px }
+button, #launch {
+  display: inline-block; color: white; background: var(--accent); font: inherit; font-weight: 650;
+  padding: 11px 18px; border-radius: 8px; border: none; cursor: pointer; text-decoration: none;
+}
+button:hover, #launch:hover { background: #26369e }
 button:disabled { opacity: .6; cursor: wait }
-.account, p { margin: 0 0 24px; color: #4c6371 }
-.account { font-size: 14px; border-bottom: 1px solid #dae3e7; padding-bottom: 14px }
-.account button { width: auto; background: none; color: #006e67; font-size: inherit; padding: 0; margin: 0; text-decoration: underline }
-[role=alert] { color: #922e24 }
-progress { width: 100%; accent-color: #006e67; margin-bottom: 12px }
-.back { color: #006e67; background: none; padding: 0; text-align: left; margin-bottom: 18px }
-.back:hover { background: none; text-decoration: underline }
-.order { text-align: left; background: #e7f6f5; color: #154440; padding: 18px }
-.order:hover { background: #ceeae8 }
-.order span { display: inline-block; margin-left: 14px; font-size: 14px; font-weight: 500 }
-.id { overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, monospace; margin-top: 6px }
-[role=status] { font-size: 14px; margin: 16px 0 0 }
+[role=alert] { padding: 10px 12px; border-radius: 8px; color: #982934; background: #fff0f0; border: 1px solid #f6c7cf }
+
+.auth { display: grid; grid-template-columns: 1.1fr 1fr; min-height: 100dvh }
+.hero {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 32px;
+  padding: 48px clamp(32px, 5vw, 80px); border-right: 1px solid var(--line);
+  background: radial-gradient(ellipse at top right, #cdd3ff, transparent 60%),
+    radial-gradient(ellipse at bottom left, #bcefeb, transparent 60%), #edf2ff;
+}
+.hero .brand { font-size: 30px }
+.hero h2 { font-size: clamp(48px, 5vw, 76px) }
+.hero p { font-size: 17px; max-width: 44ch; margin-bottom: 0 }
+.form { display: grid; place-items: center; padding: 48px; background: white }
+form { width: min(100%, 400px) }
+label { display: block; font-weight: 650; margin-bottom: 20px }
+input { display: block; width: 100%; font: inherit; font-size: 16px; font-weight: 400; color: inherit; border: 1px solid #acb8ce; border-radius: 8px; padding: 10px 12px; margin-top: 6px }
+form button { width: 100% }
+
+.top, .account { display: flex; align-items: center; gap: 16px }
+.top { padding: 12px 32px; flex-wrap: wrap; background: white; border-bottom: 1px solid var(--line) }
+.top nav a, #logout { padding: 8px 12px; color: var(--muted); background: transparent; font-weight: 650; border-radius: 8px; text-decoration: none }
+.top nav a[aria-current], .top nav a:hover, #logout:hover { color: var(--accent); background: var(--accent-soft) }
+.account { margin-left: auto; gap: 10px; color: var(--muted); font-weight: 600; max-width: 100% }
+.email { overflow-wrap: anywhere; min-width: 0 }
+.avatar { flex: none; display: grid; place-items: center; height: 32px; width: 32px; border-radius: 50%; background: var(--accent); color: white }
+#logout { white-space: nowrap }
+.page, body > article { max-width: 1240px; margin: 0 auto; padding: 32px }
+.back { display: inline-block; margin-bottom: 16px; font-weight: 650 }
+.empty { text-align: center; display: grid; justify-items: center; align-content: center; min-height: 320px; padding: 24px; border: 2px dashed #bfcae1; border-radius: 16px }
+.empty p { margin: 8px 0 22px }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 20px }
+.card { border: 1px solid var(--line); border-radius: 16px; background: white; box-shadow: 0 2px 6px #17264a08 }
+.order { overflow: hidden; color: inherit; text-decoration: none; font-size: 17px }
+.order:hover { border-color: var(--accent); color: var(--accent) }
+.art {
+  padding: 14px; height: 108px;
+  background: radial-gradient(circle at 90% 110%, #91dedc 24%, transparent 24.5%),
+    radial-gradient(circle at 72% 0%, #acb6ff 31%, transparent 31.5%), var(--accent-soft);
+}
+.body { padding: 18px }
+.id { font: 13px/1.6 ui-monospace, monospace; color: var(--muted); overflow-wrap: anywhere }
+.body .id { margin-top: 6px }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 700; color: #774900; background: #fff4d6; border: 1px solid #efd8a0 }
+.pill.ready { color: #096655; background: #e1faf2; border-color: #b3e6d6 }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor }
+.detail { max-width: 620px; padding: 24px }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 14px 24px; margin: 20px 0 0; align-items: center }
+dd { margin: 0 }
+.detail p { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 18px }
+
+@media (max-width: 820px) {
+  .auth { grid-template-columns: 1fr; grid-template-rows: auto 1fr }
+  .hero { padding: 24px; gap: 18px; border: none; border-bottom: 1px solid var(--line) }
+  .hero h2 { font-size: 36px }
+  .hero p { font-size: 15px; margin-top: 8px }
+  .form { padding: 32px 20px; align-items: start }
+  .page, body > article { padding: 24px 16px }
+  .top { padding: 12px 16px; gap: 10px }
+  .account { width: 100%; font-size: 13px }
+  #logout { margin-left: auto }
+  .detail { padding: 18px }
+}

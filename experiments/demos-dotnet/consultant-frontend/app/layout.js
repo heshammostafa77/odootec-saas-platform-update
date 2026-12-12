@@ -1,10 +1,7 @@
 import './style.css'
 
-export const metadata = { title: 'OdooTec Demos' }
+export const metadata = { title: 'ERPUnity Demos' }
 
 export default function Layout({ children }) {
-  return <html lang="en"><body>
-    <header><strong>OdooTec <span>Demos</span></strong><small>Isolated pilot</small></header>
-    <main>{children}</main>
-  </body></html>
+  return <html lang="en"><body>{children}</body></html>
 }

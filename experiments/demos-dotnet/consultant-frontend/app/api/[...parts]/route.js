@@ -1,4 +1,4 @@
-import { authority, origin, callApi, validId } from '../../backend'
+import { authority, origin, launchUrls, callApi, validId } from '../../backend'
 
 async function proxy(request, { params }) {
   const { parts } = await params
@@ -8,7 +8,8 @@ async function proxy(request, { params }) {
   const order = parts[0] === 'orders' && validId(parts[1]) && (parts.length === 2 || launch)
   if (post ? !['login', 'request', 'logout'].includes(action) :
       !order && !['session', 'orders'].includes(action)) return new Response(null, { status: 404 })
-  if (request.headers.get('host') !== authority || (post && request.headers.get('origin') !== origin))
+  if (request.headers.get('host') !== authority ||
+      ((post || request.headers.has('origin')) && request.headers.get('origin') !== origin))
     return new Response(null, { status: 403 })
 
   let body
@@ -28,7 +29,7 @@ async function proxy(request, { params }) {
     if (cookie?.startsWith('demos_consultant=')) headers.set('set-cookie', cookie)
     if (response.status === 302 && launch) {
       const location = response.headers.get('location')
-      if (!/^http:\/\/127\.0\.0\.1:(18569|18570)\/web\/login$/.test(location))
+      if (!launchUrls.includes(location))
         return new Response(null, { status: 502, headers })
       headers.set('location', location)
     }
