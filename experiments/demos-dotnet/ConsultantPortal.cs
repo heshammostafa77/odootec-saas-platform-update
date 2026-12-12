@@ -79,6 +79,7 @@ internal static class ConsultantPortal
         static OrderView View(DemoState state, string expectedHost) => new(state.Id, state.Status switch
         {
             "queued" or "provisioning" => state.Status,
+            "failed" when state.Host is null => "failed",
             "ready" or "suspending" or "suspended" or "resuming" or "removing" or "deleted" or "failed"
                 when state.Host == expectedHost => state.Status,
             _ => "unavailable"

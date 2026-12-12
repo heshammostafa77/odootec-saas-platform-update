@@ -17,6 +17,45 @@ internal sealed partial class OdooEngine
         (consultantNamespace == ConsultantCapacity.PreviewNamespace ||
          (publicExpiryPool && consultantNamespace == ConsultantCapacity.PublicNamespace));
 
+    private readonly string? adminCredentialToken = Environment.GetEnvironmentVariable("DemosEngine__AdminOdooToken")
+        is { Length: >= 32 } token ? token : null;
+
+    private async Task<IResult> ReadAdminCredentialsAsync(HttpRequest request, Guid id, CancellationToken ct)
+    {
+        if (adminCredentialToken is null ||
+            !CryptographicOperations.FixedTimeEquals(Hash("Bearer " + adminCredentialToken),
+                Hash(request.Headers.Authorization.ToString()))) return Results.Unauthorized();
+        if (ConsultantCapacity.RegisteredSlot(id) is not { } slot) return Results.NotFound();
+        var name = $"odoo-{slot.Name}";
+        try
+        {
+            using var get = await SendAsync($"/apis/apps/v1/namespaces/{consultantNamespace}/statefulsets/{name}",
+                HttpMethod.Get, null, ct);
+            if (get.StatusCode == HttpStatusCode.NotFound) return Results.NotFound();
+            var state = await ReadAsync(get, ct);
+            if (!IsDisposable(state) || state.Metadata.Annotations?.GetValueOrDefault(Owner) != id.ToString() ||
+                state.Metadata.Annotations.GetValueOrDefault(Cleanup) is not null || state.Spec.Replicas != 1 ||
+                state.Metadata.Generation != state.Status?.ObservedGeneration || state.Status.ReadyReplicas != 1)
+                return Results.NotFound();
+
+            using var response = await SendAsync($"/api/v1/namespaces/{consultantNamespace}/secrets/{name}-runtime",
+                HttpMethod.Get, null, ct);
+            if (response.StatusCode == HttpStatusCode.NotFound) return Results.NotFound();
+            response.EnsureSuccessStatusCode();
+            var secret = await response.Content.ReadFromJsonAsync<SlotSecret>(ct);
+            if (secret?.Metadata.Annotations?.GetValueOrDefault(Allocation) != id.ToString() ||
+                !secret.Data.TryGetValue("login-password", out var encodedPassword)) return Results.NotFound();
+            var password = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(encodedPassword));
+            if (password.Length < 16) return Results.NotFound();
+            request.HttpContext.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(new AdminOdooCredentials($"odoo_consultant_{slot.Name}", $"consultant-{slot.Name}", password));
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or JsonException or FormatException)
+        {
+            return Results.StatusCode(503);
+        }
+    }
+
     private async Task<IResult> RemoveDisposableAsync(HttpRequest request, Guid id, CancellationToken ct)
     {
         if (!Authorized(request)) return Results.Unauthorized();

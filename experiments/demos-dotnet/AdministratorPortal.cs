@@ -23,6 +23,7 @@ internal sealed record AdministratorDemo(Guid Id, string Consultant, string Stat
 internal sealed class AdministratorPortal(string email, string passwordHash, byte[] authenticatorKey,
     IAdministratorSessionStore sessions)
 {
+    private sealed record DeleteConfirmation(Guid Confirmation);
     internal const string PublicHost = "portal.demos.dev.erpunity.com";
     internal const string Cookie = "__Host-demos_admin";
     private const string Scheme = "DemosAdministrator";
@@ -150,6 +151,8 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
         }).RequireRateLimiting(LoginPolicy);
 
         var authorized = endpoints.MapGroup("").RequireAuthorization(Role);
+        var gateway = app.Services.GetService<AdminOdooGateway>();
+        var odooLoginEnabled = queue is not null && gateway?.Enabled == true;
         authorized.MapGet("/overview", async (CancellationToken ct) =>
         {
             var demos = await ReadDemos(ct);
@@ -159,7 +162,7 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
                 registrationEnabled = consultants is not null };
         });
         authorized.MapGet("/demos", async (CancellationToken ct) =>
-            new { email, demos = await ReadDemos(ct), registrationEnabled = consultants is not null });
+            new { email, demos = await ReadDemos(ct), odooLoginEnabled, registrationEnabled = consultants is not null });
         authorized.MapGet("/activity", async Task<IResult> (long? before, CancellationToken ct) =>
         {
             if (queue is null) return Results.NotFound();
@@ -181,6 +184,50 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
         }
         if (queue is not null)
         {
+            authorized.MapGet("/demos/{id:guid}/diagnostics", async Task<IResult> (Guid id, CancellationToken ct) =>
+                await queue.ReadDemoDiagnosticsAsync(id, ct) is { } details ? Results.Ok(details) : Results.NotFound());
+            authorized.MapPost("/demos/{id:guid}/retry", async Task<IResult> (Guid id, CancellationToken ct) =>
+                await queue.RetryDemoAsync(id, email, ct) ? Results.Accepted() : Results.Conflict());
+            authorized.MapPost("/demos/{id:guid}/delete", async Task<IResult> (
+                Guid id, DeleteConfirmation confirmation, CancellationToken ct) =>
+            {
+                if (confirmation.Confirmation != id) return Results.BadRequest();
+                return await queue.DeleteDemoAsync(id, email, ct) ? Results.Accepted() : Results.Conflict();
+            });
+            if (odooLoginEnabled)
+            {
+                authorized.MapPost("/demos/{id:guid}/login", async Task<IResult> (Guid id, HttpContext context, CancellationToken ct) =>
+                {
+                    if (ConsultantCapacity.RegisteredSlot(id) is not { } slot) return Results.NotFound();
+                    if (!Guid.TryParseExact(context.User.FindFirstValue(ClaimTypes.Sid), "N", out var session))
+                        return Results.Unauthorized();
+                    var grant = await queue.IssueOdooGrantAsync(id, accountKey, session, email, ct);
+                    if (grant is null) return Results.Conflict();
+                    context.Response.Cookies.Append(AdminOdooGateway.Cookie, grant, new CookieOptions
+                    {
+                        Secure = true, HttpOnly = true, Domain = PublicHost, Path = "/",
+                        SameSite = SameSiteMode.Strict, MaxAge = TimeSpan.FromMinutes(10)
+                    });
+                    return Results.Ok(new { location = $"https://{slot.Name}.{PublicHost}/_erp-admin/launch" });
+                });
+
+                // These routes are callable by the internal gateway only. The Next relay never forwards them.
+                app.MapPost("/api/admin-odoo/{slot}/bootstrap", async Task<IResult> (
+                    string slot, HttpRequest request, CancellationToken ct) =>
+                {
+                    if (request.Cookies[AdminOdooGateway.Cookie] is not { } grant) return Results.Unauthorized();
+                    var id = await queue.ReadOdooGrantAsync(grant, slot, redeem: true, ct);
+                    if (id is null) return Results.NotFound();
+                    var credential = await gateway!.ReadCredentialsAsync(id.Value, ct);
+                    return credential is null ? Results.StatusCode(503) : Results.Ok(credential);
+                });
+                app.MapGet("/api/admin-odoo/{slot}/access", async Task<IResult> (string slot, HttpRequest request, CancellationToken ct) =>
+                {
+                    if (request.Cookies[AdminOdooGateway.Cookie] is not { } grant) return Results.Unauthorized();
+                    return await queue.ReadOdooGrantAsync(grant, slot, redeem: false, ct) is not null
+                        ? Results.NoContent() : Results.NotFound();
+                });
+            }
             authorized.MapPost("/demos/{id:guid}/extend", async Task<IResult> (
                 Guid id, AdminExtension request, CancellationToken ct) =>
             {

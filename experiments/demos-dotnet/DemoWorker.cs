@@ -90,6 +90,7 @@ internal sealed class DemoWorker(DemoQueue queue, ILogger<DemoWorker> logger) : 
     private async Task ProcessAsync(DemoEngineClient engine, Claim claim, CancellationToken ct)
     {
         EngineDemo? demo;
+        string? error = null;
         try
         {
             demo = claim.Status == "queued"
@@ -111,6 +112,7 @@ internal sealed class DemoWorker(DemoQueue queue, ILogger<DemoWorker> logger) : 
         {
             // Rejected requests (including 409/422) and invalid replies are terminal.
             demo = null;
+            error = ex is HttpRequestException ? "engine-rejected-order" : "invalid-engine-response";
         }
 
         var status = demo?.Status switch
@@ -119,7 +121,7 @@ internal sealed class DemoWorker(DemoQueue queue, ILogger<DemoWorker> logger) : 
             "ready" => "ready",
             _ => "failed"
         };
-        await queue.FinishAsync(claim, status, status == "ready" ? demo!.Host : null, 1, ct);
+        await queue.FinishAsync(claim, status, status == "ready" ? demo!.Host : null, 1, ct, error ?? (demo is null ? "engine-order-missing" : null));
     }
 
     private Task RetryAsync(Claim claim, CancellationToken ct) =>

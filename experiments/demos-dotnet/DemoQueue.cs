@@ -62,7 +62,7 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
             CREATE INDEX IF NOT EXISTS pilot_due ON pilot_demos (due_at, id)
                 WHERE status IN ('queued','provisioning');
             """ + "\n" + LifecycleSchema + (consultant ? "\n" + ConsultantSchema : "") + (expiryFixture || consultant ? "\n" + ExpirySchema : "") +
-            (consultant ? "\n" + AdministratorDataSchema : ""), connection, transaction);
+            (consultant ? "\n" + AdministratorDataSchema + "\n" + AdministratorControlsSchema : ""), connection, transaction);
         await cmd.ExecuteNonQueryAsync();
         await transaction.CommitAsync();
     }
@@ -119,6 +119,7 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
         await using var cmd = db.CreateCommand("""
             SELECT d.owner_email, d.id,
                 CASE
+                    WHEN e.manual_removal AND e.phase NOT IN ('deleted','failed') THEN 'removing'
                     WHEN e.phase IN ('verifying-removal','confirming-removal') THEN 'removing'
                     WHEN e.phase <> 'waiting' THEN e.phase
                     WHEN l.status IN ('queued','verifying')
@@ -221,12 +222,14 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
     }
 
     // Each claim increments attempts atomically. Late replies cannot overwrite a newer claim.
-    public async Task FinishAsync(Claim claim, string status, string? host, int delaySeconds, CancellationToken ct)
+    public async Task FinishAsync(Claim claim, string status, string? host, int delaySeconds, CancellationToken ct, string? error = null)
     {
-        const string update = """
+        var update = """
             UPDATE pilot_demos SET status = $3, host = $4, due_at = now() + make_interval(secs => $5)
             WHERE id = $1 AND attempts = $2 AND due_at > clock_timestamp() AND status = $6
             """;
+        var recordError = consultant && status == "failed";
+        if (recordError) update = update.Replace("SET status", "SET provisioning_error = $7, status", StringComparison.Ordinal);
         var schedule = registeredExpiry is not null && status == "ready" &&
             ConsultantCapacity.RegisteredSlot(claim.Order.Id) is not null;
         await using var cmd = db.CreateCommand(schedule ? $"""
@@ -242,6 +245,7 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
         cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)host ?? DBNull.Value);
         cmd.Parameters.AddWithValue(delaySeconds);
         cmd.Parameters.AddWithValue(claim.Status);
+        if (recordError) cmd.Parameters.AddWithValue(error ?? "engine-status-failed");
         if (schedule)
         {
             cmd.Parameters.AddWithValue(registeredExpiry!.LifetimeSeconds);

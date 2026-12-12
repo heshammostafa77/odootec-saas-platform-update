@@ -5,7 +5,7 @@ import runpy
 import shutil
 import tempfile
 
-from render_https import (CAPACITY_DOTNET_VERSION, CAPACITY_NAMESPACE, PUBLIC_POOL_VERSION,
+from render_https import (ADMIN_ODOO_SECRET, CAPACITY_DOTNET_VERSION, CAPACITY_NAMESPACE, PUBLIC_POOL_VERSION,
                           expiry_preview_settings, public_pool_settings)
 
 HERE = Path(__file__).resolve().parent
@@ -176,7 +176,12 @@ def render_capacity(directory, expiry=False):
     resourceNames: [filestore-odoo-c-0, filestore-odoo-d-0, data-odoo-c-postgres-0, data-odoo-d-postgres-0]
     verbs: [get, delete]""".rstrip()
             engine = replace_once(engine, "    verbs: [get, patch]", "    verbs: [get, patch]" + extra_rules)
-        (directory / "engine.yaml").write_text(with_expiry(engine) if expiry else engine)
+        if expiry:
+            engine = replace_once(with_expiry(engine), "          env:\n", "          env:\n"
+                "            - name: DemosEngine__AdminOdooToken\n"
+                "              valueFrom:\n"
+                f"                secretKeyRef: {{name: {ADMIN_ODOO_SECRET}, key: token, optional: true}}\n")
+        (directory / "engine.yaml").write_text(engine)
         worker = dotnet_image(scope((stage / "dotnet.yaml").read_text().rsplit("\n---\n", 1)[-1]))
         worker = replace_once(worker, '            - name: DemosEngine__BaseUrl',
                               f'            - {{name: DemosEngine__ConsultantNamespace, value: {CAPACITY_NAMESPACE}}}\n'
@@ -223,7 +228,7 @@ def render_public_pool(directory):
         engine = promote((preview / "engine.yaml").read_text())
         engine = replace_once(engine, "resourceNames: [odoo-c, odoo-d]", "resourceNames: [odoo-a, odoo-b, odoo-c, odoo-d]")
         (directory / "engine.yaml").write_text(engine)
-        migration = promote((preview / "migration.yaml").read_text()).replace("consultant-schema-v1", "consultant-pool-schema-v1")
+        migration = promote((preview / "migration.yaml").read_text()).replace("consultant-schema-v1", "consultant-admin-controls-schema-v1")
         (directory / "migration.yaml").write_text(migration)
         policies = (preview / "policies.yaml").read_text().strip().split("\n---\n")
         pool_policies = [promote(policy) for policy in policies if any(

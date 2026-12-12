@@ -124,7 +124,28 @@ internal static class AdministratorStoreCheck
             && e.Actor == admin) == 1, "Restart replay duplicated an event or lost the actor");
         Require(afterRecovery.Any(e => e.Subject == id.ToString() && e.Action == "Demo stopped at expiry" && e.Actor is null),
             "Automatic expiry was not recorded as a system event");
-        Console.WriteLine("PASS  Real activity, actor tracking, pagination, health, and idempotent extension");
+        var recovered = await queue.ClaimLifecycleAsync(ct) ?? throw new InvalidOperationException("Missing resume claim");
+        await queue.FinishLifecycleAsync(recovered.Operation, "ready", 0, ct);
+        var sessions = new AdministratorSessionStore(database);
+        var adminSession = Guid.NewGuid();
+        Require(await sessions.TryStartAsync(admin, adminSession, 200, ct), "Missing admin session");
+        var grant = await queue.IssueOdooGrantAsync(id, admin, adminSession, admin, ct)
+            ?? throw new InvalidOperationException("Ready Odoo login was rejected");
+        Require(await queue.ReadOdooGrantAsync(grant, "d", true, ct) is null, "Wrong slot redeemed the grant");
+        Require(await queue.ReadOdooGrantAsync(grant, "c", false, ct) is null, "Unused grant allowed Odoo access");
+        var redemptions = await Task.WhenAll(
+            queue.ReadOdooGrantAsync(grant, "c", true, ct), queue.ReadOdooGrantAsync(grant, "c", true, ct));
+        Require(redemptions.Count(result => result == id) == 1, "Grant was not single-use under contention");
+        Require(await queue.ReadOdooGrantAsync(grant, "c", false, ct) == id, "Redeemed grant denied the same order");
+        Require(!await queue.DeleteDemoAsync(OdooEngine.ConsultantAId, admin, ct), "Fixed slot admitted to manual cleanup");
+        Require(await queue.DeleteDemoAsync(id, admin, ct), "Manual cleanup not admitted");
+        Require(await queue.DeleteDemoAsync(id, admin, ct), "Manual cleanup replay lost the existing request");
+        Require(await queue.ReadOdooGrantAsync(grant, "c", false, ct) is null, "Cleanup did not revoke Odoo access");
+        var manual = await queue.ReadDemoDiagnosticsAsync(id, ct);
+        Require(manual is { ManualRemoval: true, ProvisioningStatus: "ready" }, "Cleanup diagnostics missing");
+        Require((await queue.ReadActivityAsync(null, 100, ct)).Events.Count(e => e.Subject == id.ToString()
+            && e.Action == "Manual deletion requested") == 1, "Manual cleanup replay duplicated Activity");
+        Console.WriteLine("PASS  Real activity, extension replay, single-use Odoo grants, and fixed-slot deletion denial");
     }
 
     private static void Require(bool condition, string error)

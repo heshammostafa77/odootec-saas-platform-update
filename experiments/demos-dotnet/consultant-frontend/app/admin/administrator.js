@@ -13,7 +13,8 @@ export default function Administrator({ overview, section = 'overview' }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  const transitioning = overview?.demos?.some(demo => ['suspending', 'resuming'].includes(demo.status))
+  const transitioning = overview?.demos?.some(demo =>
+    ['queued', 'provisioning', 'suspending', 'resuming', 'removing'].includes(demo.status))
 
   useEffect(() => {
     if (!transitioning) return
@@ -39,6 +40,40 @@ export default function Administrator({ overview, section = 'overview' }) {
         'Could not change the demo state. Try again.')
     } catch {
       setError('Connection lost. Please try again.')
+    }
+    setBusy(false)
+  }
+
+  async function operateDemo(demo, action) {
+    const login = action === 'login'
+    const popup = login ? window.open('about:blank', '_blank') : null
+    if (popup) popup.opener = null
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/api/admin/demos/' + demo.id + '/' + action, {
+        method: 'POST',
+        headers: action === 'delete' ? { 'content-type': 'application/json' } : undefined,
+        body: action === 'delete' ? JSON.stringify({ confirmation: demo.id }) : undefined
+      })
+      if (response.status === 401) {
+        popup?.close()
+        return location.replace('/admin')
+      }
+      if (!response.ok) throw new Error(response.status === 409 ?
+        'This action is no longer available. Refresh to see the current state.' : 'Could not complete the demo action.')
+      if (login) {
+        const { location: next } = await response.json()
+        const expected = 'https://' + demo.address + '/_erp-admin/launch'
+        if (next !== expected) throw new Error('The Odoo login could not be verified.')
+        if (popup) popup.location.replace(next)
+        else location.assign(next)
+      } else {
+        router.refresh()
+      }
+    } catch (error) {
+      popup?.close()
+      setError(error.message)
     }
     setBusy(false)
   }
@@ -132,7 +167,8 @@ export default function Administrator({ overview, section = 'overview' }) {
               </tr>)}</tbody>
             </table></div> : <p>No verified applications yet.</p>}
           </section>
-        </> : section === 'demos' ? <DemoInventory demos={overview.demos} busy={busy} onAction={changeLifecycle} />
+        </> : section === 'demos' ? <DemoInventory demos={overview.demos} busy={busy} onAction={changeLifecycle}
+            onOperate={operateDemo} odooLoginEnabled={overview.odooLoginEnabled} />
           : section === 'activity' ? <Activity events={overview.events} before={overview.before} />
           : <DemoOverview overview={overview} />}
       </main>

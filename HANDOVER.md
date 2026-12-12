@@ -96,10 +96,14 @@ disabled. Before and after the rollout the four fixed StatefulSets, their
 pods and PVCs had the same identities. VM 100 and live HMLAB were outside
 the rollout. See the [public pool runbook](experiments/demos-dotnet/kubernetes/consultant/README.md#public-expiry-pool).
 
-The admin parity work adds Activity, richer Overview metrics and a dedicated
-All demos screen in the pilot branch. The public admin rollout is a separate
-step because the new views and worker require an additive database migration.
-See the [parity checklist](experiments/demos-dotnet/kubernetes/consultant/README.md#demos-admin-parity-checklist).
+The first admin parity item adds Activity, richer Overview metrics and All
+demos. The expiry pool supports admin Odoo sign-in, diagnostics, retry for
+failed provisioning, and confirmed manual deletion. An isolated Chrome
+test recovered the same order, signed into its real Odoo database, denied
+bootstrap replay and cross-slot access, and deleted both target volumes
+while the other slot remained ready. The public rollout kept the fixed
+StatefulSets, Pods, PVCs and HTTPS edge at their recorded identities. See the
+[parity checklist](experiments/demos-dotnet/kubernetes/consultant/README.md#demos-admin-parity-checklist).
 
 ERPUnity Postfix and Dovecot run on isolated worker VM 131. Private delivery,
 IMAPS and the public FortiGate SMTP route passed verification. Cloudflare

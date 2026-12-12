@@ -29,6 +29,7 @@ internal sealed partial class DemoQueue
             CHECK (phase IN ('waiting','suspending','failed') OR
                 (suspended_at IS NOT NULL AND delete_after IS NOT NULL))
         );
+        ALTER TABLE pilot_expiry ADD COLUMN IF NOT EXISTS manual_removal boolean NOT NULL DEFAULT false;
         ALTER TABLE pilot_expiry ADD COLUMN IF NOT EXISTS extensions_used integer NOT NULL DEFAULT 0;
         ALTER TABLE pilot_expiry DROP CONSTRAINT IF EXISTS pilot_expiry_expires_after_seconds_check;
         ALTER TABLE pilot_expiry ADD CONSTRAINT pilot_expiry_expires_after_seconds_check
@@ -259,10 +260,11 @@ internal sealed partial class DemoQueue
             UPDATE pilot_expiry SET phase = $4,
                 suspended_at = CASE WHEN $4 = 'suspended' THEN statement_timestamp() ELSE suspended_at END,
                 delete_after = CASE WHEN $4 = 'suspended'
-                    THEN statement_timestamp() + make_interval(secs => grace_seconds) ELSE delete_after END,
+                    THEN statement_timestamp() + make_interval(secs => CASE WHEN manual_removal THEN 0 ELSE grace_seconds END)
+                    ELSE delete_after END,
                 deleted_at = CASE WHEN $4 = 'deleted' THEN statement_timestamp() ELSE deleted_at END,
                 due_at = statement_timestamp() + make_interval(secs =>
-                    CASE WHEN $4 = 'suspended' THEN grace_seconds ELSE $5::integer END)
+                    CASE WHEN $4 = 'suspended' AND NOT manual_removal THEN grace_seconds ELSE $5::integer END)
             WHERE demo_id = $1 AND attempts = $2 AND phase = $3 AND due_at > clock_timestamp()
             """;
         await using var cmd = db.CreateCommand(registeredExpiry is not null && phase == "deleted" ? $"""

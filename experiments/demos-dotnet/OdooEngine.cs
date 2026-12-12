@@ -80,7 +80,12 @@ internal sealed partial class OdooEngine(HttpClient kubernetes, Func<string> rea
         app.MapPost(Managed, CreateAsync);
         app.MapPost(Managed + "/managed-{id}/lifecycle", LifecycleAsync);
         app.MapGet(Managed + "/managed-{id}", GetAsync);
-        if (PreviewRemovalEnabled) app.MapPost(Managed + "/managed-{id}/remove", RemoveDisposableAsync);
+        if (PreviewRemovalEnabled)
+        {
+            app.MapPost(Managed + "/managed-{id}/remove", RemoveDisposableAsync);
+            if (adminCredentialToken is not null)
+                app.MapGet(Managed + "/managed-{id:guid}/admin-credentials", ReadAdminCredentialsAsync);
+        }
     }
 
     private static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));

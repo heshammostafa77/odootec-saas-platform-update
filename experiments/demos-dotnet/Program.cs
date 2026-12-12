@@ -96,6 +96,8 @@ builder.WebHost.ConfigureKestrel(server =>
     else server.ListenLocalhost(5080);
 });
 builder.Services.AddHealthChecks();
+if (consultant && !odooEngine && ConsultantCapacity.Enabled)
+    builder.Services.AddSingleton<AdminOdooGateway>();
 var administrator = AdministratorPortal.Configure(builder, consultant ? new AdministratorSessionStore(database!) : null);
 var registration = ConsultantRegistration.Configure(builder, consultant ? new ConsultantAccounts(database!) : null);
 if (registration is not null && administrator is null)

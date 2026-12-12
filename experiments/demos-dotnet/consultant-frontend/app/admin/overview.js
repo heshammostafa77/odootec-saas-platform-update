@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 const statusLabels = {
   ready: 'Ready', suspended: 'Suspended', suspending: 'Suspending', resuming: 'Resuming',
@@ -21,8 +21,10 @@ function Status({ value }) {
   return <span className={'demo-status '+value}><i aria-hidden="true" />{statusLabels[value] ?? value}</span>
 }
 
-function Actions({ demo, busy, onAction }) {
-  const canExtend = demo.inExpiryPool && demo.status === 'ready' && demo.expiresAt
+function Actions({ demo, busy, onAction, onOperate, onInspect, onDelete, odooLoginEnabled }) {
+  if (!demo.inExpiryPool) return <span className="admin-muted">—</span>
+  const canExtend = demo.status === 'ready' && demo.expiresAt
+  const canRemove = ['ready', 'suspended'].includes(demo.status) && demo.expiresAt
   return <div className="inventory-actions">
     {(demo.restartUntil || canExtend) && <form className="restart-demo" onSubmit={event => {
       event.preventDefault()
@@ -32,11 +34,14 @@ function Actions({ demo, busy, onAction }) {
       <button disabled={busy} type="submit">{demo.restartUntil ? 'Extend and restart' : 'Extend'}</button>
     </form>}
     {demo.lifecycleAction && <button className="admin-secondary" disabled={busy} onClick={() => onAction(demo)}>
-      {demo.lifecycleAction === 'suspend' ? 'Suspend' : 'Resume'}
+      {demo.status === 'failed' ? 'Retry '+demo.lifecycleAction : demo.lifecycleAction === 'suspend' ? 'Suspend' : 'Resume'}
     </button>}
-    {demo.status === 'failed' && <a href="/admin/activity">Activity</a>}
-    {!demo.restartUntil && !canExtend && !demo.lifecycleAction && demo.status !== 'failed' &&
-      <span className="admin-muted">—</span>}
+    {demo.status === 'failed' && !demo.expiresAt && <button className="admin-secondary" disabled={busy}
+      onClick={() => onOperate(demo, 'retry')}>Retry</button>}
+    {odooLoginEnabled && canExtend && <button className="admin-secondary" disabled={busy}
+      onClick={() => onOperate(demo, 'login')}>Login to Odoo</button>}
+    <button className="admin-secondary" onClick={() => onInspect(demo)}>Diagnostics</button>
+    {canRemove && <button className="admin-secondary admin-danger" disabled={busy} onClick={() => onDelete(demo)}>Delete</button>}
   </div>
 }
 
@@ -62,7 +67,39 @@ function DemoLabel({ demo, metadata = false }) {
   </>
 }
 
-export function DemoInventory({ demos, busy, onAction }) {
+const failureText = {
+  'engine-rejected-order': 'The demo engine rejected the order.',
+  'invalid-engine-response': 'The demo engine returned an invalid reply.',
+  'engine-order-missing': 'The demo engine could not find the order.',
+  'engine-status-failed': 'The demo engine reported a failure.'
+}
+
+export function DemoInventory({ demos, busy, onAction, onOperate, odooLoginEnabled }) {
+  const dialog = useRef(null)
+  const detailsRequest = useRef(null)
+  const [modal, setModal] = useState(null)
+  const [details, setDetails] = useState(null)
+
+  async function inspect(demo) {
+    detailsRequest.current?.abort()
+    const controller = new AbortController()
+    detailsRequest.current = controller
+    setDetails(null)
+    setModal({ action: 'inspect', demo })
+    dialog.current.showModal()
+    try {
+      const response = await fetch('/api/admin/demos/' + demo.id + '/diagnostics', { signal: controller.signal })
+      const result = response.ok ? await response.json() : { unavailable: true }
+      if (!controller.signal.aborted) setDetails(result)
+    } catch {
+      if (!controller.signal.aborted) setDetails({ unavailable: true })
+    }
+  }
+
+  function confirmDelete(demo) {
+    setModal({ action: 'delete', demo })
+    dialog.current.showModal()
+  }
   const [filter, setFilter] = useState('all')
   const [state, setState] = useState('current')
   const [owner, setOwner] = useState('')
@@ -119,7 +156,8 @@ export function DemoInventory({ demos, busy, onAction }) {
           <td><Status value={demo.status} /></td>
           <td><Deadline value={deadline(demo)} />
             {demo.restartUntil && <div className="admin-muted">Cleanup begins</div>}</td>
-          <td><Actions demo={demo} busy={busy} onAction={onAction} /></td>
+          <td><Actions demo={demo} busy={busy} onAction={onAction} onOperate={onOperate}
+            onInspect={inspect} onDelete={confirmDelete} odooLoginEnabled={odooLoginEnabled} /></td>
         </tr>)}</tbody>
       </table></div> : <p className="inventory-empty">{demos.length ? 'No demos match this view.' : 'No demos have been requested.'}</p>}
       {lastPage > 0 && <div className="admin-pagination">
@@ -128,6 +166,34 @@ export function DemoInventory({ demos, busy, onAction }) {
         <button className="admin-secondary" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>Next</button>
       </div>}
     </section>
+    <dialog className="admin-dialog" ref={dialog} aria-labelledby="demo-dialog-title"
+      onClose={() => { detailsRequest.current?.abort(); setModal(null) }}>
+      {modal && <>
+        <h2 id="demo-dialog-title">{modal.action === 'delete' ? 'Delete demo?' : 'Demo diagnostics'}</h2>
+        <p>{modal.demo.address ?? modal.demo.id}</p>
+        {modal.action === 'delete' ? <>
+          <p>This permanently removes the demo’s database and filestore. The slot can then be reused.</p>
+          <div className="admin-pagination">
+            <button className="admin-secondary" autoFocus onClick={() => dialog.current.close()}>Cancel</button>
+            <button className="admin-danger" disabled={busy} onClick={() => {
+              dialog.current.close()
+              onOperate(modal.demo, 'delete')
+            }}>Delete demo permanently</button>
+          </div>
+        </> : <>
+          {!details ? <p role="status">Loading diagnostics…</p> : details.unavailable ? <p role="alert">Diagnostics are unavailable.</p> :
+            <dl>
+              <dt>Provisioning</dt><dd>{statusLabels[details.provisioningStatus] ?? details.provisioningStatus} · {details.provisioningAttempts} attempts</dd>
+              {details.provisioningError && <><dt>Last error</dt><dd>{failureText[details.provisioningError] ?? 'The last attempt failed.'}</dd></>}
+              {details.nextProvisioningAttempt && <><dt>Next attempt</dt><dd><Deadline value={details.nextProvisioningAttempt} /></dd></>}
+              {details.lifecycleStatus && <><dt>Lifecycle</dt><dd>{details.lifecycleAction} · {details.lifecycleStatus} · {details.lifecycleAttempts} attempts</dd></>}
+              {details.expiryPhase && <><dt>Expiry</dt><dd>{details.expiryPhase} · {details.expiryAttempts} attempts</dd></>}
+              {details.cleanupAfter && <><dt>Cleanup deadline</dt><dd><Deadline value={details.cleanupAfter} /></dd></>}
+            </dl>}
+          <div className="admin-pagination"><button className="admin-secondary" onClick={() => dialog.current.close()}>Close</button></div>
+        </>}
+      </>}
+    </dialog>
   </>
 }
 

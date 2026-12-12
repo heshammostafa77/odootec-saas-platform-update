@@ -218,3 +218,9 @@ dd { margin: 0 }
 .inventory-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
 .admin-pagination { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 22px; border-top: 1px solid var(--line) }
 .admin-overview-grid .inventory-title a, .admin-page-title a { font-weight: 650 }
+.admin-dialog { width: min(100% - 30px, 550px); border: 1px solid var(--line); border-radius: 15px; padding: 25px; color: var(--ink); background: var(--surface); box-shadow: 0 14px 48px #14213638 }
+.admin-dialog::backdrop { background: #14213688 }
+.admin-dialog h2 { font-size: 23px; font-weight: 800 }
+.admin-dialog .admin-pagination { margin-top: 15px; padding-inline: 0 }
+.admin-shell button.admin-danger { background: #fff5f5; color: #a02029; border: 1px solid #edaeae }
+.admin-shell button.admin-danger:hover { background: #fbe2e2 }

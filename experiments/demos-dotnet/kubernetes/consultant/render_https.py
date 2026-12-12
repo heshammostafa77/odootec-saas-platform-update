@@ -16,10 +16,11 @@ ADMIN_SECRET = "erpunity-administrator"
 REGISTRATION_VERSION = "consultant-registration-v1"
 REGISTRATION_SECRET = "erpunity-consultant-registration"
 CAPACITY_NAMESPACE = "erpunity-consultant-capacity"
-CAPACITY_VERSION = "consultant-capacity-v6"
-CAPACITY_DOTNET_VERSION = "consultant-capacity-v6"
-PUBLIC_POOL_VERSION = "consultant-public-pool-v1"
+CAPACITY_VERSION = "consultant-admin-controls-v2"
+CAPACITY_DOTNET_VERSION = "consultant-admin-controls-v2"
+PUBLIC_POOL_VERSION = "consultant-admin-controls-v2"
 PUBLIC_POOL_TLS = "consultant-portal-pool-tls"
+ADMIN_ODOO_SECRET = "erpunity-admin-odoo-engine"
 
 
 def resource(kind, name, spec):
@@ -210,7 +211,10 @@ def capacity_preview(expiry=False):
                     env("DemosEngine__ConsultantNamespace", CAPACITY_NAMESPACE),
                 ])
                 if expiry:
-                    container["env"].extend(expiry_preview_settings())
+                    container["env"].extend([
+                        *expiry_preview_settings(), reference("DemosEngine__AdminOdooToken", "secretKeyRef",
+                                                              ADMIN_ODOO_SECRET, "token", optional=True)
+                    ])
             else:
                 container["env"].extend([
                     env("CONSULTANT_REGISTERED_CAPACITY", "1"),
@@ -230,7 +234,18 @@ def capacity_preview(expiry=False):
             slot = "c" if name == "https-odoo-a-ingress" else "d"
             metadata["name"] = f"https-odoo-{slot}-ingress"
             spec["podSelector"]["matchLabels"]["app"] = f"odoo-{slot}"
+    if expiry:
+        for item in admin_odoo_policies():
+            item["metadata"]["namespace"] = CAPACITY_NAMESPACE
+            items.append(item)
     return items
+
+
+def admin_odoo_policies():
+    return [
+        policy("admin-api-to-odoo-engine", API, "egress", allow("to", ["odoo-engine"], 8080)),
+        policy("odoo-engine-from-admin-api", "odoo-engine", "ingress", allow("from", [API], 8080)),
+    ]
 
 
 def public_pool_settings():
@@ -253,6 +268,7 @@ def public_pool():
                 container["env"].extend([
                     env("DemosEngine__RegisteredCapacity", "1"),
                     env("DemosRegistration__PublicSignup", "false"),
+                    reference("DemosEngine__AdminOdooToken", "secretKeyRef", ADMIN_ODOO_SECRET, "token"),
                     *public_pool_settings()
                 ])
             else:
@@ -271,7 +287,7 @@ def public_pool():
             spec["egress"][1] = allow("to", [GATEWAY], 18569, 18570, 18571, 18572)
     items.extend(policy(f"https-odoo-{slot}-ingress", f"odoo-{slot}", "ingress",
                         allow("from", [GATEWAY], 8069)) for slot in ("c", "d"))
-    return items
+    return items + admin_odoo_policies()
 
 
 if __name__ == "__main__":

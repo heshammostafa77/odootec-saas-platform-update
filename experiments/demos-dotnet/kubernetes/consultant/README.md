@@ -262,19 +262,23 @@ before expiry and a two-day grace period after confirmed suspension. Public
 signup stays disabled. A pool consultant account must already be approved
 before it can request a demo.
 
-Stage both `consultant-public-pool-v1` Linux images on VM 131. In the public
+Stage both `consultant-admin-controls-v2` Linux images on VM 131. In the public
 namespace, add the C and D Secrets, runtime and database-init ConfigMaps,
 workloads and per-slot network policies. Use the shell script and slot runtime
 files from the pool render. The differently named TLS Secret must cover
 the portal and A through D. Run the isolated schema migration Job before
-rolling the engine and worker. The migration validates the pool-aware owner
+rolling the engine and worker. The migration Job for this release is
+`consultant-admin-controls-schema-v1`. The API and engine share the
+`erpunity-admin-odoo-engine` Secret's `token` value for the credential endpoint.
+Use the rendered network policies to allow only the HTTPS API to reach that
+endpoint on the isolated engine. The migration validates the pool-aware owner
 constraint before dropping the original fixed-owner-only check, preserving
 the existing A and B ownership constraints. The existing worker also serves fixed orders.
 Keep its authenticated SMTP configuration in `expiry-warning-smtp` and
 allow STARTTLS to the lab mail service on 587 in both directions of the
 network policy. Apply the HTTPS service additions and API, frontend, gateway
-and edge updates in that order. Preserve the existing edge NodePort and
-FortiGate relay. Roll back those deployments to their prior revisions if
+updates in that order. Keep the existing edge deployment, NodePort,
+certificate and FortiGate relay for the admin controls rollout. Roll back those deployments to their prior revisions if
 the portal or fixed demo checks fail.
 
 ## Private capacity preview
@@ -320,11 +324,11 @@ registration.
 
 ## Demos admin parity checklist
 
-1. **Activity, Overview and All demos.** The first change adds a paginated
-   activity log, expiry and engine summaries, and a dedicated inventory
-   with search, consultant and status filters, sorting and running-demo
-   extensions. Admin login to Odoo, diagnostics, retry and manual deletion
-   remain to be ported. The worker reports engine reachability. Activity is
+1. **Activity, Overview and All demos.** Includes a paginated activity log,
+   expiry and engine summaries, a searchable inventory with consultant and
+   status filters, and extensions. The expiry pool also has authenticated
+   Odoo login, diagnostics, retry for failed provisioning or eligible
+   lifecycle operations, and manual deletion for ready or suspended demos. The worker reports engine reachability. Activity is
    recorded in the same transaction as each tracked change. The migration
    imports only preexisting events with recorded timestamps.
 2. **Settings and consultant management.** Add validated lifecycle and capacity
@@ -334,8 +338,12 @@ registration.
    test demos. Verify the real Enterprise HR template in the isolated lab.
 
 The admin parity changes require the consultant schema migration before
-starting the new API and worker. The initial validation uses a disposable
-PostgreSQL database and loopback browser fixture.
+starting the new API and worker. The login handoff uses a single-use grant
+bound to the administrator's MFA session, the slot, and the exact order.
+The gateway authenticates to Odoo server-side. Expiry, retirement, and
+administrator logout revoke gateway access. Manual deletion uses the same
+fenced cleanup as expiry and releases a slot only after storage removal
+has been verified. The fixed A/B demos are excluded from these controls.
 
 ## Comparison with the current Demos portal
 
