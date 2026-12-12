@@ -254,7 +254,7 @@ submission-only deployment.
 ## Public expiry pool
 
 The public ERPUnity administrator overview runs the Slate design. Its filters
-and search distinguish the expiry pool from the fixed demos. The production
+and search distinguish the expiry pool from the fixed demos. The public
 profile enables expiry in `demos-consultant` only for the new C and D slots.
 The original A and B workloads, database roles, volumes and routing have
 no expiry policy. The new pool uses a seven-day lifetime, a warning one day
@@ -267,7 +267,9 @@ namespace, add the C and D Secrets, runtime and database-init ConfigMaps,
 workloads and per-slot network policies. Use the shell script and slot runtime
 files from the pool render. The differently named TLS Secret must cover
 the portal and A through D. Run the isolated schema migration Job before
-rolling the engine and worker. The existing worker also serves fixed orders.
+rolling the engine and worker. The migration validates the pool-aware owner
+constraint before dropping the original fixed-owner-only check, preserving
+the existing A and B ownership constraints. The existing worker also serves fixed orders.
 Keep its authenticated SMTP configuration in `expiry-warning-smtp` and
 allow STARTTLS to the lab mail service on 587 in both directions of the
 network policy. Apply the HTTPS service additions and API, frontend, gateway

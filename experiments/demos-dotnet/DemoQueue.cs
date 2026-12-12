@@ -35,6 +35,8 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
                 OR (owner_email = 'consultant-b@example.test' AND id = '{OdooEngine.ConsultantBId}')
                 OR (owner_email NOT IN ('consultant-a@example.test', 'consultant-b@example.test')
                     AND capacity_slot IS NOT NULL));
+        -- The first installed pilot used an unnamed two-owner check.
+        ALTER TABLE pilot_demos DROP CONSTRAINT IF EXISTS pilot_demos_check1;
         CREATE UNIQUE INDEX IF NOT EXISTS consultant_active_owner ON pilot_demos(owner_email) WHERE retired_at IS NULL;
         DROP INDEX IF EXISTS consultant_owner;
         CREATE UNIQUE INDEX IF NOT EXISTS consultant_active_slot ON pilot_demos(capacity_slot) WHERE retired_at IS NULL;
