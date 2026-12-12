@@ -62,6 +62,19 @@ if (queue is not null)
         if (!await queue.EnqueueAsync(order, ct)) return Results.Conflict();
         return Results.Accepted($"/api/pilot/demos/{order.Id}", new { order.Id });
     });
+    const string lifecycle = "/api/pilot/demos/{id:guid}/lifecycle";
+    app.MapPost(lifecycle, async Task<IResult> (Guid id, LifecycleRequest request, CancellationToken ct) =>
+    {
+        if (request.RequestId == Guid.Empty || request.Action is not ("suspend" or "resume"))
+            return Results.BadRequest();
+        var (found, operation) = await queue.EnqueueLifecycleAsync(id, request, ct);
+        if (!found) return Results.NotFound();
+        if (operation is null) return Results.Conflict();
+        return Results.Accepted($"/api/pilot/demos/{id}/lifecycle/{request.RequestId}", operation);
+    });
+    app.MapGet(lifecycle + "/{requestId:guid}", async Task<IResult> (Guid id, Guid requestId, CancellationToken ct) =>
+        await queue.FindLifecycleAsync(id, requestId, ct) is { } operation
+            ? Results.Ok(operation) : Results.NotFound());
     app.MapGet("/api/pilot/demos/{id:guid}", async Task<IResult> (Guid id, CancellationToken ct) =>
         await queue.FindAsync(id, ct) is { } demo ? Results.Ok(demo) : Results.NotFound());
 }

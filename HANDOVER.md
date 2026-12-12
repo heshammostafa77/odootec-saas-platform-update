@@ -9,6 +9,8 @@ contract check are independent of the serving portal releases. The API, worker,
 PostgreSQL and synthetic engine now run inside its own K3s cluster. The worker
 now points to the isolated Odoo engine, which provisioned one verified
 Odoo 19 Community instance in `demos-odoo`.
+The isolated instance has also passed suspend and resume through the .NET
+worker, including worker restart and preservation of a test record and attachment.
 
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of

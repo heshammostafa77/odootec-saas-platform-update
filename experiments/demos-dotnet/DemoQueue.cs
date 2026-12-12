@@ -14,7 +14,7 @@ internal sealed record PilotOrder(Guid Id, string Template, string Label)
 internal sealed record DemoState(Guid Id, string Status, int Attempts, string? Host);
 internal sealed record Claim(DemoOrder Order, string Status, int Attempt);
 
-internal sealed class DemoQueue(NpgsqlDataSource db)
+internal sealed partial class DemoQueue(NpgsqlDataSource db)
 {
     public async Task MigrateAsync()
     {
@@ -35,7 +35,7 @@ internal sealed class DemoQueue(NpgsqlDataSource db)
             );
             CREATE INDEX IF NOT EXISTS pilot_due ON pilot_demos (due_at, id)
                 WHERE status IN ('queued','provisioning');
-            """, connection, transaction);
+            """ + "\n" + LifecycleSchema, connection, transaction);
         await cmd.ExecuteNonQueryAsync();
         await transaction.CommitAsync();
     }
@@ -55,7 +55,17 @@ internal sealed class DemoQueue(NpgsqlDataSource db)
 
     public async Task<DemoState?> FindAsync(Guid id, CancellationToken ct)
     {
-        await using var cmd = db.CreateCommand("SELECT status, attempts, host FROM pilot_demos WHERE id = $1");
+        await using var cmd = db.CreateCommand("""
+            SELECT CASE WHEN l.status IN ('queued','verifying')
+                        THEN CASE l.action WHEN 'suspend' THEN 'suspending' ELSE 'resuming' END
+                        ELSE coalesce(l.status, d.status) END, d.attempts, d.host
+            FROM pilot_demos d
+            LEFT JOIN LATERAL (
+                SELECT action, status FROM pilot_lifecycle WHERE demo_id = d.id
+                ORDER BY sequence_id DESC LIMIT 1
+            ) l ON true
+            WHERE d.id = $1
+            """);
         cmd.Parameters.AddWithValue(id);
         await using var row = await cmd.ExecuteReaderAsync(ct);
         return await row.ReadAsync(ct)

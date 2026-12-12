@@ -61,6 +61,7 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
     public void MapEndpoints(WebApplication app)
     {
         app.MapPost(Managed, CreateAsync);
+        app.MapPost(Managed + "/managed-{id}/lifecycle", LifecycleAsync);
         app.MapGet(Managed + "/managed-{id}", GetAsync);
     }
 
@@ -96,7 +97,23 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
         return ResolveAsync(uuid, null, ct);
     }
 
-    private async Task<IResult> ResolveAsync(Guid id, string? digest, CancellationToken ct)
+    internal async Task<IResult> LifecycleAsync(HttpRequest request, string id, CancellationToken ct)
+    {
+        if (!Authorized(request)) return Results.Unauthorized();
+        if (!Guid.TryParseExact(id, "D", out var uuid) || uuid == Guid.Empty || !request.HasJsonContentType())
+            return Results.UnprocessableEntity();
+        Lifecycle? command;
+        try
+        {
+            command = await JsonSerializer.DeserializeAsync<Lifecycle>(request.Body, Input, ct);
+        }
+        catch (JsonException) { return Results.UnprocessableEntity(); }
+
+        if (command?.Action is not ("suspend" or "resume")) return Results.UnprocessableEntity();
+        return await ResolveAsync(uuid, null, ct, command.Action == "suspend" ? 0 : 1);
+    }
+
+    private async Task<IResult> ResolveAsync(Guid id, string? digest, CancellationToken ct, int? target = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(7));
@@ -110,31 +127,39 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
                 var annotations = state.Metadata.Annotations;
                 var owner = annotations?.GetValueOrDefault(Owner);
                 var fingerprint = annotations?.GetValueOrDefault(Digest);
-                if (digest is null && owner != id.ToString()) return Results.NotFound();
-                if (owner is not null || fingerprint is not null || state.Spec.Replicas != 0)
+                var version = state.Metadata.ResourceVersion;
+                var replicas = target ?? 1;
+                object patch;
+                if (digest != null && owner is null && fingerprint is null && state.Spec.Replicas == 0)
                 {
-                    if (owner != id.ToString() || fingerprint is null || (digest != null && digest != fingerprint))
-                        return Results.Conflict();
-                    return Describe(id, state);
-                }
-
-                var patch = new
-                {
-                    metadata = new
+                    patch = new
                     {
-                        resourceVersion = state.Metadata.ResourceVersion,
-                        annotations = new Dictionary<string, string> { [Owner] = id.ToString(), [Digest] = digest! }
-                    },
-                    spec = new { replicas = 1 }
-                };
+                        metadata = new
+                        {
+                            resourceVersion = version,
+                            annotations = new Dictionary<string, string> { [Owner] = id.ToString(), [Digest] = digest }
+                        },
+                        spec = new { replicas }
+                    };
+                }
+                else
+                {
+                    if (digest is null && owner != id.ToString()) return Results.NotFound();
+                    if (owner != id.ToString() || string.IsNullOrEmpty(fingerprint) || (digest != null && digest != fingerprint))
+                        return Results.Conflict();
+                    // A create replay only describes the existing claim, even while suspended.
+                    if (target is null || target == state.Spec.Replicas) return Describe(id, state);
+                    if (state.Spec.Replicas is not (0 or 1)) return Results.Conflict();
+                    patch = new { metadata = new { resourceVersion = version }, spec = new { replicas } };
+                }
                 using var response = await SendAsync(HttpMethod.Patch, JsonContent.Create(patch,
                     new MediaTypeHeaderValue("application/merge-patch+json")), deadline.Token);
                 if (response.StatusCode == HttpStatusCode.Conflict) continue;
-                var claimed = await ReadAsync(response, deadline.Token);
-                if (claimed.Metadata.Annotations?.GetValueOrDefault(Owner) != id.ToString() ||
-                    claimed.Metadata.Annotations.GetValueOrDefault(Digest) != digest || claimed.Spec.Replicas != 1)
+                var updated = await ReadAsync(response, deadline.Token);
+                if (updated.Metadata.Annotations?.GetValueOrDefault(Owner) != id.ToString() ||
+                    updated.Metadata.Annotations.GetValueOrDefault(Digest) != (digest ?? fingerprint) || updated.Spec.Replicas != replicas)
                     return Results.StatusCode(503);
-                return Describe(id, claimed);
+                return Describe(id, updated);
             }
         }
         catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException
@@ -165,16 +190,21 @@ internal sealed class OdooEngine(HttpClient kubernetes, Func<string> readToken, 
 
     private static IResult Describe(Guid id, StatefulSet state)
     {
-        var status = state.Spec.Replicas != 1 ? "failed" :
-            state.Status?.ObservedGeneration == state.Metadata.Generation && state.Status.ReadyReplicas == 1
-                ? "ready" : "provisioning";
+        var observed = state.Status?.ObservedGeneration == state.Metadata.Generation;
+        var status = state.Spec.Replicas switch
+        {
+            0 => observed && state.Status is { Replicas: 0, ReadyReplicas: 0 } ? "suspended" : "suspending",
+            1 => observed && state.Status is { ReadyReplicas: 1 } ? "ready" : "provisioning",
+            _ => "failed"
+        };
         return Results.Ok(new EngineDemo($"managed-{id}", status, Host));
     }
 
+    private sealed record Lifecycle(string Action);
     private sealed record Order(Guid Id, string Template, string Company, string CustomerEmail,
         string OdooSubdomain, int Term, int Seats);
     private sealed record StatefulSet(Metadata Metadata, Spec Spec, Status? Status);
     private sealed record Metadata(string ResourceVersion, long Generation, Dictionary<string, string>? Annotations);
     private sealed record Spec(int? Replicas);
-    private sealed record Status(long ObservedGeneration, int ReadyReplicas);
+    private sealed record Status(long ObservedGeneration, int? Replicas, int ReadyReplicas);
 }

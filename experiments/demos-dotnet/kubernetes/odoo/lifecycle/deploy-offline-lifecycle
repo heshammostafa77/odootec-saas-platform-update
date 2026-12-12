@@ -1,0 +1,48 @@
+#!/bin/sh
+set -eu
+
+test "$(hostname -s)" = demos-dotnet-pilot
+kube() {
+  /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"
+}
+pilot() { kube -n demos-pilot "$@"; }
+report() { printf '%s\n' "$1" >/dev/ttyS0; }
+server=$(kube config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+case "$server" in
+  https://127.0.0.1:6443|https://localhost:6443|https://192.0.2.100:6443) ;;
+  *) printf 'Unexpected Kubernetes endpoint\n' >&2; exit 1 ;;
+esac
+report LIFECYCLE_STAGE=STARTING
+attempt=0
+until kube get --raw=/readyz >/dev/null 2>&1; do
+  attempt=$((attempt + 1))
+  test "$attempt" -lt 45
+  sleep 2
+done
+kube wait --for=condition=Ready node/demos-dotnet-pilot --timeout=120s
+kube -n kube-system rollout status deployment/coredns --timeout=120s
+
+seed=$(blkid -L cidata)
+mountpoint=/mnt/demos-lifecycle-seed
+mkdir -p "$mountpoint"
+mount -o ro "$seed" "$mountpoint"
+trap 'cd / && umount "$mountpoint"' EXIT
+cd "$mountpoint"
+sha256sum --check lifecycle.sha256
+/usr/local/bin/k3s ctr -n k8s.io images import lifecycle-dotnet.tar
+
+pilot rollout status statefulset/postgres --timeout=135s
+pilot apply -f migration.yaml
+pilot wait --for=condition=Complete job/demos-lifecycle-schema-v1 --timeout=140s
+report LIFECYCLE_STAGE=MIGRATED
+
+image=localhost/demos-pilot-dotnet:lifecycle-v1
+pilot set image deployment/odoo-engine "engine=$image"
+pilot rollout status deployment/odoo-engine --timeout=120s
+pilot set image deployment/demos-worker "worker=$image"
+pilot rollout status deployment/demos-worker --timeout=120s
+pilot set image deployment/demos-api "api=$image"
+pilot rollout status deployment/demos-api --timeout=120s
+report LIFECYCLE_STAGE=WORKLOADS_READY
+
+PYTHONUNBUFFERED=1 python3 verify-lifecycle.py

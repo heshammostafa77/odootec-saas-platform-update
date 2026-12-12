@@ -31,6 +31,9 @@ internal sealed class DemoEngineClient(HttpClient http, string token)
     public Task SuspendAsync(Guid id, CancellationToken cancellationToken) =>
         PostAsync(DemoPath(id) + "/lifecycle", new { action = "suspend" }, TimeSpan.FromSeconds(10), cancellationToken);
 
+    public Task ResumeAsync(Guid id, CancellationToken cancellationToken) =>
+        PostAsync(DemoPath(id) + "/lifecycle", new { action = "resume" }, TimeSpan.FromSeconds(10), cancellationToken);
+
     public Task RemoveAsync(Guid id, string host, CancellationToken cancellationToken) =>
         PostAsync(DemoPath(id) + "/remove", new { confirmation = host }, TimeSpan.FromMinutes(2), cancellationToken);
 
@@ -80,7 +83,7 @@ internal sealed class DemoEngineClient(HttpClient http, string token)
             host = null;
 
         if (demo is null || demo.Id != $"managed-{id}" ||
-            demo.Status is not ("queued" or "provisioning" or "ready" or "failed") ||
+            demo.Status is not ("queued" or "provisioning" or "ready" or "failed" or "suspending" or "suspended") ||
             (demo.Status == "ready" && host is null))
         {
             throw new InvalidDataException("The demo engine returned an invalid demo.");

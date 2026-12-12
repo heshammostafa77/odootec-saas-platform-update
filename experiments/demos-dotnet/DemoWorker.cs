@@ -33,9 +33,15 @@ internal sealed class DemoWorker(DemoQueue queue, ILogger<DemoWorker> logger) : 
         {
             try
             {
+                var idle = true;
                 if (await queue.ClaimAsync(stoppingToken) is { } claim)
+                {
                     await ProcessAsync(engine, claim, stoppingToken);
-                else
+                    idle = false;
+                }
+                if (await queue.ClaimLifecycleAsync(stoppingToken) is { } lifecycle)
+                    await ProcessLifecycleAsync(engine, lifecycle, stoppingToken);
+                else if (idle)
                     await Task.Delay(500, stoppingToken);
             }
             catch (NpgsqlException ex) when (ex.IsTransient)
@@ -44,6 +50,58 @@ internal sealed class DemoWorker(DemoQueue queue, ILogger<DemoWorker> logger) : 
                 await Task.Delay(2000, stoppingToken);
             }
         }
+    }
+
+    private async Task ProcessLifecycleAsync(DemoEngineClient engine, LifecycleClaim claim, CancellationToken ct)
+    {
+        // A lost POST reply can replay the same desired state. Once acknowledged,
+        // persist the verification phase so a restart only needs to read the engine.
+        const int maxAttempts = 180;
+        var op = claim.Operation;
+        var status = "failed";
+        var delay = 2;
+        try
+        {
+            if (op.Attempts <= maxAttempts)
+            {
+                if (op.Status == "queued")
+                {
+                    if (op.Action == "suspend") await engine.SuspendAsync(op.Id, ct);
+                    else await engine.ResumeAsync(op.Id, ct);
+                    status = "verifying";
+                    delay = 4;
+                }
+                else
+                {
+                    var demo = await engine.GetAsync(op.Id, ct);
+                    status = (op.Action, demo?.Status) switch
+                    {
+                        ("suspend", "suspending") or ("resume", "provisioning") => "verifying",
+                        ("suspend", "suspended") => "suspended",
+                        ("resume", "ready") when demo!.Host == claim.Host => "ready",
+                        _ => "failed"
+                    };
+                }
+            }
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is null or HttpStatusCode.RequestTimeout
+            or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError)
+        {
+            status = op.Status;
+            delay = 1 << Math.Min(op.Attempts, 5);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            status = op.Status;
+            delay = 1 << Math.Min(op.Attempts, 5);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or JsonException)
+        {
+            status = "failed";
+        }
+
+        if (op.Attempts >= maxAttempts && status is "queued" or "verifying") status = "failed";
+        await queue.FinishLifecycleAsync(op, status, delay, ct);
     }
 
     private async Task ProcessAsync(DemoEngineClient engine, Claim claim, CancellationToken ct)

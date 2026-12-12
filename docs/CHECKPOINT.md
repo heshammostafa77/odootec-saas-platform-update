@@ -31,6 +31,14 @@ Browser access was verified separately through a laptop-local SSH tunnel,
 a root-only Unix socket on hmlab2, and an authenticated VSOCK relay on VM 100.
 The Odoo login page returned HTTP 200 and the guest still had no NIC.
 
+The real .NET lifecycle then passed suspend and resume on VM 100. Suspend
+reached zero Odoo pods after replacing the original worker. Resume returned
+the same StatefulSet, database volume and filestore volume. Odoo login,
+the test record and the attachment checksum matched after resume. A stale
+suspend replay preserved the ready state. The lab verification finished with
+the Odoo test still available. The Node expiry and cleanup checks used an
+offline fake engine and disposable PostgreSQL.
+
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 
 - **PR 786 (`5c730e6`):** brings the Store up to the Demos portal: at most 3 password reset mails per account per hour

@@ -1,0 +1,36 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: demos-lifecycle-schema-v1
+  namespace: demos-pilot
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 120
+  template:
+    metadata:
+      labels:
+        pilot-client: dotnet
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: migrate
+          image: localhost/demos-pilot-dotnet:lifecycle-v1
+          imagePullPolicy: Never
+          command: [dotnet, /pilot/Demos.Pilot.dll, --migrate]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          env:
+            - {name: DEMOS_PILOT_CLUSTER, value: "1"}
+            - name: ConnectionStrings__Demos
+              valueFrom:
+                secretKeyRef: {name: pilot-runtime, key: database-connection}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}

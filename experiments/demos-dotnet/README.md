@@ -164,6 +164,53 @@ The host's transient `demos-pilot-browser-100` unit runs `browser-relay.py host`
 with the host copy of the key. A host reboot requires restoring that runtime
 unit and its private inputs. No Proxmox IP listener or live gateway rule is used.
 
+## Suspend and resume the real Odoo fixture
+
+The pilot API accepts `POST /api/pilot/demos/{id}/lifecycle` with JSON fields
+`action` (`suspend` or `resume`) and `requestId` (a new UUID). Poll
+`GET /api/pilot/demos/{id}/lifecycle/{requestId}` for the operation result.
+A replay with the same request ID and payload returns the original result.
+The queue admits one active transition per demo and saves the operation in
+PostgreSQL. The worker uses expiring claims and fences updates by the attempt
+number. A separate migration job creates the lifecycle ledger without changing
+the existing orders.
+
+The authenticated engine verifies the order owner and uses a resource-version
+guard when changing the desired replica count. Suspend means zero Odoo pods
+with the database and filestore volumes retained. Resume brings the same
+StatefulSet back to one ready pod. This real lifecycle has no removal action.
+
+To reproduce the offline upgrade, publish the Linux amd64 application output
+as a layer over the pinned .NET base in `kubernetes/images.lock`. Export it to
+`lifecycle-dotnet.tar` with local tag `localhost/demos-pilot-dotnet:lifecycle-v1`.
+Prepare a NoCloud ISO labeled `cidata` with the files from
+`kubernetes/odoo/lifecycle/`, `vm/network-config`, the image archive, and a
+`lifecycle.sha256` manifest covering those inputs. Attach it to VM 100 alone
+using a new cloud-init instance ID for reruns. This seed imports the image,
+runs the migration, updates the three .NET deployments and runs the proof.
+The detailed log stays at `/var/log/demos-lifecycle.log` inside VM 100.
+
+The proof creates a labeled test contact and binary attachment in the pilot
+Odoo database, interrupts the worker after the engine accepts the suspend
+request, and verifies that the replacement worker completes it. It then
+resumes the demo, checks the StatefulSet and both volume identities, signs in
+again and compares the original record, attachment and the physical filestore
+hash. It also replays the old suspend request and checks that the restored
+workload does not change.
+
+Verified on VM 100 on 2026-12-12. The original worker stopped after suspend
+was recorded, its replacement observed zero Odoo pods, and resume restored
+access on the same StatefulSet and volume claims. The Odoo test record and
+attachment survived with the same data and the same filestore SHA-256.
+Replaying the previous suspend request kept the demo ready.
+
+An offline Node.js comparison fixture ran the existing Demos flow suite
+against a disposable PostgreSQL instance and fake engine. All ten tests
+passed. A scratch-only variant also passed all ten and verified repeated
+grace-period sweeps and exactly one removal after grace. The baseline uses
+synthetic timestamps, so the results establish behavior rather than runtime
+performance. Automatic expiry and real cleanup remain outside this .NET slice.
+
 ## Demos migration sequence
 
 1. Establish the Node.js baseline in the same disconnected lab with a synthetic
