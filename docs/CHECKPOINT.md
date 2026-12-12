@@ -113,7 +113,12 @@ needs capacity separate from the two fixed slots. See the
 ERPUnity Postfix and Dovecot run on isolated worker VM 131. Private delivery,
 IMAPS and the public FortiGate SMTP route passed verification. Cloudflare
 has the lab MX. Brevo TLS and SMTP authentication passed from the mail pod.
-Portal notification integration is pending. See the [mail server runbook](../experiments/demos-dotnet/kubernetes/consultant/mailserver/README.md).
+Private portal verification now works through ERPUnity SMTP. See the [mail server runbook](../experiments/demos-dotnet/kubernetes/consultant/mailserver/README.md).
+
+The private registration browser test passed signup, ERPUnity mailbox receipt,
+single-use verification, MFA-protected administrator approval and consultant
+sign-in. Public signup is still disabled. See the
+[registration results](../experiments/demos-dotnet/kubernetes/consultant/README.md#consultant-registration-and-approval-candidate).
 
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 

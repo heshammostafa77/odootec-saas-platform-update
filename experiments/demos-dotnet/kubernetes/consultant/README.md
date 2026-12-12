@@ -209,6 +209,15 @@ approved sign-in and account isolation with a test mailbox and a disposable
 PostgreSQL pod on the isolated worker. The same API integration also
 exercised decline, concurrent decision handling and sign-out.
 
+The second browser pass used the deployed ERPUnity mail server from a
+private namespace with a disposable database and temporary administrator.
+Chrome submitted signup through Next.js and the .NET API sent the
+verification message over authenticated STARTTLS. The test received it
+in the ERPUnity inbox, verified the address, confirmed link replay and
+pending sign-in were denied, approved the application after administrator
+MFA, and verified the consultant could sign in. The public registration
+route returned HTTP 404 before and after the test.
+
 Registration is opt-in. The registration schema Job completed on the
 isolated cluster and the candidate images are staged on VM 131. The public
 API and frontend still use the administrator release. The registration
