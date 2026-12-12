@@ -5,7 +5,6 @@ ssh_pwauth: false
 disable_root: true
 package_update: false
 package_upgrade: false
-output: {all: '| tee -a /var/log/cloud-init-output.log /dev/ttyS0'}
 bootcmd:
   - [systemctl, mask, systemd-networkd-wait-online.service]
 write_files:
@@ -42,7 +41,8 @@ write_files:
       install -m 0644 Demos.Pilot.staticwebassets.endpoints.json /opt/demos-dotnet-pilot/
       cd /
       systemctl daemon-reload
-      systemctl enable --now demos-dotnet-pilot.service
+      systemctl enable demos-dotnet-pilot.service
+      systemctl restart demos-dotnet-pilot.service
       python3 - <<'PY'
       import time
       from urllib.error import URLError

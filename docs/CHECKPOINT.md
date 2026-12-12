@@ -10,7 +10,9 @@ demo engine contract probe on `codex/demos-dotnet`. The /healthz bootstrap and
 offline K3s configuration are documented in the
 [pilot runbook](../experiments/demos-dotnet/README.md). The synthetic contract
 test passes including retry after the engine accepts a create request and drops
-the response. Existing HMLAB Helm release revisions were verified separately.
+the response. After a reboot, the pilot returned HTTP 200 and the K3s node
+and CoreDNS reported ready. Proxmox confirmed the VM has no NIC. Existing
+HMLAB Helm release revisions were verified separately.
 
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 

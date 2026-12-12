@@ -40,7 +40,9 @@ endpoint manifest, and an `application.sha256` manifest produced with
 `k3s-airgap-images-amd64.tar.zst` from the official v1.37.3+k3s1 release, plus
 `k3s.sha256` with the two entries from the release's checksum manifest. Use
 volume label `cidata`. The scripts emit the API health and K3s readiness
-markers on serial console 0. The K3s default route terminates at a dummy
+markers on serial console 0. On 2026-12-12 a reboot verified HTTP 200
+and readiness of the K3s node and CoreDNS with no Proxmox NIC. The K3s
+default route terminates at a dummy
 interface inside the guest. The API bootstrap service is loopback-only and
 runs under systemd.
 
