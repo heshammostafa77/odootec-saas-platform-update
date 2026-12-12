@@ -9,8 +9,8 @@ async function proxy(request, { params }) {
   const review = parts.length === 4 && parts[0] === 'admin' && parts[1] === 'consultants' &&
     validId(parts[2]) && parts[3] === 'decision'
   const lifecycle = parts.length === 4 && parts[0] === 'admin' && parts[1] === 'demos' &&
-    validId(parts[2]) && ['lifecycle', 'extend'].includes(parts[3])
-  const adminExtension = lifecycle && parts[3] === 'extend'
+    validId(parts[2]) && ['lifecycle', 'extend', 'extend-running'].includes(parts[3])
+  const adminExtension = lifecycle && parts[3] !== 'lifecycle'
   const extension = parts[0] === 'orders' && validId(parts[1]) && parts.length === 3 && parts[2] === 'extend'
   const allowed = post
     ? review || lifecycle || extension || ['login', 'request', 'logout', 'registration', 'registration/verify', 'admin/sign-in', 'admin/sign-out'].includes(action)

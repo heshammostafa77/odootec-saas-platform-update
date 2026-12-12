@@ -96,6 +96,11 @@ disabled. Before and after the rollout the four fixed StatefulSets, their
 pods and PVCs had the same identities. VM 100 and live HMLAB were outside
 the rollout. See the [public pool runbook](experiments/demos-dotnet/kubernetes/consultant/README.md#public-expiry-pool).
 
+The admin parity work adds Activity, richer Overview metrics and a dedicated
+All demos screen in the pilot branch. The public admin rollout is a separate
+step because the new views and worker require an additive database migration.
+See the [parity checklist](experiments/demos-dotnet/kubernetes/consultant/README.md#demos-admin-parity-checklist).
+
 ERPUnity Postfix and Dovecot run on isolated worker VM 131. Private delivery,
 IMAPS and the public FortiGate SMTP route passed verification. Cloudflare
 has the lab MX. Brevo TLS and SMTP authentication passed from the mail pod.

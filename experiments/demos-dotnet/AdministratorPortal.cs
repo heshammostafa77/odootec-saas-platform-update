@@ -17,7 +17,8 @@ internal sealed record AdministratorDemo(Guid Id, string Consultant, string Stat
     [property: System.Text.Json.Serialization.JsonIgnore(Condition =
         System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] DateTime? ExpiresAt = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition =
-        System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool InExpiryPool = false);
+        System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool InExpiryPool = false,
+    string? Address = null);
 
 internal sealed class AdministratorPortal(string email, string passwordHash, byte[] authenticatorKey,
     IAdministratorSessionStore sessions)
@@ -149,9 +150,35 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
         }).RequireRateLimiting(LoginPolicy);
 
         var authorized = endpoints.MapGroup("").RequireAuthorization(Role);
-        authorized.MapGet("/overview", async (CancellationToken ct) => new {
-            email, demos = await listDemos(ct), registrationEnabled = consultants is not null
+        authorized.MapGet("/overview", async (CancellationToken ct) =>
+        {
+            var demos = await ReadDemos(ct);
+            var counts = queue is null ? null : await queue.ReadAdministratorCountsAsync(ct);
+            var recent = queue is null ? null : (await queue.ReadActivityAsync(null, 6, ct)).Events;
+            return new { email, demos, counts, recent, poolCapacity = queue is null ? 0 : ConsultantCapacity.Registered.Length,
+                registrationEnabled = consultants is not null };
         });
+        authorized.MapGet("/demos", async (CancellationToken ct) =>
+            new { email, demos = await ReadDemos(ct), registrationEnabled = consultants is not null });
+        authorized.MapGet("/activity", async Task<IResult> (long? before, CancellationToken ct) =>
+        {
+            if (queue is null) return Results.NotFound();
+            if (before <= 0) return Results.BadRequest();
+            var (events, next) = await queue.ReadActivityAsync(before, 25, ct);
+            return Results.Ok(new { email, events, before = next, registrationEnabled = consultants is not null });
+        });
+
+        async Task<object> ReadDemos(CancellationToken ct)
+        {
+            var demos = await listDemos(ct);
+            if (queue is null) return demos;
+            var info = await queue.ReadDemoInfoAsync(demos.Select(demo => demo.Id).ToArray(), ct);
+            return demos.Select(demo => new
+            {
+                demo.Id, demo.Consultant, demo.Status, demo.LifecycleAction, demo.RestartUntil, demo.ExpiresAt,
+                demo.InExpiryPool, demo.Address, info = info.GetValueOrDefault(demo.Id)
+            }).ToArray();
+        }
         if (queue is not null)
         {
             authorized.MapPost("/demos/{id:guid}/extend", async Task<IResult> (
@@ -159,8 +186,15 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
             {
                 if (ConsultantCapacity.RegisteredSlot(id) is null) return Results.NotFound();
                 if (request.RequestId == Guid.Empty || request.Days is < 1 or > 30) return Results.BadRequest();
-                return await queue.RestartExpiredDemoAsync(id, request, ct) is { } operation
+                return await queue.RestartExpiredDemoAsync(id, request, ct, email) is { } operation
                     ? Results.Accepted(value: operation) : Results.Conflict();
+            });
+            authorized.MapPost("/demos/{id:guid}/extend-running", async Task<IResult> (
+                Guid id, AdminExtension request, CancellationToken ct) =>
+            {
+                if (ConsultantCapacity.RegisteredSlot(id) is null) return Results.NotFound();
+                if (request.RequestId == Guid.Empty || request.Days is < 1 or > 30) return Results.BadRequest();
+                return await queue.ExtendRunningAsync(id, request, email, ct) ? Results.NoContent() : Results.Conflict();
             });
             authorized.MapPost("/demos/{id:guid}/lifecycle", async Task<IResult> (
                 Guid id, LifecycleRequest request, CancellationToken ct) =>
@@ -168,7 +202,7 @@ internal sealed class AdministratorPortal(string email, string passwordHash, byt
                 if (ConsultantCapacity.RegisteredSlot(id) is null) return Results.NotFound();
                 if (request.RequestId == Guid.Empty || request.Action is not ("suspend" or "resume"))
                     return Results.BadRequest();
-                var (found, operation) = await queue.EnqueueLifecycleAsync(id, request, ct);
+                var (found, operation) = await queue.EnqueueLifecycleAsync(id, request, ct, email);
                 if (!found) return Results.NotFound();
                 return operation is null ? Results.Conflict() : Results.Accepted(value: operation);
             });

@@ -212,3 +212,9 @@ dd { margin: 0 }
 .admin-shell[data-theme="light"] .admin-metric { background: var(--brand-soft); border-color: transparent }
 .admin-shell[data-theme="light"] .admin-metric::before { display: none }
 .admin-shell[data-theme="light"] .admin-bar { min-height: 47px; background: var(--canvas) }
+
+.admin-overview-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); align-items: start }
+.inventory-filters select { max-width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px }
+.inventory-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
+.admin-pagination { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 22px; border-top: 1px solid var(--line) }
+.admin-overview-grid .inventory-title a, .admin-page-title a { font-weight: 650 }

@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../AdministratorPortal.cs;../AdministratorSessionStore.cs;../ConsultantPortal.cs;../ConsultantAccounts.cs;../ConsultantCapacity.cs;../NextPortal.cs;../PilotEngine.cs;../BrowserPortal.cs;../OdooEngine.cs;../OdooEngineExpiry.cs;../DemoEngineClient.cs;../DemoQueue.cs;../LifecycleQueue.cs;../ExpiryQueue.cs" />
+    <Compile Include="../AdministratorPortal.cs;../AdministratorSessionStore.cs;../ConsultantPortal.cs;../ConsultantAccounts.cs;../ConsultantCapacity.cs;../NextPortal.cs;../PilotEngine.cs;../BrowserPortal.cs;../OdooEngine.cs;../OdooEngineExpiry.cs;../DemoEngineClient.cs;../DemoQueue.cs;../AdministratorData.cs;../LifecycleQueue.cs;../ExpiryQueue.cs" />
     <PackageReference Include="Npgsql" Version="[10.0.4]" />
   </ItemGroup>
 </Project>

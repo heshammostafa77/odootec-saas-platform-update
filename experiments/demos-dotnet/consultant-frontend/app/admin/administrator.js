@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { DemoOverview } from './overview'
+import { Activity, DemoInventory, DemoOverview } from './overview'
 
 function Brand() {
   return <strong className="brand">ERP<span>Unity</span></strong>
@@ -21,12 +21,12 @@ export default function Administrator({ overview, section = 'overview' }) {
     return () => clearInterval(timer)
   }, [transitioning, router])
 
-  async function changeLifecycle(demo, days) {
+  async function changeLifecycle(demo, days, restart) {
     setBusy(true)
     setError('')
     try {
       const extension = days !== undefined
-      const path = extension ? 'extend' : 'lifecycle'
+      const path = !extension ? 'lifecycle' : restart ? 'extend' : 'extend-running'
       const requestId = crypto.randomUUID()
       const response = await fetch('/api/admin/demos/' + demo.id + '/' + path, {
         method: 'POST',
@@ -100,8 +100,10 @@ export default function Administrator({ overview, section = 'overview' }) {
       <div className="admin-brand"><span className="brand-mark" aria-hidden="true">E</span><Brand /></div>
       <nav aria-label="Administration">
         <a href="/admin" aria-current={section === 'overview' ? 'page' : undefined}>Demo overview</a>
+        <a href="/admin/demos" aria-current={section === 'demos' ? 'page' : undefined}>All demos</a>
         {(overview.registrationEnabled || section === 'consultants') &&
           <a href="/admin/consultants" aria-current={section === 'consultants' ? 'page' : undefined}>Consultants</a>}
+        <a href="/admin/activity" aria-current={section === 'activity' ? 'page' : undefined}>Activity</a>
       </nav>
       <a className="admin-portal-link" href="/">Consultant portal ↗</a>
     </aside>
@@ -130,7 +132,9 @@ export default function Administrator({ overview, section = 'overview' }) {
               </tr>)}</tbody>
             </table></div> : <p>No verified applications yet.</p>}
           </section>
-        </> : <DemoOverview demos={overview.demos} busy={busy} onAction={changeLifecycle} />}
+        </> : section === 'demos' ? <DemoInventory demos={overview.demos} busy={busy} onAction={changeLifecycle} />
+          : section === 'activity' ? <Activity events={overview.events} before={overview.before} />
+          : <DemoOverview overview={overview} />}
       </main>
     </div>
   </div>

@@ -32,7 +32,7 @@ internal sealed partial class DemoQueue
         """;
 
     public async Task<(bool Found, LifecycleOperation? Operation)> EnqueueLifecycleAsync(
-        Guid id, LifecycleRequest request, CancellationToken ct)
+        Guid id, LifecycleRequest request, CancellationToken ct, string? actor = null)
     {
         await using var connection = await db.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
@@ -54,13 +54,15 @@ internal sealed partial class DemoQueue
 
         // A fresh statement after the row lock sees any preceding admission.
         // After an uncertain failure only retry the same desired state with a new key.
-        await using var insert = new NpgsqlCommand("""
+        var actorColumn = consultant ? ", requested_by" : "";
+        var actorParameter = consultant ? ", $4" : "";
+        await using var insert = new NpgsqlCommand($"""
             WITH latest AS (
                 SELECT status, action FROM pilot_lifecycle
                 WHERE demo_id = $1 ORDER BY sequence_id DESC LIMIT 1
             )
-            INSERT INTO pilot_lifecycle (demo_id, request_id, action)
-            SELECT $1, $2, $3
+            INSERT INTO pilot_lifecycle (demo_id, request_id, action{actorColumn})
+            SELECT $1, $2, $3{actorParameter}
             WHERE coalesce((SELECT status FROM latest), 'ready') =
                 CASE $3 WHEN 'suspend' THEN 'ready' ELSE 'suspended' END
                OR EXISTS (SELECT FROM latest WHERE status = 'failed' AND action = $3)
@@ -69,6 +71,7 @@ internal sealed partial class DemoQueue
         insert.Parameters.AddWithValue(id);
         insert.Parameters.AddWithValue(request.RequestId);
         insert.Parameters.AddWithValue(request.Action);
+        if (consultant) insert.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text, (object?)actor ?? DBNull.Value);
         await insert.ExecuteNonQueryAsync(ct);
         await transaction.CommitAsync(ct);
         await connection.CloseAsync();

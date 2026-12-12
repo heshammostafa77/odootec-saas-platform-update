@@ -173,7 +173,7 @@ internal sealed partial class DemoQueue
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    public async Task<LifecycleOperation?> RestartExpiredDemoAsync(Guid id, AdminExtension request, CancellationToken ct)
+    public async Task<LifecycleOperation?> RestartExpiredDemoAsync(Guid id, AdminExtension request, CancellationToken ct, string actor)
     {
         if (registeredExpiry is null || ConsultantCapacity.RegisteredSlot(id) is null ||
             request.RequestId == Guid.Empty || request.Days is < 1 or > 30) return null;
@@ -187,8 +187,8 @@ internal sealed partial class DemoQueue
 
         await using var cmd = new NpgsqlCommand("""
             WITH restart AS (
-                INSERT INTO pilot_lifecycle (demo_id, request_id, action, extension_days)
-                SELECT $1, $2, 'resume', $3 FROM pilot_expiry e
+                INSERT INTO pilot_lifecycle (demo_id, request_id, action, extension_days, requested_by)
+                SELECT $1, $2, 'resume', $3, $4 FROM pilot_expiry e
                 WHERE e.demo_id = $1 AND e.phase = 'suspended' AND e.delete_after > clock_timestamp()
                     AND NOT EXISTS (SELECT FROM pilot_lifecycle l WHERE demo_id = $1 AND status IN ('queued', 'verifying'))
                 ON CONFLICT (request_id) DO NOTHING
@@ -203,6 +203,7 @@ internal sealed partial class DemoQueue
         cmd.Parameters.AddWithValue(id);
         cmd.Parameters.AddWithValue(request.RequestId);
         cmd.Parameters.AddWithValue(request.Days);
+        cmd.Parameters.AddWithValue(actor);
         await cmd.ExecuteNonQueryAsync(ct);
 
         await using var replay = new NpgsqlCommand("""

@@ -318,6 +318,25 @@ workloads stayed ready. The preview does not publish routes or enable public
 registration.
 
 
+## Demos admin parity checklist
+
+1. **Activity, Overview and All demos.** The first change adds a paginated
+   activity log, expiry and engine summaries, and a dedicated inventory
+   with search, consultant and status filters, sorting and running-demo
+   extensions. Admin login to Odoo, diagnostics, retry and manual deletion
+   remain to be ported. The worker reports engine reachability. Activity is
+   recorded in the same transaction as each tracked change. The migration
+   imports only preexisting events with recorded timestamps.
+2. **Settings and consultant management.** Add validated lifecycle and capacity
+   settings, account status changes, per-consultant overrides and CSV export.
+3. **Template management and test provisioning.** Add GitHub source selection,
+   pinned revisions, Odoo release selection, initialization and disposable
+   test demos. Verify the real Enterprise HR template in the isolated lab.
+
+The admin parity changes require the consultant schema migration before
+starting the new API and worker. The initial validation uses a disposable
+PostgreSQL database and loopback browser fixture.
+
 ## Comparison with the current Demos portal
 
 The current features are defined in

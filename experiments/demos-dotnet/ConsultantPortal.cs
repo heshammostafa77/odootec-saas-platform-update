@@ -122,7 +122,8 @@ internal static class ConsultantPortal
                 foreach (var account in accounts)
                 {
                     if (await Owned(account, account.Order.Id, ct) is { } demo)
-                        demos.Add(new(demo.Id, account.Email, demo.Status));
+                        demos.Add(new(demo.Id, account.Email, demo.Status,
+                            Address: publicHost is null ? null : $"{account.Slot}.{publicHost}"));
                 }
                 if (capacity)
                 {
@@ -137,7 +138,7 @@ internal static class ConsultantPortal
                             "failed" => demo.LifecycleAction,
                             _ => null
                         };
-                        demos.Add(new(view.Id, demo.Owner, view.Status, action, demo.RestartUntil, demo.ExpiresAt, InExpiryPool: true));
+                        demos.Add(new(view.Id, demo.Owner, view.Status, action, demo.RestartUntil, demo.ExpiresAt, InExpiryPool: true, Address: $"{slot.Name}.{publicHost}"));
                     }
                 }
                 return demos.ToArray();

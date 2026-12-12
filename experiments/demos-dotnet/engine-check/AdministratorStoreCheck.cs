@@ -53,6 +53,78 @@ internal static class AdministratorStoreCheck
         Require(!await restarted.IsActiveAsync(email, winner, ct), "Expired session remained active");
         Console.WriteLine("PASS  PostgreSQL migration, concurrent MFA replay fence, restart, rotation, logout and expiry");
         await ConsultantRegistrationCheck.RunAsync(database, ct);
+        await VerifyActivityAsync(database, ct);
+    }
+
+    private static async Task VerifyActivityAsync(NpgsqlDataSource database, CancellationToken ct)
+    {
+        const string owner = "parity-activity@example.test";
+        const string admin = "parity-admin@example.test";
+        const string template = "demo:odoo-fixture@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        await using (var seed = database.CreateCommand("""
+            INSERT INTO pilot_consultants(id,email,full_name,password_hash,status)
+            VALUES (gen_random_uuid(),'parity-activity@example.test','Activity fixture','unused','active')
+            """))
+            await seed.ExecuteNonQueryAsync(ct);
+
+        var queue = new DemoQueue(database, consultant: true, registeredExpiry: new(3600, 900));
+        Require(await queue.EnqueueRegisteredAsync(owner, template, ct), "Approved consultant order rejected");
+        var claim = await queue.ClaimAsync(ct) ?? throw new InvalidOperationException("Demo claim missing");
+        var id = claim.Order.Id;
+        await queue.FinishAsync(claim, "ready", "odoo-c.test", 0, ct);
+        var expiry = await queue.FindExpiryAsync(id, ct) ?? throw new InvalidOperationException("Expiry missing");
+        var request = new AdminExtension(Guid.NewGuid(), 2);
+        Require(await queue.ExtendRunningAsync(id, request, admin, ct), "Ready extension rejected");
+        Require(await queue.ExtendRunningAsync(id, request, admin, ct), "Extension replay rejected");
+        Require(!await queue.ExtendRunningAsync(id, request with { Days = 3 }, admin, ct), "Changed replay accepted");
+        var moved = (await queue.FindExpiryAsync(id, ct))!;
+        Require(moved.ExpiresAt == expiry.ExpiresAt.AddDays(2), "Extension replay moved the deadline again");
+
+        await using (var sent = database.CreateCommand("""
+            INSERT INTO pilot_expiry_notices(demo_id,expires_at,attempts,sent_at)
+            VALUES($1,$2,1,statement_timestamp())
+            """))
+        {
+            sent.Parameters.AddWithValue(id);
+            sent.Parameters.AddWithValue(moved.ExpiresAt);
+            await sent.ExecuteNonQueryAsync(ct);
+        }
+        var metadata = (await queue.ReadDemoInfoAsync([id], ct))[id];
+        Require(metadata.CreatedAt.HasValue && metadata.ReadyAt >= metadata.CreatedAt,
+            "Created or ready timestamp missing");
+        await queue.RecordEngineHealthAsync(true, ct);
+        Require((await queue.ReadAdministratorCountsAsync(ct)).Engine == "Connected", "Engine status missing");
+
+        await queue.MigrateAsync();
+        var (first, cursor) = await queue.ReadActivityAsync(null, 2, ct);
+        Require(cursor.HasValue && first.Count == 2, "Missing activity page cursor");
+        var (older, _) = await queue.ReadActivityAsync(cursor, 100, ct);
+        Require(!older.Any(x => first.Any(y => y.Id == x.Id)), "Activity pages overlap");
+        var events = first.Concat(older).Where(x => x.Subject == id.ToString()).ToArray();
+        Require(events.Count(e => e.Action == "Expiry warning sent") == 1, "Notice backfill duplicated a live event");
+        Require(events.Count(e => e.Action == "Administrator extended demo" && e.Actor == admin) == 1,
+            "Extension replay duplicated an event or lost the actor");
+        Require(events.Any(e => e.Action == "Demo requested" && e.Actor == owner)
+            && events.Any(e => e.Action == "Demo ready" && e.Actor is null), "Lifecycle activity missing");
+        await using (var suspend = database.CreateCommand("""
+            UPDATE pilot_expiry SET phase='suspended',suspended_at=statement_timestamp(),
+                delete_after=statement_timestamp() + interval '15 minutes' WHERE demo_id=$1
+            """))
+        {
+            suspend.Parameters.AddWithValue(id);
+            await suspend.ExecuteNonQueryAsync(ct);
+        }
+        var recovery = new AdminExtension(Guid.NewGuid(), 1);
+        Require(await queue.RestartExpiredDemoAsync(id, recovery, ct, admin) is { Action: "resume" },
+            "Restart from grace rejected");
+        Require(await queue.RestartExpiredDemoAsync(id, recovery, ct, admin) is not null,
+            "Restart replay rejected");
+        var (afterRecovery, _) = await queue.ReadActivityAsync(null, 100, ct);
+        Require(afterRecovery.Count(e => e.Subject == id.ToString() && e.Action == "Extend and restart requested"
+            && e.Actor == admin) == 1, "Restart replay duplicated an event or lost the actor");
+        Require(afterRecovery.Any(e => e.Subject == id.ToString() && e.Action == "Demo stopped at expiry" && e.Actor is null),
+            "Automatic expiry was not recorded as a system event");
+        Console.WriteLine("PASS  Real activity, actor tracking, pagination, health, and idempotent extension");
     }
 
     private static void Require(bool condition, string error)

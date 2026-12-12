@@ -61,7 +61,8 @@ internal sealed partial class DemoQueue(NpgsqlDataSource db, bool expiryFixture 
             );
             CREATE INDEX IF NOT EXISTS pilot_due ON pilot_demos (due_at, id)
                 WHERE status IN ('queued','provisioning');
-            """ + "\n" + LifecycleSchema + (consultant ? "\n" + ConsultantSchema : "") + (expiryFixture || consultant ? "\n" + ExpirySchema : ""), connection, transaction);
+            """ + "\n" + LifecycleSchema + (consultant ? "\n" + ConsultantSchema : "") + (expiryFixture || consultant ? "\n" + ExpirySchema : "") +
+            (consultant ? "\n" + AdministratorDataSchema : ""), connection, transaction);
         await cmd.ExecuteNonQueryAsync();
         await transaction.CommitAsync();
     }

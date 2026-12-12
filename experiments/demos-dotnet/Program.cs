@@ -73,6 +73,7 @@ if (args is ["--worker"])
     var host = Host.CreateApplicationBuilder();
     host.Services.AddSingleton(queue!);
     host.Services.AddHostedService<DemoWorker>();
+    if (consultant && registeredExpiry is not null) host.Services.AddHostedService<AdministratorHealthWorker>();
     if (expiryFixture || registeredExpiry is not null) host.Services.AddHostedService<ExpiryWorker>();
     if (registeredExpiry is not null &&
         ExpiryWarningSettings.Read(host.Configuration, registeredExpiry) is { } warningSettings)
