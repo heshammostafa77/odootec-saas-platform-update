@@ -27,6 +27,10 @@ The verification checked HTTP 200, successful login to `odoo_pilot`, no
 mutation on order replay, and rejection of another order. The workload and
 its database remain inside the no-NIC pilot VM.
 
+Browser access was verified separately through a laptop-local SSH tunnel,
+a root-only Unix socket on hmlab2, and an authenticated VSOCK relay on VM 100.
+The Odoo login page returned HTTP 200 and the guest still had no NIC.
+
 ## Live: Store sign-in protections, `odootec-store` 91 (2026-12-11, owner approved)
 
 - **PR 786 (`5c730e6`):** brings the Store up to the Demos portal: at most 3 password reset mails per account per hour

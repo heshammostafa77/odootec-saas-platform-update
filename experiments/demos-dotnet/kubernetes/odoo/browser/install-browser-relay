@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+
+test "$(hostname -s)" = demos-dotnet-pilot
+seed=$(blkid -L cidata)
+mountpoint=/mnt/demos-browser-seed
+mkdir -p "$mountpoint"
+mount -o ro "$seed" "$mountpoint"
+trap 'cd / && umount "$mountpoint"' EXIT
+cd "$mountpoint"
+sha256sum --check relay.sha256
+install -D -m 0644 browser-relay.py /usr/local/lib/demos-pilot-browser/browser-relay.py
+install -D -m 0600 key /etc/demos-pilot-browser/key
+install -m 0644 demos-odoo-forward.service demos-odoo-vsock.service /etc/systemd/system/
+cd /
+systemctl daemon-reload
+systemctl enable --now demos-odoo-forward.service demos-odoo-vsock.service
+python3 - <<'PY'
+import time
+from urllib.error import URLError
+from urllib.request import urlopen
+
+for _ in range(60):
+    try:
+        with urlopen("http://127.0.0.1:18069/web/login?db=odoo_pilot", timeout=4) as response:
+            if response.status == 200 and b'name="login"' in response.read():
+                break
+    except (URLError, TimeoutError):
+        pass
+    time.sleep(2)
+else:
+    raise SystemExit("The guest port-forward did not return the Odoo login form.")
+PY
+systemctl is-active --quiet demos-odoo-vsock.service
+printf 'ODOO_BROWSER_GUEST=READY\n' >/dev/ttyS0

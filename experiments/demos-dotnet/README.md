@@ -137,6 +137,33 @@ dotnet restore experiments/demos-dotnet/engine-check/OdooEngine.Check.csproj --l
 dotnet run --project experiments/demos-dotnet/engine-check/OdooEngine.Check.csproj --no-restore
 ```
 
+## Browser access to the Odoo pilot
+
+From the laptop, open an SSH forward over the private Proxmox Unix socket:
+
+```sh
+ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:18069:/run/demos-odoo-browser.sock hmlab2
+```
+
+Then visit [Odoo](http://127.0.0.1:18069/web/login?db=odoo_pilot). Close the SSH
+session to close that laptop's path. The remote SSH connection can succeed
+before the Unix socket exists. If it reports `channel open failed`, confirm
+the host relay's socket and service before retrying.
+
+The relay on `hmlab2` uses a root-only Unix socket and connects to VM 100 over
+VSOCK CID 180100, port 18069. The guest relay accepts only the host CID and a
+shared random key. It forwards only to guest loopback, where kubectl forwards
+to `demos-odoo/odoo-test:8069`. VM 100 has no virtual network adapter.
+
+To reproduce on the pilot only, use [the browser relay seed files](kubernetes/odoo/browser),
+the VM's `network-config`, a random 32-byte hex `key`, and a `relay.sha256`
+manifest on a root-only NoCloud ISO labeled `cidata`. Set VM 100's
+QEMU device to `-device vhost-vsock-pci,guest-cid=180100` and boot the pilot
+with that seed. After verification, detach the seed. Keep the key out of Git.
+The host's transient `demos-pilot-browser-100` unit runs `browser-relay.py host`
+with the host copy of the key. A host reboot requires restoring that runtime
+unit and its private inputs. No Proxmox IP listener or live gateway rule is used.
+
 ## Demos migration sequence
 
 1. Establish the Node.js baseline in the same disconnected lab with a synthetic
