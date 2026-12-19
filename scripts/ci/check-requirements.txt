@@ -1,3 +1,3 @@
 # Python packages scripts/check.sh may import in the "Portal backend, workers and chart" CI job.
 # Same pin as providers/digitalocean/installer/dependencies/validation-requirements.txt.
-PyYAML==6.0.3
+PyYAML==6.0.5
